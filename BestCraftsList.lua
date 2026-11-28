@@ -1544,16 +1544,30 @@ local function createList()
 		updateHeaders()
 		BestCraftsList.Refresh()
 	end)
-	list:SetScript("OnHide", function()
+	local repriceOnShow = false
+	list:SetScript("OnShow", function(self)
+		self:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+		if repriceOnShow then
+			repriceOnShow = false
+			ns.BestCrafts.Reprice()
+		end
+	end)
+	list:SetScript("OnHide", function(self)
+		self:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
 		GameTooltip:Hide()
 		BestCraftsList.UpdateTab()
 	end)
 
-	-- Item names arrive from the server after first use; what you own changes what a craft costs you.
-	list:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+	-- What you own changes what a craft costs you; defer repricing while hidden.
 	list:RegisterEvent("BAG_UPDATE_DELAYED")
-	list:SetScript("OnEvent", function(_, event)
-		if event == "BAG_UPDATE_DELAYED" then ns.BestCrafts.Reprice() end
+	list:SetScript("OnEvent", function(self, event)
+		if event == "BAG_UPDATE_DELAYED" then
+			if not self:IsShown() then
+				repriceOnShow = true
+				return
+			end
+			ns.BestCrafts.Reprice()
+		end
 		BestCraftsList.Refresh()
 	end)
 

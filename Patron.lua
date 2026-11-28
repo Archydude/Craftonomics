@@ -1577,8 +1577,8 @@ function Patron.Redraw(stepsOnly)
 	if stepsOnly == true and wasActive and active and state.worked then return drawAll() end
 	state = { rows = {}, unknown = {}, byID = {}, unknownByID = {} }
 	if active then
-		-- What you own has changed (materials used up, rewards in).
-		ns.Planner.Reset()
+		-- What you own only affects order plans when "Patron materials" uses owned items.
+		if ns.db.patronMaterials == "owned" then ns.Planner.Reset() end
 		state.rows, state.unknown, state.concentration = listOrders()
 		for _, row in ipairs(state.rows) do state.byID[row.order.orderID] = row end
 		for _, row in ipairs(state.unknown) do state.unknownByID[row.order.orderID] = true end
@@ -1597,7 +1597,7 @@ function Patron.QueueRedraw(stepsOnly)
 	if stepsOnly ~= true then queuedFull = true end
 	if queued then return end
 	queued = true
-	C_Timer.After(0, function()
+	C_Timer.After(0.15, function()
 		local full = queuedFull
 		queued, queuedFull = false, false
 		Patron.Redraw(not full)
@@ -1659,5 +1659,9 @@ function Patron.Init()
 	local events = CreateFrame("Frame")
 	events:RegisterEvent("BAG_UPDATE_DELAYED")
 	events:RegisterEvent("CURRENCY_DISPLAY_UPDATE")
-	events:SetScript("OnEvent", function() Patron.QueueRedraw() end)
+	events:SetScript("OnEvent", function(_, event)
+		if not active then return end
+		if event == "CURRENCY_DISPLAY_UPDATE" and not state.concentration then return end
+		Patron.QueueRedraw()
+	end)
 end

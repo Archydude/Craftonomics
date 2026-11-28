@@ -1,5 +1,8 @@
 # Changelog
 
+## 5.24.2
+- **Performance improvements:** reduced frame spikes and CPU usage while playing — cached repeated TSM price lookups for 5 seconds (cleared at the auction house and on updates), indexed scanned recipes for instant tooltip craft-cost lookups, skipped redundant login TSM saves when TSM's data hasn't changed, coalesced Patron Orders redraws while keeping cached plans when bag counts don't affect them, and deferred Best crafts repricing while the Best crafts window is closed.
+
 ## 5.24.1
 - **Auto-open & take from bank (WoW Forever):** opening the bank while a shopping list item is stored there now automatically opens Craftonomics' shopping list, highlights banked rows in light blue (`Take from bank`), and lets you left-click them to move the needed amount straight from your bank into your bags (and closes the list again when you leave if the bank opened it).
 - **Single combined download:** Retail and WoW Forever now share one combined release zip again (legacy `CraftProfit` settings migration still works if the old folder is installed).

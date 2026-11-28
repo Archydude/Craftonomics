@@ -470,7 +470,7 @@ local function finish(items, lines, count, choice, noList)
 			.. (noList and " TSM's item list wasn't there, so only your recipes' items were saved." or ""))
 	end
 	if count > 0 and realm and not shrank then
-		saved[realm] = { time = time(), character = myKey, matSource = ns.db.matSource,
+		saved[realm] = { time = time(), tsmDownloaded = tsmDownloaded, character = myKey, matSource = ns.db.matSource,
 			saleSource = ns.db.saleSource, items = choice, count = count, prices = table.concat(lines, ";") }
 		for key in pairs(items) do
 			if wanted[key] then wanted[key], wantedCount = nil, wantedCount - 1 end
@@ -513,7 +513,9 @@ local function price(items, run)
 				local key, itemID, tsmName
 				if nextItem then key, itemID, tsmName = nextItem() end
 				if not key then
-					finish(items, lines, count, choice, noList)
+					C_Timer.After(0, function()
+						if run == runID then finish(items, lines, count, choice, noList) end
+					end)
 					return false
 				end
 				if items[key] == nil and keeps(choice, itemID, key:find("@", 1, true)) then
@@ -577,6 +579,17 @@ end
 -- change in the options and for saves of every item, which take a while.
 function SavedPrices.Save(fromOptions)
 	if not (saved and ns.db.saveTSMPrices and ns.db.provider ~= "auctionator" and tsmLoaded()) then return end
+	if not fromOptions and wantedCount == 0 then
+		local me = ns.Ranks.Me()
+		local realm = realmKey(me and me.realm or GetNormalizedRealmName())
+		local old = realm and saved[realm]
+		if old and old.matSource == ns.db.matSource and old.saleSource == ns.db.saleSource
+			and old.items == ns.db.saveItems and (old.count or 0) > 0
+			and ((tsmDownloaded and old.tsmDownloaded == tsmDownloaded)
+				or (not tsmDownloaded and time() - (old.time or 0) < 3600)) then
+			return
+		end
+	end
 	local say = fromOptions == true or ns.db.saveItems ~= "recipes"
 	if running then
 		again, againAnnounce = true, againAnnounce or say

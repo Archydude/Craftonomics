@@ -698,24 +698,55 @@ local function scannedEntryCost(entry, itemID)
 	return best and (best.full / made) or nil
 end
 
-local function scannedCraftCost(itemID)
-	local best, coveredProf
-	local current = ns.BestCrafts and ns.BestCrafts.Current and ns.BestCrafts.Current()
-	if current and current.finished and current.recipes then
-		coveredProf = current.professionID
-		for _, entry in ipairs(current.recipes) do
-			local cost = scannedEntryCost(entry, itemID)
-			if cost and (not best or cost < best) then best = cost end
-		end
-	end
-	local mine = ns.Scans and ns.Scans.Mine and ns.Scans.Mine()
-	if mine then
-		for _, entry in ipairs(mine) do
-			if entry.professionID ~= coveredProf then
-				local cost = scannedEntryCost(entry, itemID)
-				if cost and (not best or cost < best) then best = cost end
+local scannedByItem, scannedKey
+
+local function scannedIndex(current)
+	local version = ns.Scans and ns.Scans.Version and ns.Scans.Version() or 0
+	local count = current and current.finished and current.recipes and #current.recipes or 0
+	local profID = current and current.professionID or 0
+	local key = tostring(version) .. ":" .. tostring(profID) .. ":" .. tostring(count)
+	if scannedByItem and scannedKey == key then return scannedByItem end
+	local index = {}
+	local function addEntries(entries, skipProf)
+		for _, entry in ipairs(entries or {}) do
+			if not skipProf or entry.professionID ~= skipProf then
+				local seen
+				for rank = 1, entry.maxRank or 1 do
+					local out = entry.outputs and entry.outputs[rank]
+					local id = out and out.itemID
+					if id and (not seen or not seen[id]) then
+						seen = seen or {}
+						seen[id] = true
+						local list = index[id]
+						if not list then
+							list = {}
+							index[id] = list
+						end
+						list[#list + 1] = entry
+					end
+				end
 			end
 		end
+	end
+	local coveredProf
+	if current and current.finished and current.recipes then
+		coveredProf = current.professionID
+		addEntries(current.recipes)
+	end
+	local mine = ns.Scans and ns.Scans.Mine and ns.Scans.Mine()
+	if mine then addEntries(mine, coveredProf) end
+	scannedByItem, scannedKey = index, key
+	return index
+end
+
+local function scannedCraftCost(itemID)
+	local current = ns.BestCrafts and ns.BestCrafts.Current and ns.BestCrafts.Current()
+	local entries = scannedIndex(current)[itemID]
+	if not entries then return nil end
+	local best
+	for _, entry in ipairs(entries) do
+		local cost = scannedEntryCost(entry, itemID)
+		if cost and (not best or cost < best) then best = cost end
 	end
 	return best
 end
@@ -724,10 +755,13 @@ local function retailRecipesFor(itemID)
 	local found = retailItemRecipes[itemID]
 	if found ~= nil then return found end
 	found = {}
+	local needle = tostring(itemID) .. ":"
+	local pat = "%f[%d]" .. itemID .. ":(%d+)"
 	for professionID, packed in pairs(ns.RETAIL_ITEM_RECIPES or {}) do
-		local pat = "%f[%d]" .. itemID .. ":(%d+)"
-		for recipeID in packed:gmatch(pat) do
-			found[#found + 1] = { recipeID = tonumber(recipeID), professionID = professionID }
+		if packed:find(needle, 1, true) then
+			for recipeID in packed:gmatch(pat) do
+				found[#found + 1] = { recipeID = tonumber(recipeID), professionID = professionID }
+			end
 		end
 	end
 	retailItemRecipes[itemID] = found

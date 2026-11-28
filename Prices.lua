@@ -36,11 +36,48 @@ end
 -- stand in for each other.
 local LOWEST = "dbminbuyout"
 
+-- Short-TTL caches for expensive TSM API calls (`GetCustomPriceValue` and
+-- `ToItemString`), wiped whenever prices may have changed or after 5 seconds.
+local TSM_CACHE_TTL = 5
+local TSM_CACHE_MAX = 4000
+local tsmCache, tsmCacheCount, tsmCacheAt, tsmCacheFn = {}, 0, 0, nil
+local tsmStringCache, tsmStringCount, tsmStringFn = {}, 0, nil
+
 -- Other addons' APIs can change or throw on items they don't know, so every
 -- call into them is guarded. A failed lookup is just "no price".
 local function tsmValue(source, itemString)
-	local ok, value = pcall(TSM_API.GetCustomPriceValue, source, itemString)
-	if ok and value and value > 0 then return value end
+	local fn = TSM_API and TSM_API.GetCustomPriceValue
+	if not fn then return end
+	local now = GetTime and GetTime() or 0
+	if tsmCacheFn ~= fn or (now - tsmCacheAt) >= TSM_CACHE_TTL or tsmCacheCount >= TSM_CACHE_MAX then
+		wipe(tsmCache)
+		tsmCacheCount, tsmCacheAt, tsmCacheFn = 0, now, fn
+	end
+	local cacheKey = source .. "\0" .. itemString
+	local cached = tsmCache[cacheKey]
+	if cached ~= nil then return cached or nil end
+	local ok, value = pcall(fn, source, itemString)
+	local result = (ok and value and value > 0) and value or false
+	tsmCache[cacheKey] = result
+	tsmCacheCount = tsmCacheCount + 1
+	return result or nil
+end
+
+local function tsmItemString(link)
+	if not link then return end
+	local fn = TSM_API and TSM_API.ToItemString
+	if not fn then return end
+	if tsmStringFn ~= fn or tsmStringCount >= TSM_CACHE_MAX then
+		wipe(tsmStringCache)
+		tsmStringCount, tsmStringFn = 0, fn
+	end
+	local cached = tsmStringCache[link]
+	if cached ~= nil then return cached or nil end
+	local ok, itemString = pcall(fn, link)
+	local result = (ok and itemString) and itemString or false
+	tsmStringCache[link] = result
+	tsmStringCount = tsmStringCount + 1
+	return result or nil
 end
 
 local function auctionatorValue(fn, arg)
@@ -77,11 +114,20 @@ local historyCache, historyCacheStamp
 local auctionatorSeenAt = {}
 local auctionatorHooked, auctionatorRefreshDue = false, false
 
+-- Clears cached TSM lookups, history stats and freshness.
+function Prices.ClearCache()
+	wipe(tsmCache)
+	tsmCacheCount, tsmCacheAt, tsmCacheFn = 0, 0, nil
+	wipe(tsmStringCache)
+	tsmStringCount, tsmStringFn = 0, nil
+	freshAt, freshList = nil, nil
+	historyCache, historyCacheStamp = nil, nil
+end
+
 -- Clears cached history/freshness and redraws open windows after Auctionator writes new prices.
 local function refreshFromAuctionator()
 	auctionatorRefreshDue = false
-	freshAt = nil
-	historyCache, historyCacheStamp = nil, nil
+	Prices.ClearCache()
 	if not ns.db then return end
 	if ns.Planner and ns.Planner.Reset then ns.Planner.Reset() end
 	if ns.Panel and ns.Panel.Refresh then ns.Panel.Refresh() end
@@ -112,8 +158,14 @@ end
 local hookEvents = CreateFrame("Frame")
 hookEvents:RegisterEvent("PLAYER_LOGIN")
 hookEvents:RegisterEvent("ADDON_LOADED")
+hookEvents:RegisterEvent("AUCTION_HOUSE_SHOW")
+hookEvents:RegisterEvent("AUCTION_HOUSE_CLOSED")
 hookEvents:SetScript("OnEvent", function(_, event, arg1)
-	if event == "PLAYER_LOGIN" or arg1 == "Auctionator" then Prices.HookAuctionator() end
+	if event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED" then
+		Prices.ClearCache()
+	elseif event == "PLAYER_LOGIN" or arg1 == "Auctionator" then
+		Prices.HookAuctionator()
+	end
 end)
 
 -- With "Freshest prices" as the Price addon: who has prices, newest first:
@@ -249,8 +301,8 @@ local function freshSale(link, itemID, tsmSource)
 	for _, source in ipairs(list) do
 		local value
 		if source.name == "tsm" then
-			local ok, itemString = pcall(TSM_API.ToItemString, link)
-			value = ok and itemString and tsmValue(tsmSource, itemString)
+			local itemString = tsmItemString(link)
+			value = itemString and tsmValue(tsmSource, itemString)
 		elseif source.name == "own" then
 			value = ns.PriceScan.SaleInLastScan(link, itemID) and ns.PriceScan.Sale(link, itemID)
 		else
@@ -387,8 +439,8 @@ function Prices.SaleFrom(link, itemID)
 	local fresh, from = freshSale(link, itemID)
 	if fresh then return fresh, from end
 	if tsmAvailable() then
-		local ok, itemString = pcall(TSM_API.ToItemString, link)
-		local value = ok and itemString and tsmValue(ns.db.saleSource, itemString)
+		local itemString = tsmItemString(link)
+		local value = itemString and tsmValue(ns.db.saleSource, itemString)
 		if value then return value, "tsm" end
 	elseif savedPrices() then
 		local value = ns.SavedPrices.Sale(link, itemID)
@@ -420,8 +472,8 @@ function Prices.Disenchant(link)
 	local quality = C_Item.GetItemQualityByID(link)
 	if not quality or quality < Enum.ItemQuality.Uncommon or quality > Enum.ItemQuality.Epic then return end
 	if tsmAvailable() then
-		local ok, itemString = pcall(TSM_API.ToItemString, link)
-		local value = ok and itemString and tsmValue("destroy", itemString)
+		local itemString = tsmItemString(link)
+		local value = itemString and tsmValue("destroy", itemString)
 		if value then return value, "tsm" end
 	end
 	local api = auctionatorAPI()
@@ -698,8 +750,8 @@ end
 function Prices.SoldPerDay(link)
 	if not Prices.HasTSM() then return end
 	if not (TSM_API and TSM_API.GetCustomPriceValue) then return ns.SavedPrices.SoldPerDay(link) end
-	local ok, itemString = pcall(TSM_API.ToItemString, link)
-	if not (ok and itemString) then return end
+	local itemString = tsmItemString(link)
+	if not itemString then return end
 	local value = tsmValue("dbregionsoldperday*1000", itemString)
 	if value then return value / 1000 end
 	return tsmValue("dbregionsoldperday", itemString)
@@ -746,8 +798,8 @@ end
 -- and (for personal) sold and total finished auction counts.
 function Prices.SaleRate(link, itemID)
 	if metricsWantsTSM() and TSM_API and TSM_API.GetCustomPriceValue then
-		local ok, itemString = pcall(TSM_API.ToItemString, link)
-		if not (ok and itemString) then return end
+		local itemString = tsmItemString(link)
+		if not itemString then return end
 		local value = tsmValue("dbregionsalerate*1000", itemString)
 		if value then return value / 1000, "tsm" end
 		return
@@ -962,8 +1014,8 @@ end
 -- An item's 14-day Market Value, in copper, and its source ("tsm", "auctionator", or "own").
 function Prices.MarketValue(link, itemID)
 	if metricsWantsTSM() and TSM_API and TSM_API.GetCustomPriceValue then
-		local ok, itemString = pcall(TSM_API.ToItemString, link)
-		local market = ok and itemString and tsmValue("dbmarket", itemString)
+		local itemString = tsmItemString(link)
+		local market = itemString and tsmValue("dbmarket", itemString)
 		if market then return market, "tsm" end
 		if not metricsAllowsLocal() then return end
 	end
@@ -983,8 +1035,8 @@ end
 -- An item's market value on your realm and its historical price, in copper, plus its source.
 function Prices.MarketAndHistorical(link, itemID)
 	if metricsWantsTSM() and TSM_API and TSM_API.GetCustomPriceValue then
-		local ok, itemString = pcall(TSM_API.ToItemString, link)
-		local market = ok and itemString and tsmValue("dbmarket", itemString)
+		local itemString = tsmItemString(link)
+		local market = itemString and tsmValue("dbmarket", itemString)
 		local historical = market and tsmValue("dbhistorical", itemString)
 		if historical then return market, historical, "tsm" end
 		if not metricsAllowsLocal() then return end
@@ -999,8 +1051,8 @@ end
 -- ("tsm", "own", or "auctionator"), and where the market value came from.
 function Prices.LowestVsMarket(link, itemID)
 	if metricsWantsTSM() and TSM_API and TSM_API.GetCustomPriceValue then
-		local ok, itemString = pcall(TSM_API.ToItemString, link)
-		local market = ok and itemString and tsmValue("dbmarket", itemString)
+		local itemString = tsmItemString(link)
+		local market = itemString and tsmValue("dbmarket", itemString)
 		if market then
 			local lowest, from = freshSale(link, itemID, LOWEST)
 			if not lowest then lowest, from = tsmValue(LOWEST, itemString), "tsm" end
