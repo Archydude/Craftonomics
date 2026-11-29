@@ -324,7 +324,9 @@ local function onCraftResult(data)
 	-- What this craft took from your bags is its materials, not something used up.
 	if ns.Gone then ns.Gone.Crafted() end
 	-- One fewer to go in the panel's Crafts box, when it's for this recipe.
-	ns.Panel.Crafted(started and started.recipeID)
+	local craftedID = started and started.recipeID or data.recipeID
+	ns.Panel.Crafted(craftedID)
+	if ns.CraftQueue and ns.CraftQueue.Crafted then ns.CraftQueue.Crafted(craftedID) end
 	local panel = ns.Panel.Frame()
 	-- On screen: the panel still counts as shown while the profession window is closed.
 	local shown = panel and panel:IsVisible()

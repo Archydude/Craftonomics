@@ -570,10 +570,32 @@ function Blizzard.TabsShown()
 	return not ProfessionsUtil.IsCraftingMinimized()
 end
 
+-- Whether `region` is `target` or anchored/parented (directly or transitively)
+-- to `target`, so anchoring `target` to `region` wouldn't create a cycle.
+local function dependsOn(region, target, seen)
+	if not (region and target) then return false end
+	if region == target then return true end
+	seen = seen or {}
+	if seen[region] then return false end
+	seen[region] = true
+	local parent = region.GetParent and region:GetParent()
+	if parent and parent ~= UIParent and parent ~= ProfessionsFrame and dependsOn(parent, target, seen) then
+		return true
+	end
+	if region.GetNumPoints and region.GetPoint then
+		for index = 1, region:GetNumPoints() do
+			local _, relativeTo = region:GetPoint(index)
+			if relativeTo and dependsOn(relativeTo, target, seen) then return true end
+		end
+	end
+	return false
+end
+
 -- What a new tab goes after: the last tab, which may be another addon's.
-function Blizzard.LastTab()
+function Blizzard.LastTab(own)
 	local other = _G.OpenChatOrdersButton
-	return other and other:IsShown() and other or ProfessionsFrame.TabSystem
+	if other and other:IsShown() and not (own and dependsOn(other, own)) then return other end
+	return ProfessionsFrame.TabSystem
 end
 
 -- Our tab isn't one of Blizzard's: it can't join their tab system without tainting
@@ -610,7 +632,8 @@ function Blizzard.LastSideTab(own)
 	local last, lowest = first, first:GetBottom()
 	for _, child in ipairs({ first:GetParent():GetChildren() }) do
 		local left, bottom = child:GetLeft(), child:GetBottom()
-		if child ~= own and child:IsShown() and left and bottom and math.abs(left - column) < 1 and bottom < lowest then
+		if child ~= own and child:IsShown() and left and bottom and math.abs(left - column) < 1 and bottom < lowest
+			and not dependsOn(child, own) then
 			last, lowest = child, bottom
 		end
 	end

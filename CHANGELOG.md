@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.25.0
+- **Craft Queue (WoW Forever):** keep track of crafts you plan to make in a movable, resizable **Craft Queue** window — open it from the minimap button's right-click menu, by right-clicking the new **Queue** button on the crafting panel, or with `/craftonomics queue`. Add recipes from the panel or by right-clicking a row in **Best crafts** (separate from your shopping list), track live ready/bank/missing status and estimated profit, click any recipe in the list to jump to it with its remaining count pre-filled, let completed crafts count down and clear automatically, and click **Shop for queue** to add all missing materials across every planned craft to your shopping list at once.
+- **Higher of market and lowest (TSM price):** added **Higher of market and lowest** (`max(dbmarket, dbminbuyout)`) as a TSM price choice for materials and crafted items alongside **Lower of market and lowest**.
+- **Fixed profession side-tab anchor error:** fixed a Lua error (`Cannot anchor to a region dependent on it`) when opening the profession window alongside another addon that anchors its own side tab below Craftonomics' Best crafts side tab.
+
 ## 5.24.2
 - **Performance improvements:** reduced frame spikes and CPU usage while playing — cached repeated TSM price lookups for 5 seconds (cleared at the auction house and on updates), indexed scanned recipes for instant tooltip craft-cost lookups, skipped redundant login TSM saves when TSM's data hasn't changed, coalesced Patron Orders redraws while keeping cached plans when bag counts don't affect them, and deferred Best crafts repricing while the Best crafts window is closed.
 

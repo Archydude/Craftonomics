@@ -16,6 +16,7 @@ local TSM_NAMES = {
 	dbmarket = "Market Value",
 	dbminbuyout = "Lowest Auction",
 	[ns.TSM_LOWER] = "Lower of Market and Lowest",
+	[ns.TSM_HIGHER] = "Higher of Market and Lowest",
 	dbhistorical = "Historical Price",
 	dbregionmarketavg = "Region Market Average",
 }

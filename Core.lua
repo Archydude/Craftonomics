@@ -103,6 +103,7 @@ events:SetScript("OnEvent", function(self, event, ...)
 		ns.Sales.Init()
 		ns.Ledger.Init()
 		if ns.Gone then ns.Gone.Init() end -- a file added while the game runs only loads after a restart
+		if ns.CraftQueue then ns.CraftQueue.Init() end
 		ns.Procs.Init()
 		ns.Minimap.Init()
 		ns.Options.Create()
@@ -175,6 +176,14 @@ SlashCmdList.CRAFTONOMICS = function(msg)
 	if command == "shop" or command == "sell" or command == "auctions" or command == "prices" then
 		-- The auction house window, on its Shopping list, Sell, My auctions or Prices tab.
 		ns.ShoppingList.Toggle(command)
+		return
+	end
+	if command == "queue" then
+		if ns.CraftQueue and ns.CraftQueue.Enabled() and ns.CraftQueueWindow then
+			ns.CraftQueueWindow.Toggle()
+		else
+			ns.Shopping.Say("Craft Queue is currently available on WoW Forever.")
+		end
 		return
 	end
 	if command == "scan" then

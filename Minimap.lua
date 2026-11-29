@@ -15,6 +15,7 @@ local ICON = "Interface\\Icons\\INV_Hammer_20"
 -- for the shopping list, the Ledger's book (as on the Best crafts list), and a
 -- recipe scroll for All recipes.
 local SHOPPING_ICON = "Interface\\Icons\\INV_Misc_Bag_10"
+local QUEUE_ICON = "Interface\\Icons\\INV_Misc_Note_01"
 local LEDGER_ICON = "Interface\\Icons\\INV_Misc_Book_09"
 local RECIPES_ICON = "Interface\\Icons\\INV_Scroll_06"
 -- Degrees around the minimap where the button starts, away from where the other
@@ -95,6 +96,11 @@ local function openMenu()
 		if ns.Shopping.ListTarget() == "own" or ns.Shopping.OwnHasItems() then
 			root:CreateButton(withIcon(SHOPPING_ICON, "Shopping list"), function() ns.ShoppingList.Show("shop") end)
 		end
+		if ns.CraftQueue and ns.CraftQueue.Enabled() and ns.CraftQueueWindow then
+			local queued = ns.CraftQueue.TotalCrafts()
+			local label = queued > 0 and format("Craft Queue (%d)", queued) or "Craft Queue"
+			root:CreateButton(withIcon(QUEUE_ICON, label), ns.CraftQueueWindow.Show)
+		end
 		root:CreateButton(withIcon(LEDGER_ICON, "Ledger"), ns.LedgerWindow.Show)
 		-- Every profession's recipes and how they sell.
 		root:CreateButton(withIcon(RECIPES_ICON, "All recipes"), ns.AllRecipesWindow.Show)
@@ -127,7 +133,8 @@ local function fillTooltip(tooltip)
 	tooltip:AddLine(" ")
 	local profession = lastProfession()
 	tooltip:AddLine(profession and format("Click: %s's Best crafts", profession.name) or "Click: options", 0.6, 0.6, 0.6)
-	tooltip:AddLine("Right-click: professions, shopping list, Ledger, crafting strategy, options", 0.6, 0.6, 0.6)
+	local queueHint = (ns.CraftQueue and ns.CraftQueue.Enabled()) and "craft queue, " or ""
+	tooltip:AddLine("Right-click: professions, shopping list, " .. queueHint .. "Ledger, crafting strategy, options", 0.6, 0.6, 0.6)
 end
 
 ---------------------------------------------------------------------------

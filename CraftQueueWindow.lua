@@ -1,0 +1,533 @@
+-- Craftonomics: the compact, movable Craft Queue window (WoW Forever). Shows
+-- queued recipes grouped by profession with live ready/missing status, +/-/remove
+-- controls, and one-click shopping for the whole queue.
+local _, ns = ...
+
+local CraftQueueWindow = {}
+ns.CraftQueueWindow = CraftQueueWindow
+
+local Color, Money = ns.Color, ns.Format.Money
+local format = string.format
+
+local DEFAULT_WIDTH, DEFAULT_HEIGHT = 380, 400
+local MIN_WIDTH, MIN_HEIGHT = 320, 220
+local MAX_WIDTH, MAX_HEIGHT = 640, 760
+local SIDE = 10
+local SUMMARY_TOP = 28
+local INSET_TOP = 50
+local INSET_BOTTOM = 38
+local INSET_PAD = 4
+local SCROLLBAR_ROOM = 20
+local ROW_HEIGHT = 28
+local ICON_SIZE = 18
+local STEP_BTN_SIZE = 20
+local REMOVE_BTN_SIZE = 18
+local STATUS_WIDTH = 72
+local REFRESH_DELAY = 0.15
+
+local RESIZE_UP = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up"
+local RESIZE_HIGHLIGHT = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight"
+local RESIZE_DOWN = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down"
+
+local EMPTY_TEXT = "Your craft queue is empty.\n\nClick Queue on the panel, or right-click a recipe in Best crafts."
+
+local frame, scrollBox, empty, summaryLeft, summaryRight, shopButton, clearButton, grip
+local refreshQueued = false
+local lastMissing, lastTotalCrafts = {}, 0
+
+local function clampSize(w, h)
+	w = math.max(MIN_WIDTH, math.min(MAX_WIDTH, math.floor((tonumber(w) or DEFAULT_WIDTH) + 0.5)))
+	h = math.max(MIN_HEIGHT, math.min(MAX_HEIGHT, math.floor((tonumber(h) or DEFAULT_HEIGHT) + 0.5)))
+	return w, h
+end
+
+local function saveLayout()
+	if not (frame and ns.db) then return end
+	local w, h = clampSize(frame:GetWidth(), frame:GetHeight())
+	local point, _, relPoint, x, y = frame:GetPoint(1)
+	ns.db.queueWindow = {
+		w = w,
+		h = h,
+		point = type(point) == "string" and point or "CENTER",
+		rel = type(relPoint) == "string" and relPoint or "CENTER",
+		x = type(x) == "number" and x or 0,
+		y = type(y) == "number" and y or 0,
+	}
+end
+
+local function applyLayout()
+	if not frame then return end
+	local saved = ns.db and ns.db.queueWindow
+	local w, h = clampSize(saved and saved.w, saved and saved.h)
+	frame:SetSize(w, h)
+	frame:ClearAllPoints()
+	if saved and type(saved.point) == "string" and type(saved.x) == "number" and type(saved.y) == "number" then
+		frame:SetPoint(saved.point, UIParent, saved.rel or saved.point, saved.x, saved.y)
+	else
+		frame:SetPoint("CENTER")
+	end
+end
+
+local function openEntryRecipe(entry)
+	if not entry then return end
+	local opened = ns.Panel and ns.Panel.OpenRecipe
+		and ns.Panel.OpenRecipe(entry.recipeID, entry.professionID, entry.qty)
+		or ns.Blizzard.OpenRecipe(entry.recipeID, entry.professionID)
+	if not opened then
+		ns.Shopping.Say(format("Couldn't open %s right now.", entry.professionName or "that profession"))
+	end
+end
+
+local function stepDelta(delta)
+	return delta * (IsShiftKeyDown() and 10 or 1)
+end
+
+local function statusText(entry, eval)
+	if not eval then return "" end
+	if eval.status == "ready" then
+		return Color("good", "Ready")
+	elseif eval.status == "bank" then
+		return Color("simulated", "In bank")
+	elseif eval.status == "partial" then
+		return Color("missing", format("%d/%d", eval.canMake, entry.qty))
+	elseif eval.status == "bankPartial" then
+		return Color("simulated", format("%d/%d bank", eval.canMakeWithBank, entry.qty))
+	elseif eval.status == "unknown" then
+		return Color("muted", "Open prof.")
+	end
+	return Color("muted", "Missing")
+end
+
+local function rowTooltip(row)
+	local data = row.data
+	if not data or data.header then return end
+	local entry, eval = data.entry, data.eval
+	GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+	GameTooltip:SetText(entry.name or "Craft")
+	GameTooltip:AddLine(format("%s  ·  %d queued", entry.professionName or "Profession", entry.qty), 0.7, 0.7, 0.7)
+	if eval then
+		if eval.status ~= "unknown" then
+			GameTooltip:AddDoubleLine("Can make from bags", tostring(eval.canMake), 1, 1, 1, 1, 1, 1)
+			if eval.canMakeWithBank > eval.canMake then
+				GameTooltip:AddDoubleLine("With bank", tostring(eval.canMakeWithBank), 1, 1, 1, 0.4, 0.8, 1)
+			end
+		end
+		if eval.missing and #eval.missing > 0 then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("Missing for queued crafts:", 1, 0.82, 0)
+			for _, mat in ipairs(eval.missing) do
+				ns.Shopping.AddMissingLine(GameTooltip, mat.itemID, mat.qty)
+			end
+		elseif eval.status ~= "unknown" then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("You have all materials for this craft.", 0.2, 1, 0.2)
+		end
+		if eval.cost or eval.profit then
+			GameTooltip:AddLine(" ")
+			if eval.cost then
+				GameTooltip:AddDoubleLine("Material cost", Money(eval.cost), 1, 1, 1, 1, 1, 1)
+			end
+			if eval.profit then
+				GameTooltip:AddDoubleLine("Estimated profit",
+					Color(ns.AmountColor(eval.profit), Money(eval.profit)), 1, 1, 1, 1, 1, 1)
+			end
+		end
+	end
+	GameTooltip:AddLine(" ")
+	GameTooltip:AddLine(Color("simulated", "Click: open recipe"))
+	GameTooltip:AddLine(Color("simulated", "Right-click: more actions"))
+	GameTooltip:Show()
+end
+
+local function openRowMenu(owner, data)
+	local entry = data and data.entry
+	if not entry then return end
+	GameTooltip:Hide()
+	MenuUtil.CreateContextMenu(owner, function(_, root)
+		root:CreateTitle(format("%dx %s", entry.qty, entry.name or "Craft"))
+		root:CreateButton("Open recipe", function() openEntryRecipe(entry) end)
+		root:CreateButton("Set amount...", function() ns.CraftQueue.PromptSetAmount(entry) end)
+		if ns.Shopping.ListTarget() then
+			local hasMissing = data.eval and data.eval.missing and #data.eval.missing > 0
+			root:CreateButton("Shop for this craft", function() ns.CraftQueue.ShopForEntry(entry) end)
+				:SetEnabled(hasMissing or false)
+		end
+		root:CreateDivider()
+		root:CreateButton("Remove", function() ns.CraftQueue.Remove(entry.recipeID) end)
+	end)
+end
+
+local function makeStepButton(parent, label, onClick, tip)
+	local btn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+	btn:SetSize(STEP_BTN_SIZE, STEP_BTN_SIZE)
+	btn:SetText(label)
+	btn:SetScript("OnClick", onClick)
+	btn:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText(tip)
+		GameTooltip:Show()
+	end)
+	btn:SetScript("OnLeave", GameTooltip_Hide)
+	return btn
+end
+
+local function createRow(row)
+	row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	row.headerBg = row:CreateTexture(nil, "BACKGROUND")
+	row.headerBg:SetAllPoints()
+	row.headerBg:SetColorTexture(0.16, 0.13, 0.08, 0.72)
+	row.headerRule = row:CreateTexture(nil, "ARTWORK")
+	row.headerRule:SetPoint("BOTTOMLEFT", 4, 0)
+	row.headerRule:SetPoint("BOTTOMRIGHT", -4, 0)
+	row.headerRule:SetHeight(1)
+	row.headerRule:SetColorTexture(0.66, 0.55, 0.32, 0.45)
+
+	row.stripe = row:CreateTexture(nil, "BACKGROUND")
+	row.stripe:SetAllPoints()
+	row.stripe:SetColorTexture(1, 1, 1, 0.035)
+	row.highlight = row:CreateTexture(nil, "HIGHLIGHT")
+	row.highlight:SetAllPoints()
+	row.highlight:SetColorTexture(1, 0.85, 0.35, 0.10)
+
+	row.icon = row:CreateTexture(nil, "ARTWORK")
+	row.icon:SetSize(ICON_SIZE, ICON_SIZE)
+	row.icon:SetPoint("LEFT", 6, 0)
+	row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+	row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	row.text:SetJustifyH("LEFT")
+	row.text:SetWordWrap(false)
+
+	row.clear = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+	row.clear:SetText("Clear")
+	row.clear:SetSize(row.clear:GetFontString():GetUnboundedStringWidth() + 24, ROW_HEIGHT - 8)
+	row.clear:SetPoint("RIGHT", -4, 0)
+	row.clear:SetScript("OnClick", function()
+		if row.data and row.data.name then ns.CraftQueue.Clear(row.data.name) end
+	end)
+
+	row.remove = makeStepButton(row, "x", function()
+		if row.data and row.data.entry then ns.CraftQueue.Remove(row.data.entry.recipeID) end
+	end, "Remove from queue")
+	row.remove:SetSize(REMOVE_BTN_SIZE, STEP_BTN_SIZE)
+	row.remove:SetPoint("RIGHT", -4, 0)
+
+	row.inc = makeStepButton(row, "+", function()
+		if row.data and row.data.entry then
+			ns.CraftQueue.Adjust(row.data.entry.recipeID, stepDelta(1))
+		end
+	end, "Increase (Shift-click: +10)")
+	row.inc:SetPoint("RIGHT", row.remove, "LEFT", -2, 0)
+
+	row.dec = makeStepButton(row, "-", function()
+		if row.data and row.data.entry then
+			ns.CraftQueue.Adjust(row.data.entry.recipeID, stepDelta(-1))
+		end
+	end, "Decrease (Shift-click: -10)")
+	row.dec:SetPoint("RIGHT", row.inc, "LEFT", -2, 0)
+
+	row.status = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	row.status:SetPoint("RIGHT", row.dec, "LEFT", -6, 0)
+	row.status:SetWidth(STATUS_WIDTH)
+	row.status:SetJustifyH("RIGHT")
+	row.status:SetWordWrap(false)
+
+	row:SetScript("OnClick", function(self, mouseButton)
+		local data = self.data
+		if not data or data.header then return end
+		if mouseButton == "RightButton" then
+			openRowMenu(self, data)
+		else
+			openEntryRecipe(data.entry)
+		end
+	end)
+	row:SetScript("OnEnter", rowTooltip)
+	row:SetScript("OnLeave", GameTooltip_Hide)
+end
+
+local function drawRow(row, data)
+	if not row.text then createRow(row) end
+	row.data = data
+	local header = data.header == true
+	row.headerBg:SetShown(header)
+	row.headerRule:SetShown(header)
+	row.clear:SetShown(header)
+	row.stripe:SetShown(not header and data.stripe == true)
+	row.highlight:SetShown(not header)
+	row.icon:SetShown(not header)
+	row.remove:SetShown(not header)
+	row.inc:SetShown(not header)
+	row.dec:SetShown(not header)
+	row.status:SetShown(not header)
+
+	row.text:ClearAllPoints()
+	if header then
+		row.text:SetPoint("LEFT", 8, 0)
+		row.text:SetPoint("RIGHT", row.clear, "LEFT", -8, 0)
+		row.text:SetFontObject("GameFontNormal")
+		row.text:SetText(data.name .. "  " .. Color("muted", format("(%d)", data.count or 0)))
+	else
+		local entry = data.entry
+		local icon = ns.RecipeIcon(entry.icon or (entry.itemID and C_Item.GetItemIconByID(entry.itemID)))
+		row.icon:SetTexture(icon)
+		row.text:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+		row.text:SetPoint("RIGHT", row.status, "LEFT", -6, 0)
+		row.text:SetFontObject("GameFontHighlight")
+		row.text:SetText(format("%dx %s", entry.qty, entry.name or "Craft"))
+		row.status:SetText(statusText(entry, data.eval))
+	end
+	if GameTooltip:IsOwned(row) then
+		if header then GameTooltip:Hide() else rowTooltip(row) end
+	end
+end
+
+local function buildRows()
+	local entries = ns.CraftQueue.Entries()
+	local byProf, order = {}, {}
+	for _, entry in ipairs(entries) do
+		local prof = entry.professionName or "Professions"
+		local group = byProf[prof]
+		if not group then
+			group = {}
+			byProf[prof] = group
+			order[#order + 1] = prof
+		end
+		group[#group + 1] = entry
+	end
+	local rows, recipeCount, craftCount = {}, 0, 0
+	local totalProfit, hasProfit, allPriced = 0, false, true
+	for _, prof in ipairs(order) do
+		local group = byProf[prof]
+		rows[#rows + 1] = { header = true, name = prof, count = #group }
+		for i, entry in ipairs(group) do
+			local eval = ns.CraftQueue.EvaluateEntry(entry)
+			recipeCount = recipeCount + 1
+			craftCount = craftCount + entry.qty
+			if eval.profit then
+				totalProfit = totalProfit + eval.profit
+				hasProfit = true
+			else
+				allPriced = false
+			end
+			rows[#rows + 1] = { entry = entry, eval = eval, stripe = i % 2 == 0 }
+		end
+	end
+	return rows, recipeCount, craftCount, totalProfit, hasProfit, allPriced
+end
+
+local function updateFooter()
+	local missing, totalCrafts = ns.CraftQueue.MissingForQueue()
+	lastMissing, lastTotalCrafts = missing, totalCrafts
+	local target = ns.Shopping.ListTarget()
+	local count = ns.Shopping.Total(missing)
+	if target == "tsm" then
+		shopButton:SetText(count > 0 and format("Copy TSM search (%d)", count) or "Copy TSM search")
+	else
+		shopButton:SetText(count > 0 and format("Shop for queue (%d)", count) or "Shop for queue")
+	end
+	shopButton:SetWidth(math.max(140, shopButton:GetFontString():GetUnboundedStringWidth() + 26))
+	shopButton:SetEnabled(target ~= nil and totalCrafts > 0 and count > 0)
+	clearButton:SetEnabled(totalCrafts > 0)
+end
+
+local function showShopTip(self)
+	GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
+	local target = ns.Shopping.ListTarget()
+	if not target then
+		GameTooltip:SetText("Shopping list disabled")
+		GameTooltip:AddLine("Turn on the shopping list button in options to shop for queued crafts.", 1, 1, 1, true)
+		GameTooltip:Show()
+		return
+	end
+	if lastTotalCrafts == 0 then
+		GameTooltip:SetText("Shop for queue")
+		GameTooltip:AddLine("Queue crafts first to buy missing materials for all of them at once.", 1, 1, 1, true)
+		GameTooltip:Show()
+		return
+	end
+	if #lastMissing == 0 then
+		GameTooltip:SetText("Nothing missing for queue")
+		GameTooltip:AddLine("You already have the materials for your queued crafts.", 0.2, 1, 0.2, true)
+		GameTooltip:Show()
+		return
+	end
+	GameTooltip:SetText(target == "tsm" and "Copy TSM search for queue" or "Add missing queue materials")
+	local buyTotal = 0
+	for _, mat in ipairs(lastMissing) do
+		ns.Shopping.AddMissingLine(GameTooltip, mat.itemID, mat.qty)
+		local price = ns.Prices.Buy(mat.itemID)
+		if price then buyTotal = buyTotal + price * mat.qty end
+	end
+	if buyTotal > 0 then
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddDoubleLine("Total missing cost", Money(buyTotal), 1, 1, 1, 1, 1, 1)
+	end
+	GameTooltip:Show()
+end
+
+local function render()
+	refreshQueued = false
+	if not (frame and frame:IsShown()) then return end
+	local rows, recipeCount, craftCount, totalProfit, hasProfit, allPriced = buildRows()
+	scrollBox:SetDataProvider(CreateDataProvider(rows), ScrollBoxConstants.RetainScrollPosition)
+	empty:SetShown(#rows == 0)
+	if recipeCount > 0 then
+		summaryLeft:SetText(format("%d recipe%s  ·  %d craft%s",
+			recipeCount, recipeCount == 1 and "" or "s",
+			craftCount, craftCount == 1 and "" or "s"))
+	else
+		summaryLeft:SetText("")
+	end
+	if hasProfit then
+		local prefix = allPriced and "Est. profit: " or "Est. profit (priced): "
+		summaryRight:SetText(prefix .. Color(ns.AmountColor(totalProfit), Money(totalProfit)))
+	else
+		summaryRight:SetText("")
+	end
+	updateFooter()
+end
+
+local function queueRefresh()
+	if refreshQueued or not (frame and frame:IsShown()) then return end
+	refreshQueued = true
+	C_Timer.After(REFRESH_DELAY, render)
+end
+
+local function create()
+	frame = CreateFrame("Frame", "CraftonomicsCraftQueue", UIParent, "ButtonFrameTemplate")
+	ButtonFrameTemplate_HidePortrait(frame)
+	frame:SetTitle("Craft Queue")
+	frame:SetSize(DEFAULT_WIDTH, DEFAULT_HEIGHT)
+	frame:SetPoint("CENTER")
+	frame:SetFrameStrata("HIGH")
+	frame:SetToplevel(true)
+	frame:SetMovable(true)
+	if frame.SetResizable then frame:SetResizable(true) end
+	if frame.SetResizeBounds then
+		frame:SetResizeBounds(MIN_WIDTH, MIN_HEIGHT, MAX_WIDTH, MAX_HEIGHT)
+	else
+		if frame.SetMinResize then frame:SetMinResize(MIN_WIDTH, MIN_HEIGHT) end
+		if frame.SetMaxResize then frame:SetMaxResize(MAX_WIDTH, MAX_HEIGHT) end
+	end
+	frame:SetClampedToScreen(true)
+	frame:EnableMouse(true)
+	frame:RegisterForDrag("LeftButton")
+	frame:SetScript("OnDragStart", frame.StartMoving)
+	frame:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		saveLayout()
+	end)
+	frame:Hide()
+	tinsert(UISpecialFrames, "CraftonomicsCraftQueue")
+
+	summaryLeft = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	summaryLeft:SetPoint("TOPLEFT", SIDE + 2, -SUMMARY_TOP)
+	summaryRight = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	summaryRight:SetPoint("TOPRIGHT", -SIDE - 2, -SUMMARY_TOP)
+	summaryRight:SetJustifyH("RIGHT")
+
+	frame.Inset:ClearAllPoints()
+	frame.Inset:SetPoint("TOPLEFT", SIDE - 4, -INSET_TOP)
+	frame.Inset:SetPoint("BOTTOMRIGHT", -(SIDE - 4), INSET_BOTTOM)
+
+	scrollBox = CreateFrame("Frame", nil, frame, "WowScrollBoxList")
+	scrollBox:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", INSET_PAD, -INSET_PAD)
+	scrollBox:SetPoint("BOTTOMRIGHT", frame.Inset, "BOTTOMRIGHT", -SCROLLBAR_ROOM, INSET_PAD)
+	local scrollBar = CreateFrame("EventFrame", nil, frame, "MinimalScrollBar")
+	scrollBar:SetPoint("TOPLEFT", scrollBox, "TOPRIGHT", 6, 0)
+	scrollBar:SetPoint("BOTTOMLEFT", scrollBox, "BOTTOMRIGHT", 6, 0)
+	local view = CreateScrollBoxListLinearView()
+	view:SetElementExtent(ROW_HEIGHT)
+	view:SetElementInitializer("Button", drawRow)
+	ScrollUtil.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, view)
+
+	empty = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	empty:SetPoint("CENTER", scrollBox, "CENTER")
+	empty:SetWidth(DEFAULT_WIDTH - 80)
+	empty:SetText(EMPTY_TEXT)
+
+	local footerRule = frame:CreateTexture(nil, "ARTWORK")
+	footerRule:SetPoint("BOTTOMLEFT", SIDE, INSET_BOTTOM - 2)
+	footerRule:SetPoint("BOTTOMRIGHT", -SIDE, INSET_BOTTOM - 2)
+	footerRule:SetHeight(1)
+	footerRule:SetColorTexture(0.66, 0.55, 0.32, 0.35)
+
+	shopButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+	shopButton:SetHeight(22)
+	shopButton:SetPoint("BOTTOMLEFT", SIDE, 8)
+	shopButton:SetMotionScriptsWhileDisabled(true)
+	shopButton:SetScript("OnClick", function() ns.CraftQueue.ShopForQueue() end)
+	shopButton:SetScript("OnEnter", showShopTip)
+	shopButton:SetScript("OnLeave", GameTooltip_Hide)
+
+	clearButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+	clearButton:SetSize(64, 22)
+	clearButton:SetPoint("BOTTOMRIGHT", -22, 8)
+	clearButton:SetText("Clear")
+	clearButton:SetScript("OnClick", function() ns.CraftQueue.Clear() end)
+
+	grip = CreateFrame("Button", nil, frame)
+	grip:SetSize(16, 16)
+	grip:SetPoint("BOTTOMRIGHT", -3, 3)
+	grip:SetNormalTexture(RESIZE_UP)
+	grip:SetHighlightTexture(RESIZE_HIGHLIGHT)
+	grip:SetPushedTexture(RESIZE_DOWN)
+	grip:SetScript("OnMouseDown", function() frame:StartSizing("BOTTOMRIGHT") end)
+	grip:SetScript("OnMouseUp", function()
+		frame:StopMovingOrSizing()
+		saveLayout()
+	end)
+
+	frame:SetScript("OnSizeChanged", function(self)
+		if empty then empty:SetWidth(math.max(180, self:GetWidth() - 80)) end
+	end)
+	frame:SetScript("OnEvent", queueRefresh)
+	frame:SetScript("OnShow", function(self)
+		self:RegisterEvent("BAG_UPDATE_DELAYED")
+		self:RegisterEvent("BANKFRAME_OPENED")
+		self:RegisterEvent("BANKFRAME_CLOSED")
+		self:RegisterEvent("PLAYERBANKSLOTS_CHANGED")
+		self:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+		render()
+	end)
+	frame:SetScript("OnHide", function(self)
+		self:UnregisterEvent("BAG_UPDATE_DELAYED")
+		self:UnregisterEvent("BANKFRAME_OPENED")
+		self:UnregisterEvent("BANKFRAME_CLOSED")
+		self:UnregisterEvent("PLAYERBANKSLOTS_CHANGED")
+		self:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
+	end)
+end
+
+function CraftQueueWindow.Show()
+	if not (ns.CraftQueue and ns.CraftQueue.Enabled()) then return end
+	if not frame then create() end
+	applyLayout()
+	frame:Show()
+	render()
+end
+
+function CraftQueueWindow.Hide()
+	if frame then frame:Hide() end
+end
+
+function CraftQueueWindow.Toggle()
+	if CraftQueueWindow.IsShown() then
+		CraftQueueWindow.Hide()
+	else
+		CraftQueueWindow.Show()
+	end
+end
+
+function CraftQueueWindow.IsShown()
+	return frame ~= nil and frame:IsShown()
+end
+
+function CraftQueueWindow.Refresh()
+	if frame and frame:IsShown() then render() end
+end
+
+function CraftQueueWindow.ResetLayout()
+	if ns.db then ns.db.queueWindow = nil end
+	if frame then applyLayout() end
+end

@@ -688,6 +688,11 @@ local function openActions(owner, row)
 	GameTooltip:Hide()
 	MenuUtil.CreateContextMenu(owner, function(_, root)
 		root:CreateTitle(row.itemName or row.entry.name or "?")
+		if ns.CraftQueue and ns.CraftQueue.Enabled() and ns.BestCrafts.IsMine(row.entry) then
+			root:CreateButton("Queue 1 craft", function() ns.CraftQueue.AddFromBestRow(row, 1) end)
+			ns.CraftQueue.AddQueueCounts(root:CreateButton("Queue more crafts"), ns.CraftQueue.BestRowInfo(row))
+			root:CreateDivider()
+		end
 		if ns.Shopping.ListTarget() then
 			local model = ns.BestCrafts.ShoppingModel(row)
 			root:CreateButton("Shop for 1 craft", function() ns.Shopping.Click(model, owner) end)
@@ -1655,15 +1660,21 @@ function BestCraftsList.UpdateTab()
 		end
 		local above = ns.Blizzard.LastSideTab(listTab)
 		if listTab.before ~= above and above then
-			listTab.before = above
+			local prev = listTab.before
 			listTab:ClearAllPoints()
-			listTab:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -SIDE_TAB_GAP)
+			if pcall(listTab.SetPoint, listTab, "TOPLEFT", above, "BOTTOMLEFT", 0, -SIDE_TAB_GAP) then
+				listTab.before = above
+			elseif prev and prev ~= above then
+				pcall(listTab.SetPoint, listTab, "TOPLEFT", prev, "BOTTOMLEFT", 0, -SIDE_TAB_GAP)
+			elseif ProfessionsFrame and ProfessionsFrame.ProfessionsOverviewTab then
+				pcall(listTab.SetPoint, listTab, "TOPLEFT", ProfessionsFrame.ProfessionsOverviewTab, "BOTTOMLEFT", 0, -SIDE_TAB_GAP)
+			end
 		end
 		return
 	end
 	listTab:SetShown(own and ns.Blizzard.TabsShown())
 	if listTab.isSelected ~= open then listTab:SetTabSelected(open) end
-	local before = ns.Blizzard.LastTab()
+	local before = ns.Blizzard.LastTab(listTab)
 	if listTab.before ~= before then
 		listTab.before = before
 		listTab:ClearAllPoints()

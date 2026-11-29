@@ -401,7 +401,46 @@ local CRAFTS_BOX_WIDTH, CRAFTS_BOX_HEIGHT = 44, 20
 local CRAFTS_ROW = 24
 local CRAFTS_STEP_SIZE = 22
 local CRAFTS_SHIFT_STEP = 10
-local craftsBoxUsed, craftsDec, craftsInc
+local craftsBoxUsed, craftsDec, craftsInc, queueButton
+
+local function updateQueueButton()
+	if not (queueButton and queueButton:IsShown()) then return end
+	local queued = ns.CraftQueue and Panel.current and Panel.current.recipeID
+		and ns.CraftQueue.QtyOf(Panel.current.recipeID) or 0
+	queueButton:SetText(queued > 0 and format("Queue (%d)", queued) or "Queue")
+	queueButton:SetWidth(math.max(58, queueButton:GetFontString():GetUnboundedStringWidth() + 20))
+end
+
+local function createQueueButton()
+	local btn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+	btn:SetHeight(CRAFTS_BOX_HEIGHT)
+	btn:SetFrameLevel(frame:GetFrameLevel() + 3)
+	btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	btn:SetScript("OnClick", function(_, mouseButton)
+		if mouseButton == "RightButton" then
+			if ns.CraftQueueWindow then ns.CraftQueueWindow.Toggle() end
+			return
+		end
+		if ns.CraftQueue and Panel.current then
+			ns.CraftQueue.AddFromModel(Panel.current, crafts)
+		end
+	end)
+	btn:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+		GameTooltip:SetText("Queue craft")
+		local queued = ns.CraftQueue and Panel.current and Panel.current.recipeID
+			and ns.CraftQueue.QtyOf(Panel.current.recipeID) or 0
+		GameTooltip:AddLine(format("Add %s of this recipe to your Craft Queue.",
+			ns.Shopping.CraftsText(crafts)), 1, 1, 1, true)
+		if queued > 0 then
+			GameTooltip:AddLine(format("Currently in queue: %d", queued), 0.53, 0.53, 0.53)
+		end
+		GameTooltip:AddLine(Color("simulated", "Right-click: open Craft Queue"))
+		GameTooltip:Show()
+	end)
+	btn:SetScript("OnLeave", GameTooltip_Hide)
+	return btn
+end
 
 local function updateCraftsButtons()
 	if craftsDec then craftsDec:SetEnabled(crafts > 1) end
@@ -506,6 +545,15 @@ local function addCraftsRow()
 	craftsDec:Show()
 	craftsInc:Show()
 	updateCraftsButtons()
+	if ns.CraftQueue and ns.CraftQueue.Enabled() then
+		queueButton = queueButton or createQueueButton()
+		queueButton:ClearAllPoints()
+		queueButton:SetPoint("RIGHT", craftsDec, "LEFT", -8, 0)
+		queueButton:Show()
+		updateQueueButton()
+	elseif queueButton then
+		queueButton:Hide()
+	end
 	craftsBoxUsed = true
 end
 
@@ -2016,6 +2064,7 @@ function Panel.Render()
 		craftsBox:Hide()
 		if craftsDec then craftsDec:Hide() end
 		if craftsInc then craftsInc:Hide() end
+		if queueButton then queueButton:Hide() end
 	end
 	for key, check in pairs(checks) do
 		if not checksUsed[key] then check:Hide() end
@@ -2045,6 +2094,18 @@ function Panel.Crafted(recipeID)
 	crafts = crafts - 1
 	ns.Blizzard.SetCraftAmount(crafts, craftsKey)
 	Panel.Refresh()
+end
+
+-- Opens `recipeID` (switching professions if needed) and pre-fills `craftsCount` in the Crafts box.
+function Panel.OpenRecipe(recipeID, professionID, craftsCount)
+	if not recipeID then return false end
+	if not ns.Blizzard.OpenRecipe(recipeID, professionID) then return false end
+	if craftsCount then
+		local amount = math.max(1, math.min(math.floor(craftsCount), ns.Shopping.MAX_CRAFTS))
+		headingTo, headingUntil, headingCrafts = recipeID, GetTime() + HEADING_SECONDS, amount
+		if craftsKey == recipeID then setCrafts(amount) end
+	end
+	return true
 end
 
 function Panel.Refresh()

@@ -2,10 +2,15 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.24.2",
+	version = "5.25.0",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.25.0",
+			"|cffffd100Craft Queue (WoW Forever):|r keep track of crafts you plan to make in a movable, resizable |cffffd100Craft Queue|r window — open it from the minimap button's right-click menu, by right-clicking the new |cffffd100Queue|r button on the crafting panel, or with |cffffd100/craftonomics queue|r. Add recipes from the panel or by right-clicking a row in |cffffd100Best crafts|r (separate from your shopping list), track live ready/bank/missing status and estimated profit, click any recipe in the list to jump to it with its remaining count pre-filled, let completed crafts count down and clear automatically, and click |cffffd100Shop for queue|r to add all missing materials across every planned craft to your shopping list at once.",
+			"|cffffd100Higher of market and lowest (TSM price):|r added |cffffd100Higher of market and lowest|r (|cffffd100max(dbmarket, dbminbuyout)|r) as a TSM price choice for materials and crafted items alongside |cffffd100Lower of market and lowest|r.",
+			"|cffffd100Fixed profession side-tab anchor error:|r fixed a Lua error (|cffffd100Cannot anchor to a region dependent on it|r) when opening the profession window alongside another addon that anchors its own side tab below Craftonomics' Best crafts side tab.",
+		},
 		{ "5.24.2",
 			"|cffffd100Performance improvements:|r reduced frame spikes and CPU usage while playing — cached repeated TSM price lookups for 5 seconds (cleared at the auction house and on updates), indexed scanned recipes for instant tooltip craft-cost lookups, skipped redundant login TSM saves when TSM's data hasn't changed, coalesced Patron Orders redraws while keeping cached plans when bag counts don't affect them, and deferred Best crafts repricing while the Best crafts window is closed.",
 		},
@@ -38,10 +43,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "5.20.2",
 			"|cffffd100Cheapest way skips cooldown crafts (WoW Forever):|r cooldown-locked recipes (such as Alchemy transmutes and Mooncloth) are no longer used by the |cffffd100Cheapest way|r crafting strategy so they don't unrealistically skew material costs. When a character knows both a cooldown recipe and a non-cooldown recipe for the same material (like Smelt Gold and Transmute: Iron to Gold), the non-cooldown recipe is always preferred.",
-		},
-		{ "5.20.1",
-			"|cffffd100Crafts box arrows & Max fill:|r added |cffffd100<|r / |cffffd100>|r stepper arrows (Shift-click for 10) and mouse-wheel scrolling to the panel's |cffffd100Crafts|r box, and clicking |cffffd100Max|r now fills that craftable amount into the |cffffd100Crafts|r box so the panel updates and counts down as crafts finish.",
-			"Fixed: on the |cffffd100Sell|r tab, advancing to a non-commodity item (such as a recipe, pattern, or gear) right after posting an item no longer falsely shows |cffffd100\"None for sale right now.\"|r or leaves |cffffd100Post|r disabled when active listings exist.",
 		},
 	},
 })
