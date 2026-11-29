@@ -34,8 +34,8 @@ Profit or loss on every craft, which recipes are worth making, and its own aucti
 Craftonomics answers in gold: **profit or loss?** A panel next to your profession window prices every craft and crafting order on **Retail** and **WoW Forever**.
 
 - **Expected profit** with procs, **return** on materials, and **break-even price**
-- **Best crafts**: movable, resizable standalone window (`12pt`–`20pt` text) with a **Profession** switcher and **All recipes** button, ranking every recipe across your characters
-- **Profit, crafting cost, or skill-up cost on every recipe** in Blizzard's recipe list (toggleable right in the profession window)
+- **Best crafts**: movable, resizable standalone window (`12pt`–`20pt` text) with a **Profession** switcher (including **All my professions** and a **Best crafts** button on the crafting form), full item + **Materials** tooltips, and **All recipes** button, ranking every recipe across your characters
+- **Profit, crafting cost, or skill-up cost on every recipe** and a native **TSM Sale Rate** Min/Max filter in Blizzard's profession window (toggleable right in the title bar)
 - **All recipes**: every profession's recipes as a customizable-column list or **trend heatmap**
 - **Ledger**: crafted profit, posted auctions, and where crafts went
 - **Auction house window**: shopping list, selling, and undercut cancelling
@@ -49,10 +49,10 @@ Sale price minus the 5% cut, optional **expected AH deposit** fee, and materials
 **All recipes** lets you pick up to 6 optional columns (**Sale Each**, **Return**, **Gold/day**, **Exp. Deposit**, **Trend**, **Listed**, and more) and includes a **trend heatmap** sized by daily gold sold (TSM) or listed value (Auctionator / own scan). **Shopping list** adds missing reagents; **Sell** shows prices and sale rates; **My auctions** cancels undercuts.
 
 ### WoW Forever
-Best crafts tracks **skill-up** cost; **Craft Queue** tracks planned crafts, bank readiness, and one-click shopping; materials in your **bank** show on the panel; **Craft myself** and **Cheapest way** craft or buy intermediates.
+Best crafts tracks **skill-up** cost; **Craft Queue** tracks planned crafts, native recipe tracking, bank readiness, one-click shopping, and keeps finished crafts at `0` for quick re-queuing; materials in your **bank** show on the panel; **Craft myself** and **Cheapest way** craft or buy intermediates.
 
 ### Item tooltips
-Vendor, auction, **market value**, **craft cost** (even without the profession), **Craft vs AH** (**Craft**/**Buy**/% profit), **AH deposit** (plus optional **Expected Deposit**), **sale rate**, **trend**, **cheap**/**expensive**, **best craft**, and **recipe profit**.
+Vendor, auction, **disenchant value** (including soulbound gear), **market value**, **craft cost** (even without the profession), **Craft vs AH** (**Craft**/**Buy**/% profit), **AH deposit** (plus optional **Expected Deposit**), **sale rate**, **trend**, **cheap**/**expensive**, **best craft** (with minimum sale rate filter), and **recipe profit**.
 
 ### Good to know
 **TSM prices for alts** without loading TSM. **Hoard Value** can read Craftonomics' prices. Type **/craftonomics** for options.
@@ -68,17 +68,27 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.25.1.zip` (Retail `12.1.5`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.26.0.zip` (Retail `12.1.5`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.25.1
+Craftonomics 5.26.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.26.0
+- **Best crafts button & All my professions:** added a **Best crafts** button next to *Track Recipe* on Blizzard's crafting form — left-click opens **Best crafts** on the new **All my professions** view (also available in the **Profession** dropdown) pre-filled with that item in the search bar, and right-click searches the current profession only.
+- **Full item tooltips in Best crafts:** hovering a row in **Best crafts** now shows Blizzard's full item tooltip (stats, TSM, Auctionator, and Craftonomics item tooltip lines) with Craftonomics' recipe breakdown and **Materials** list underneath.
+- **TSM Sale Rate filter in Blizzard's Filter menu:** added a **TSM Sale Rate** (or **Your Sale Rate**) Min/Max % filter submenu inside Blizzard's native profession **Filter** dropdown with live Min/Max boxes, quick presets (`10%+`, `25%+`, `50%+`), **Clear**, and full integration with Blizzard's red `X` reset button.
+- **Craft Queue — Track button & keep finished rows at 0:** added a **Track** button on each Craft Queue row (plus a right-click **Track recipe** checkbox) synced with Blizzard's native recipe tracker (`TRACKED_RECIPE_UPDATE`). Completed recipes now count down to **`0x`** (**Done**) instead of being auto-deleted, so you can bump them back up with `+` or remove them manually with `x` / **Clear**.
+- **TSM Disenchant Value on item tooltips:** added **TSM Disenchant Value** (or Auctionator's **Disenchant Value**) on uncommon-to-epic weapons and armor — including soulbound gear — with material breakdowns while holding **Shift** (toggleable under **Options > Tooltips > Show disenchant value**).
+- **Minimum sale rate for Best Craft tooltip:** added a **Minimum sale rate for best craft** (`Off` / `1%–100%`) slider under **Options > Tooltips** so **Best Craft** skips unrated or slow-selling recipes below your threshold.
+- **Fixed Market Value tooltip with non-market TSM prices:** **Show market value** now displays **TSM Market Value** alongside **TSM Lowest Auction** (or any non-market TSM auction price) instead of hiding it whenever TSM is active.
+- **Fixed OneForAll title-bar button conflict:** raised the **Craftonomics** and **List: Profit** title-bar buttons above `ProfessionsFrame.TitleContainer` so movable-window addons like **OneForAll** no longer swallow clicks and hovers on them.
+
 5.25.1
 - **Fixed session craft counting and panel craft count while switching recipes:** starting a multi-craft batch (such as **Create All**) and clicking another recipe while crafting now continues counting every completed craft and its profit in your **Session** total and **Ledger**, updates the panel's **Crafts** box to the running batch count, and restores the remaining count as it counts down if you switch back to the recipe while it is still crafting.
 

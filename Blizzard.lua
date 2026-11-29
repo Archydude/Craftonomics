@@ -539,6 +539,62 @@ function Blizzard.RecipeList()
 	return ProfessionsFrame.CraftingPage.RecipeList
 end
 
+function Blizzard.FilterDropdown()
+	local list = Blizzard.RecipeList()
+	return list and list.FilterDropdown
+end
+
+-- Rebuilds Blizzard's CraftingPage recipe list cleanly when visible.
+function Blizzard.RefreshRecipeList()
+	local page = ProfessionsFrame and ProfessionsFrame.CraftingPage
+	if not (page and page:IsVisible()) then return end
+	if page.Init and page.professionInfo then
+		page:Init(page.professionInfo)
+	elseif page.Refresh and page.professionInfo then
+		page:Refresh(page.professionInfo)
+	elseif ProfessionsFrame.Refresh then
+		ProfessionsFrame:Refresh()
+	end
+end
+
+-- Hooks Blizzard's CraftingPage recipe list data provider, red X reset button,
+-- and reset button visibility check so addon filters integrate seamlessly.
+function Blizzard.WatchRecipeFilter(onDataProvider, onReset, isActive)
+	local list = Blizzard.RecipeList()
+	if not list then return nil end
+	if list.ScrollBox and hooksecurefunc then
+		hooksecurefunc(list.ScrollBox, "SetDataProvider", function(_, dataProvider)
+			onDataProvider(dataProvider, list)
+		end)
+	end
+	local dropdown = list.FilterDropdown
+	if dropdown then
+		if dropdown.ResetButton and dropdown.ResetButton.HookScript then
+			dropdown.ResetButton:HookScript("OnClick", onReset)
+		end
+		if dropdown.ValidateResetState and hooksecurefunc then
+			hooksecurefunc(dropdown, "ValidateResetState", function(self)
+				if self.ResetButton and isActive() then self.ResetButton:Show() end
+			end)
+		end
+	end
+	return dropdown
+end
+
+-- Keeps a button on the profession window's title bar above CloseButton,
+-- TitleContainer (movable-window addons like OneForAll enable mouse input on
+-- TitleContainer and may raise CloseButton after Craftonomics loads), and NineSlice.
+function Blizzard.RaiseTitleButton(button)
+	if not (button and button.SetFrameLevel and ProfessionsFrame) then return end
+	local level = (ProfessionsFrame.GetFrameLevel and ProfessionsFrame:GetFrameLevel() or 0) + 10
+	for _, part in ipairs({ ProfessionsFrame.CloseButton, ProfessionsFrame.TitleContainer, ProfessionsFrame.NineSlice }) do
+		if part and part.GetFrameLevel then
+			level = math.max(level, part:GetFrameLevel() + 5)
+		end
+	end
+	button:SetFrameLevel(level)
+end
+
 -- Whether the crafting page shows its recipe list (it's hidden in the small view,
 -- and false when the profession window isn't loaded yet).
 function Blizzard.ShowsRecipeList()

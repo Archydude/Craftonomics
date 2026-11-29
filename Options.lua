@@ -609,15 +609,19 @@ function Options.Create()
 	checkbox("tipVendorSell", "Show vendor sell price",
 		"On item tooltips: Vendor Sell, what a vendor pays you for one. For a stack in your bags, hold Shift to " ..
 		"also see what the whole stack sells for.")
+	checkbox("tipDisenchant", "Show disenchant value",
+		"On item tooltips: TSM Disenchant Value (or Disenchant Value from Auctionator) for uncommon to epic " ..
+		"weapons and armor — what disenchanting the item gives on average, including soulbound gear.\n\n" ..
+		"Hold Shift while hovering to also see the materials it can disenchant into.")
 	checkbox("tipAuction", "Show auction price",
 		"On item tooltips: what the item sells for on the auction house, with the price you picked (the TSM " ..
 		"price for crafted items on the main page, or Auctionator's). For a stack in your bags, hold Shift to " ..
 		"also see what the whole stack sells for.\n\nNot on items you can't post, like soulbound ones.")
 	checkbox("tipMarketValue", "Show market value",
-		"On item tooltips: Market Value, the item's 14-day average price (with extreme outliers filtered out) from " ..
-		"Auctionator's or Craftonomics' scan history, when your auction price isn't already TSM's. For a stack in " ..
-		"your bags, hold Shift to also see the value of the whole stack.\n\n" ..
-		"Needs at least 2 days of scans (or 1 recent day backed by older history). Not on items you can't post.")
+		"On item tooltips: TSM Market Value (when using TSM and your auction price isn't already TSM Market Value), " ..
+		"or Market Value (14-day average price with extreme outliers filtered out from Auctionator's or " ..
+		"Craftonomics' scan history). For a stack in your bags, hold Shift to also see the value of the whole stack.\n\n" ..
+		"Non-TSM history needs at least 2 days of scans (or 1 recent day backed by older history). Not on items you can't post.")
 	checkbox("tipCraftCost", "Show craft cost",
 		"On item tooltips: Craft Cost, what the materials to craft one of the item cost, even on characters " ..
 		"that don't have the profession. Follows your crafting strategy (" ..
@@ -677,6 +681,16 @@ function Options.Create()
 		"Uses TSM when loaded, or your personal sale rate once you have at least 3 finished auctions of the item. " ..
 		"The Best Craft line still shows the craft's real profit. An item with no sale rate counts in " ..
 		"full, and one with a sale rate of 0% is never the best craft.")
+	local bestMinRateOptions = Settings.CreateSliderOptions(0, 100, 1)
+	bestMinRateOptions:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, function(value)
+		local pct = math.floor(value + 0.5)
+		return pct > 0 and format("%d%%", pct) or "Off"
+	end)
+	control("Slider", setting("tipBestMinRate", Settings.VarType.Number, "Minimum sale rate for best craft"),
+		bestMinRateOptions,
+		"Skip recipes whose item's sale rate is below this percentage when picking the Best Craft on a material's " ..
+		"tooltip (0% turns this filter off). Recipes with no sale rate are skipped while this is above 0%.\n\n" ..
+		"Uses TSM when loaded, or your personal sale rate once you have at least 3 finished auctions of the item.")
 	checkbox("tipBestReturn", "Weigh best craft by return",
 		"When the best craft is picked, a recipe's profit counts for more the higher its return (its profit as a " ..
 		"share of what its materials cost), and for less the lower: as it is at a return of 25%, double at 50%, " ..

@@ -2193,9 +2193,12 @@ local function createToggle()
 	local toggle = CreateFrame("Button", nil, ProfessionsFrame, "UIPanelButtonTemplate")
 	toggle:SetSize(TOGGLE_WIDTH, TOGGLE_HEIGHT)
 	toggle:SetPoint("TOPRIGHT", ProfessionsFrame, "TOPRIGHT", TOGGLE_X, TOGGLE_Y)
-	-- Over the title bar's art, like the window's close button.
-	local close = ProfessionsFrame.CloseButton
-	if close then toggle:SetFrameLevel(close:GetFrameLevel()) end
+	-- Over the title bar's art and TitleContainer drag handle (OneForAll etc.).
+	if ns.Blizzard.RaiseTitleButton then
+		ns.Blizzard.RaiseTitleButton(toggle)
+	elseif ProfessionsFrame.CloseButton then
+		toggle:SetFrameLevel(ProfessionsFrame.CloseButton:GetFrameLevel() + 5)
+	end
 	toggle:SetText("Craftonomics")
 	toggle:SetScript("OnClick", Panel.Toggle)
 	toggle:SetScript("OnEnter", function(self)
@@ -2207,7 +2210,13 @@ local function createToggle()
 	toggle:SetScript("OnLeave", GameTooltip_Hide)
 	-- Each time the window opens, the panel starts open or closed as the option says.
 	open = ns.db.panelAuto == true
-	ProfessionsFrame:HookScript("OnShow", function() open = ns.db.panelAuto == true end)
+	ProfessionsFrame:HookScript("OnShow", function()
+		open = ns.db.panelAuto == true
+		if ns.Blizzard.RaiseTitleButton then
+			ns.Blizzard.RaiseTitleButton(toggle)
+			C_Timer.After(0, function() ns.Blizzard.RaiseTitleButton(toggle) end)
+		end
+	end)
 	-- The Back row's way back ends when the window closes (not when it only
 	-- switches to another profession).
 	ns.Blizzard.WatchWindowClosed(function()

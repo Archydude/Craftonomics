@@ -9,8 +9,8 @@ ns.CraftQueueWindow = CraftQueueWindow
 local Color, Money = ns.Color, ns.Format.Money
 local format = string.format
 
-local DEFAULT_WIDTH, DEFAULT_HEIGHT = 380, 400
-local MIN_WIDTH, MIN_HEIGHT = 320, 220
+local DEFAULT_WIDTH, DEFAULT_HEIGHT = 420, 400
+local MIN_WIDTH, MIN_HEIGHT = 350, 220
 local MAX_WIDTH, MAX_HEIGHT = 640, 760
 local SIDE = 10
 local SUMMARY_TOP = 28
@@ -22,6 +22,7 @@ local ROW_HEIGHT = 28
 local ICON_SIZE = 18
 local STEP_BTN_SIZE = 20
 local REMOVE_BTN_SIZE = 18
+local TRACK_BTN_WIDTH = 48
 local STATUS_WIDTH = 72
 local REFRESH_DELAY = 0.15
 
@@ -31,7 +32,7 @@ local RESIZE_DOWN = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down"
 
 local EMPTY_TEXT = "Your craft queue is empty.\n\nClick Queue on the panel, or right-click a recipe in Best crafts."
 
-local frame, scrollBox, empty, summaryLeft, summaryRight, shopButton, clearButton, grip
+local frame, scrollBox, empty, summaryLeft, summaryRight, shopButton, clearButton, grip, render
 local refreshQueued = false
 local lastMissing, lastTotalCrafts = {}, 0
 
@@ -71,7 +72,7 @@ end
 local function openEntryRecipe(entry)
 	if not entry then return end
 	local opened = ns.Panel and ns.Panel.OpenRecipe
-		and ns.Panel.OpenRecipe(entry.recipeID, entry.professionID, entry.qty)
+		and ns.Panel.OpenRecipe(entry.recipeID, entry.professionID, math.max(entry.qty or 0, 1))
 		or ns.Blizzard.OpenRecipe(entry.recipeID, entry.professionID)
 	if not opened then
 		ns.Shopping.Say(format("Couldn't open %s right now.", entry.professionName or "that profession"))
@@ -84,7 +85,9 @@ end
 
 local function statusText(entry, eval)
 	if not eval then return "" end
-	if eval.status == "ready" then
+	if eval.status == "done" then
+		return Color("good", "Done")
+	elseif eval.status == "ready" then
 		return Color("good", "Ready")
 	elseif eval.status == "bank" then
 		return Color("simulated", "In bank")
@@ -106,21 +109,27 @@ local function rowTooltip(row)
 	GameTooltip:SetText(entry.name or "Craft")
 	GameTooltip:AddLine(format("%s  ·  %d queued", entry.professionName or "Profession", entry.qty), 0.7, 0.7, 0.7)
 	if eval then
-		if eval.status ~= "unknown" then
-			GameTooltip:AddDoubleLine("Can make from bags", tostring(eval.canMake), 1, 1, 1, 1, 1, 1)
-			if eval.canMakeWithBank > eval.canMake then
-				GameTooltip:AddDoubleLine("With bank", tostring(eval.canMakeWithBank), 1, 1, 1, 0.4, 0.8, 1)
-			end
-		end
-		if eval.missing and #eval.missing > 0 then
+		if eval.status == "done" then
 			GameTooltip:AddLine(" ")
-			GameTooltip:AddLine("Missing for queued crafts:", 1, 0.82, 0)
-			for _, mat in ipairs(eval.missing) do
-				ns.Shopping.AddMissingLine(GameTooltip, mat.itemID, mat.qty)
+			GameTooltip:AddLine("All queued crafts complete.", 0.2, 1, 0.2)
+			GameTooltip:AddLine("Click + to queue more, or x to remove.", 0.7, 0.7, 0.7)
+		else
+			if eval.status ~= "unknown" then
+				GameTooltip:AddDoubleLine("Can make from bags", tostring(eval.canMake), 1, 1, 1, 1, 1, 1)
+				if eval.canMakeWithBank > eval.canMake then
+					GameTooltip:AddDoubleLine("With bank", tostring(eval.canMakeWithBank), 1, 1, 1, 0.4, 0.8, 1)
+				end
 			end
-		elseif eval.status ~= "unknown" then
-			GameTooltip:AddLine(" ")
-			GameTooltip:AddLine("You have all materials for this craft.", 0.2, 1, 0.2)
+			if eval.missing and #eval.missing > 0 then
+				GameTooltip:AddLine(" ")
+				GameTooltip:AddLine("Missing for queued crafts:", 1, 0.82, 0)
+				for _, mat in ipairs(eval.missing) do
+					ns.Shopping.AddMissingLine(GameTooltip, mat.itemID, mat.qty)
+				end
+			elseif eval.status ~= "unknown" then
+				GameTooltip:AddLine(" ")
+				GameTooltip:AddLine("You have all materials for this craft.", 0.2, 1, 0.2)
+			end
 		end
 		if eval.cost or eval.profit then
 			GameTooltip:AddLine(" ")
@@ -139,6 +148,34 @@ local function rowTooltip(row)
 	GameTooltip:Show()
 end
 
+local function canTrackApi()
+	return C_TradeSkillUI ~= nil and C_TradeSkillUI.IsRecipeTracked ~= nil and C_TradeSkillUI.SetRecipeTracked ~= nil
+end
+
+local function isRecipeTracked(recipeID)
+	if not (recipeID and canTrackApi()) then return false end
+	local ok, tracked = pcall(C_TradeSkillUI.IsRecipeTracked, recipeID, false)
+	return ok and tracked == true
+end
+
+local function updateTrackButton(btn, recipeID)
+	local tracked = isRecipeTracked(recipeID)
+	btn:SetText(tracked and Color("good", "Track") or "Track")
+	if btn.LockHighlight and btn.UnlockHighlight then
+		if tracked then btn:LockHighlight() else btn:UnlockHighlight() end
+	end
+end
+
+local function toggleRecipeTracked(recipeID)
+	if not (recipeID and canTrackApi()) then return end
+	local want = not isRecipeTracked(recipeID)
+	pcall(C_TradeSkillUI.SetRecipeTracked, recipeID, want, false)
+	if PlaySound and SOUNDKIT and SOUNDKIT.UI_PROFESSION_TRACK_RECIPE_CHECKBOX then
+		PlaySound(SOUNDKIT.UI_PROFESSION_TRACK_RECIPE_CHECKBOX)
+	end
+	if render then render() end
+end
+
 local function openRowMenu(owner, data)
 	local entry = data and data.entry
 	if not entry then return end
@@ -147,6 +184,11 @@ local function openRowMenu(owner, data)
 		root:CreateTitle(format("%dx %s", entry.qty, entry.name or "Craft"))
 		root:CreateButton("Open recipe", function() openEntryRecipe(entry) end)
 		root:CreateButton("Set amount...", function() ns.CraftQueue.PromptSetAmount(entry) end)
+		if canTrackApi() then
+			root:CreateCheckbox("Track recipe",
+				function() return isRecipeTracked(entry.recipeID) end,
+				function() toggleRecipeTracked(entry.recipeID) end)
+		end
 		if ns.Shopping.ListTarget() then
 			local hasMissing = data.eval and data.eval.missing and #data.eval.missing > 0
 			root:CreateButton("Shop for this craft", function() ns.CraftQueue.ShopForEntry(entry) end)
@@ -226,8 +268,32 @@ local function createRow(row)
 	end, "Decrease (Shift-click: -10)")
 	row.dec:SetPoint("RIGHT", row.inc, "LEFT", -2, 0)
 
+	row.track = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+	row.track:SetSize(TRACK_BTN_WIDTH, STEP_BTN_SIZE)
+	row.track:SetText("Track")
+	row.track:SetPoint("RIGHT", row.dec, "LEFT", -4, 0)
+	row.track:SetScript("OnClick", function(self)
+		if row.data and row.data.entry then
+			toggleRecipeTracked(row.data.entry.recipeID)
+			if GameTooltip and GameTooltip:IsOwned(self) then self:GetScript("OnEnter")(self) end
+		end
+	end)
+	row.track:SetScript("OnEnter", function(self)
+		if not (GameTooltip and row.data and row.data.entry) then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		if isRecipeTracked(row.data.entry.recipeID) then
+			GameTooltip:SetText("Untrack recipe")
+			GameTooltip:AddLine("This recipe is currently tracked in Blizzard's objective tracker. Click to untrack it.", 1, 1, 1, true)
+		else
+			GameTooltip:SetText("Track recipe")
+			GameTooltip:AddLine("Adds this recipe to Blizzard's objective tracker so you can follow its materials on screen.", 1, 1, 1, true)
+		end
+		GameTooltip:Show()
+	end)
+	row.track:SetScript("OnLeave", GameTooltip_Hide)
+
 	row.status = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	row.status:SetPoint("RIGHT", row.dec, "LEFT", -6, 0)
+	row.status:SetPoint("RIGHT", row.track, "LEFT", -6, 0)
 	row.status:SetWidth(STATUS_WIDTH)
 	row.status:SetJustifyH("RIGHT")
 	row.status:SetWordWrap(false)
@@ -258,7 +324,11 @@ local function drawRow(row, data)
 	row.remove:SetShown(not header)
 	row.inc:SetShown(not header)
 	row.dec:SetShown(not header)
+	local showTrack = not header and canTrackApi()
+	row.track:SetShown(showTrack)
 	row.status:SetShown(not header)
+	row.status:ClearAllPoints()
+	row.status:SetPoint("RIGHT", showTrack and row.track or row.dec, "LEFT", -6, 0)
 
 	row.text:ClearAllPoints()
 	if header then
@@ -273,8 +343,11 @@ local function drawRow(row, data)
 		row.text:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
 		row.text:SetPoint("RIGHT", row.status, "LEFT", -6, 0)
 		row.text:SetFontObject("GameFontHighlight")
-		row.text:SetText(format("%dx %s", entry.qty, entry.name or "Craft"))
+		local label = format("%dx %s", entry.qty or 0, entry.name or "Craft")
+		row.text:SetText((entry.qty or 0) <= 0 and Color("muted", label) or label)
+		if row.dec.SetEnabled then row.dec:SetEnabled((entry.qty or 0) > 0) end
 		row.status:SetText(statusText(entry, data.eval))
+		if showTrack then updateTrackButton(row.track, entry.recipeID) end
 	end
 	if GameTooltip:IsOwned(row) then
 		if header then GameTooltip:Hide() else rowTooltip(row) end
@@ -306,7 +379,7 @@ local function buildRows()
 			if eval.profit then
 				totalProfit = totalProfit + eval.profit
 				hasProfit = true
-			else
+			elseif (entry.qty or 0) > 0 then
 				allPriced = false
 			end
 			rows[#rows + 1] = { entry = entry, eval = eval, stripe = i % 2 == 0 }
@@ -327,7 +400,7 @@ local function updateFooter()
 	end
 	shopButton:SetWidth(math.max(140, shopButton:GetFontString():GetUnboundedStringWidth() + 26))
 	shopButton:SetEnabled(target ~= nil and totalCrafts > 0 and count > 0)
-	clearButton:SetEnabled(totalCrafts > 0)
+	clearButton:SetEnabled(ns.CraftQueue.Count() > 0)
 end
 
 local function showShopTip(self)
@@ -365,7 +438,7 @@ local function showShopTip(self)
 	GameTooltip:Show()
 end
 
-local function render()
+render = function()
 	refreshQueued = false
 	if not (frame and frame:IsShown()) then return end
 	local rows, recipeCount, craftCount, totalProfit, hasProfit, allPriced = buildRows()
@@ -488,6 +561,7 @@ local function create()
 		self:RegisterEvent("BANKFRAME_CLOSED")
 		self:RegisterEvent("PLAYERBANKSLOTS_CHANGED")
 		self:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+		self:RegisterEvent("TRACKED_RECIPE_UPDATE")
 		render()
 	end)
 	frame:SetScript("OnHide", function(self)
@@ -496,6 +570,7 @@ local function create()
 		self:UnregisterEvent("BANKFRAME_CLOSED")
 		self:UnregisterEvent("PLAYERBANKSLOTS_CHANGED")
 		self:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
+		self:UnregisterEvent("TRACKED_RECIPE_UPDATE")
 	end)
 end
 

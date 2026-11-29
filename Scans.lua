@@ -249,14 +249,15 @@ function Scans.Version()
 	return version
 end
 
--- This character's saved recipes, of every profession it has scanned.
-function Scans.Mine()
+-- This character's saved recipes, of every profession it has scanned, except
+-- `excludeProfession` (which may be nil).
+function Scans.Mine(excludeProfession)
 	tidy()
 	local _, myKey = ns.Ranks.Me()
 	local character = myKey and CraftonomicsDB.characters[myKey]
 	local list = {}
 	for professionID, saved in pairs(character and character.scans or {}) do
-		if saved.format == FORMAT then
+		if saved.format == FORMAT and professionID ~= excludeProfession then
 			for _, entry in ipairs(entriesOf(saved, professionID, myKey)) do list[#list + 1] = entry end
 		end
 	end

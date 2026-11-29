@@ -452,9 +452,22 @@ function BestCrafts.Professions()
 	return result
 end
 
+BestCrafts.ALL_MINE = "all_mine"
+
 -- Selects a profession (by `skillLine` or `professionID`) for the Best crafts view.
 function BestCrafts.Select(professionID, baseProfessionID, name)
 	if not professionID then return end
+	if professionID == BestCrafts.ALL_MINE then
+		view = {
+			professionID = BestCrafts.ALL_MINE,
+			allMine = true,
+			name = "All my professions",
+			hasScan = true,
+		}
+		forgetMarket()
+		onChange()
+		return view
+	end
 	local matched
 	for _, prof in ipairs(BestCrafts.Professions()) do
 		if prof.professionID == professionID or prof.skillLine == professionID then
@@ -499,6 +512,15 @@ function BestCrafts.View()
 		end
 		return nil
 	end
+	if view.allMine then
+		return {
+			professionID = BestCrafts.ALL_MINE,
+			allMine = true,
+			name = "All my professions",
+			hasScan = true,
+			live = scan ~= nil,
+		}
+	end
 	if scan and (scan.professionID == view.professionID
 		or (view.professionID == view.baseProfessionID and scan.baseProfessionID == view.baseProfessionID)) then
 		return {
@@ -529,6 +551,17 @@ function BestCrafts.View()
 		hasScan = false,
 		live = false,
 	}
+end
+
+-- Display name for a profession ID from the live scan or known professions.
+function BestCrafts.ProfessionName(professionID)
+	if not professionID then return nil end
+	if scan and (scan.professionID == professionID or scan.baseProfessionID == professionID) and scan.name then
+		return scan.name
+	end
+	for _, prof in ipairs(BestCrafts.Professions()) do
+		if prof.professionID == professionID or prof.skillLine == professionID then return prof.name end
+	end
 end
 
 -- Whether the entry is this character's, not another's saved one.
@@ -914,6 +947,15 @@ function BestCrafts.Rows()
 	end
 	local activeView = BestCrafts.View()
 	if not activeView then return rows end
+	if activeView.allMine then
+		if scan then
+			for _, entry in ipairs(scan.recipes) do add(entry) end
+		end
+		if ns.Scans and ns.Scans.Mine then
+			for _, entry in ipairs(ns.Scans.Mine(scan and scan.professionID or nil)) do add(entry) end
+		end
+		return rows
+	end
 	if activeView.live and scan then
 		for _, entry in ipairs(scan.recipes) do add(entry) end
 		return rows
@@ -1016,6 +1058,11 @@ local function scoreOf(profit, saleRate, cost, rateFrom, rateTotal)
 	if profit <= 0 then return profit end
 	local score = profit
 	local minSamples = ns.Sales and ns.Sales.MIN_DECISION_SAMPLES or 3
+	local minRate = ns.db and tonumber(ns.db.tipBestMinRate) or 0
+	if minRate > 0 and (not (ns.Prices and ns.Prices.HasSaleRate) or ns.Prices.HasSaleRate()) then
+		if not saleRate or (rateFrom ~= "tsm" and (rateTotal or 0) < minSamples) then return nil end
+		if math.floor(saleRate * 100 + 0.5) < minRate then return nil end
+	end
 	if ns.db.tipBestWeigh and saleRate and (rateFrom == "tsm" or (rateTotal or 0) >= minSamples) then
 		score = score * math.min(saleRate / FULL_SALE_RATE, 1)
 	end

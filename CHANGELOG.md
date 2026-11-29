@@ -1,5 +1,15 @@
 # Changelog
 
+## 5.26.0
+- **Best crafts button & All my professions:** added a **Best crafts** button next to *Track Recipe* on Blizzard's crafting form — left-click opens **Best crafts** on the new **All my professions** view (also available in the **Profession** dropdown) pre-filled with that item in the search bar, and right-click searches the current profession only.
+- **Full item tooltips in Best crafts:** hovering a row in **Best crafts** now shows Blizzard's full item tooltip (stats, TSM, Auctionator, and Craftonomics item tooltip lines) with Craftonomics' recipe breakdown and **Materials** list underneath.
+- **TSM Sale Rate filter in Blizzard's Filter menu:** added a **TSM Sale Rate** (or **Your Sale Rate**) Min/Max % filter submenu inside Blizzard's native profession **Filter** dropdown with live Min/Max boxes, quick presets (`10%+`, `25%+`, `50%+`), **Clear**, and full integration with Blizzard's red `X` reset button.
+- **Craft Queue — Track button & keep finished rows at 0:** added a **Track** button on each Craft Queue row (plus a right-click **Track recipe** checkbox) synced with Blizzard's native recipe tracker (`TRACKED_RECIPE_UPDATE`). Completed recipes now count down to **`0x`** (**Done**) instead of being auto-deleted, so you can bump them back up with `+` or remove them manually with `x` / **Clear**.
+- **TSM Disenchant Value on item tooltips:** added **TSM Disenchant Value** (or Auctionator's **Disenchant Value**) on uncommon-to-epic weapons and armor — including soulbound gear — with material breakdowns while holding **Shift** (toggleable under **Options > Tooltips > Show disenchant value**).
+- **Minimum sale rate for Best Craft tooltip:** added a **Minimum sale rate for best craft** (`Off` / `1%–100%`) slider under **Options > Tooltips** so **Best Craft** skips unrated or slow-selling recipes below your threshold.
+- **Fixed Market Value tooltip with non-market TSM prices:** **Show market value** now displays **TSM Market Value** alongside **TSM Lowest Auction** (or any non-market TSM auction price) instead of hiding it whenever TSM is active.
+- **Fixed OneForAll title-bar button conflict:** raised the **Craftonomics** and **List: Profit** title-bar buttons above `ProfessionsFrame.TitleContainer` so movable-window addons like **OneForAll** no longer swallow clicks and hovers on them.
+
 ## 5.25.1
 - **Fixed session craft counting and panel craft count while switching recipes:** starting a multi-craft batch (such as **Create All**) and clicking another recipe while crafting now continues counting every completed craft and its profit in your **Session** total and **Ledger**, updates the panel's **Crafts** box to the running batch count, and restores the remaining count as it counts down if you switch back to the recipe while it is still crafting.
 

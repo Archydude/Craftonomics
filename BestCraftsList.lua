@@ -473,16 +473,6 @@ local function rankIcon(row, rank)
 	return ns.Blizzard.ItemQualityMarkup(row.entry.recipeID, rank) or ("rank " .. rank)
 end
 
-local function listedText(count, age)
-	if not count then return Color("muted", "-") end
-	local text = BreakUpLargeNumbers(count)
-	if age and age > 0 then
-		local seen = Color("muted", ", " .. ns.Prices.AgeText(age))
-		return (age >= STALE_DAYS and Color("muted", text) or text) .. seen
-	end
-	return text
-end
-
 -- "Skill data from 3 days ago", for the tooltip of a recipe from a saved scan.
 local function scanAgeText(entry)
 	local days = math.floor((time() - entry.scanned) / 86400)
@@ -492,17 +482,37 @@ end
 local function rowTooltip(tip, row)
 	local entry = row.entry
 	local activeView = (ns.BestCrafts.View and ns.BestCrafts.View()) or ns.BestCrafts.Current()
-	tip:SetText(entry.name or "?")
+	local shownItem = false
+	if row.output then
+		if row.output.link and tip.SetHyperlink and pcall(tip.SetHyperlink, tip, row.output.link) then
+			shownItem = true
+		elseif row.output.itemID and tip.SetItemByID and pcall(tip.SetItemByID, tip, row.output.itemID) then
+			shownItem = true
+		end
+	end
+	if shownItem then
+		tip:AddLine(" ")
+		tip:AddLine("Craftonomics", 1, 0.82, 0)
+	else
+		tip:SetText(entry.name or "?")
+	end
 	if ns.db.bestAllCharacters then
 		addPair(tip, "Crafter", ns.Ranks.CharacterName(crafterKey(row)))
 		if entry.scanned then addLine(tip, scanAgeText(entry)) end
-	elseif entry.scanned and not (activeView and activeView.live) then
-		addLine(tip, scanAgeText(entry))
+	else
+		if activeView and activeView.allMine and ns.BestCrafts.ProfessionName then
+			local profName = ns.BestCrafts.ProfessionName(entry.professionID)
+			if profName then addPair(tip, "Profession", profName) end
+		end
+		if entry.scanned and ((activeView and activeView.allMine) or not (activeView and activeView.live)) then
+			addLine(tip, scanAgeText(entry))
+		end
 	end
 	local schematic = entry.schematic
 	local qtyMin, qtyMax = schematic.quantityMin or 1, schematic.quantityMax or 1
-	if row.output then
-		addLine(tip, format("Makes %s %s", qtyMin == qtyMax and (qtyMin .. "x") or (qtyMin .. "-" .. qtyMax .. "x"), row.output.link))
+	if row.output and (not shownItem or qtyMin ~= 1 or qtyMax ~= 1) then
+		local countText = qtyMin == qtyMax and (qtyMin .. "x") or (qtyMin .. "-" .. qtyMax .. "x")
+		addLine(tip, shownItem and ("Makes " .. countText) or format("Makes %s %s", countText, row.output.link))
 	end
 
 	if row.profit then
@@ -585,37 +595,15 @@ local function rowTooltip(tip, row)
 		end
 	end
 
-	tip:AddLine(" ")
-	addPair(tip, "Listed", listedText(row.listed, row.listedAge))
-	local counted = math.max(ns.Sales.DaysCounted(), 1)
-	addPair(tip, format("You sold (last %d day%s)", counted, counted == 1 and "" or "s"),
-		row.itemName and tostring(row.sold) or Color("muted", "-"))
-	if ns.Prices.HasTSM() then
-		addPair(tip, "Sells per day in your region (TSM)", row.soldPerDay and perDayText(row.soldPerDay) or Color("muted", "-"))
-	end
-	if ns.Prices.HasSaleRate() then
-		local tsm = (row.saleRateFrom or ns.Prices.SaleRateSource()) == "tsm"
-		local label = tsm and "Sale rate in your region (TSM)" or "Your sale rate"
-		local value = row.saleRate and ns.Format.SaleRate(row.saleRate) or Color("muted", "-")
-		if row.saleRate and not tsm and row.saleRateSold and row.saleRateTotal then
-			value = value .. " " .. Color("muted", format("(%d/%d)", row.saleRateSold, row.saleRateTotal))
+	if row.skillup or row.firstCraft or row.cooldown then
+		tip:AddLine(" ")
+		if row.skillup then
+			local s = row.skillup
+			addPair(tip, "Per skill-up (" .. ns.Skillups.ChanceText(s.chance, s.color) .. ")", ns.Skillups.CostText(s.cost))
 		end
-		addPair(tip, label, value)
+		if row.firstCraft then addLine(tip, firstCraftMarkup(16) .. " First craft: gives profession knowledge") end
+		if row.cooldown then addLine(tip, cooldownMarkup(14) .. " On cooldown: ready in " .. timeText(row.cooldown)) end
 	end
-	if ns.Prices.HasTrend() then
-		local tsm = ns.Prices.TrendSource() == "tsm"
-		local label = ns.QUALITY_CRAFTING and (tsm and "Trend (TSM)" or "Trend")
-			or (tsm and "Trend on your realm (TSM)" or "Trend on your realm")
-		addPair(tip, label, row.trend and ns.Format.Trend(row.trend) or Color("muted", "-"))
-	end
-	local daily = goldPerDay(row)
-	if daily then addPair(tip, "Gold per day", signedMoney(daily)) end
-	if row.skillup then
-		local s = row.skillup
-		addPair(tip, "Per skill-up (" .. ns.Skillups.ChanceText(s.chance, s.color) .. ")", ns.Skillups.CostText(s.cost))
-	end
-	if row.firstCraft then addLine(tip, firstCraftMarkup(16) .. " First craft: gives profession knowledge") end
-	if row.cooldown then addLine(tip, cooldownMarkup(14) .. " On cooldown: ready in " .. timeText(row.cooldown)) end
 
 	tip:AddLine(" ")
 	tip:AddLine(Color("simulated", ns.BestCrafts.IsMine(entry) and "Click: show the recipe"
@@ -1193,6 +1181,17 @@ local function professionMenu(_, root)
 		return
 	end
 	local active = activeViewInfo()
+	if ns.BestCrafts.ALL_MINE then
+		root:CreateRadio("All my professions",
+			function() return not ns.db.bestAllCharacters and active ~= nil and active.allMine == true end,
+			function()
+				ns.db.bestAllCharacters = false
+				if ns.BestCrafts.Select then ns.BestCrafts.Select(ns.BestCrafts.ALL_MINE) end
+				if canShow() then ns.BestCrafts.Scan() end
+				BestCraftsList.Render()
+			end)
+		root:CreateDivider()
+	end
 	for _, prof in ipairs(profs) do
 		local text = prof.icon and format("|T%s:16|t %s", prof.icon, prof.name) or prof.name
 		if not prof.hasScan then text = text .. " " .. Color("muted", "(not scanned)") end
@@ -1617,7 +1616,10 @@ function BestCraftsList.Show(skillLine)
 		ns.db.bestAllCharacters = false
 		if ns.BestCrafts.Select then ns.BestCrafts.Select(skillLine) end
 	elseif openProf then
-		if ns.BestCrafts.Select then ns.BestCrafts.Select(openProf) end
+		local current = activeViewInfo()
+		if not (current and current.allMine) and ns.BestCrafts.Select then
+			ns.BestCrafts.Select(openProf)
+		end
 	elseif ns.BestCrafts.View and not ns.BestCrafts.View() then
 		local picked = pickDefaultProfession()
 		if picked then ns.BestCrafts.Select(picked.professionID, picked.skillLine, picked.name) end
@@ -1627,7 +1629,7 @@ function BestCraftsList.Show(skillLine)
 	if list.Raise then list:Raise() end
 	BestCraftsList.UpdateTab()
 	local active = activeViewInfo()
-	if can and (not active or not active.baseProfessionID or active.baseProfessionID == openProf) then
+	if can and (not active or active.allMine or not active.baseProfessionID or active.baseProfessionID == openProf) then
 		ns.BestCrafts.Scan()
 	end
 	BestCraftsList.Render()
@@ -1644,6 +1646,32 @@ function BestCraftsList.Toggle(skillLine)
 	end
 end
 
+-- Opens Best crafts and puts `query` in the search box. `scope` is
+-- "all_mine" (default: all of this character's scanned professions),
+-- "current" (only the open profession), or "all_chars" (every character).
+function BestCraftsList.SearchFor(query, scope)
+	createList()
+	ensureWatch()
+	local openProf = canShow() and ns.Blizzard.ShownBaseProfession() or nil
+	if scope == "current" or scope == false then
+		ns.db.bestAllCharacters = false
+		BestCraftsList.Show(openProf)
+	elseif scope == "all_chars" then
+		ns.db.bestAllCharacters = true
+		BestCraftsList.Show()
+	else
+		ns.db.bestAllCharacters = false
+		BestCraftsList.Show(ns.BestCrafts.ALL_MINE or openProf)
+	end
+	if list and list.Search then
+		list.Search:SetText(query or "")
+		if list.Search.ClearFocus then list.Search:ClearFocus() end
+	end
+	BestCraftsList.Render()
+end
+
+local itemBestButton, updateItemButton
+
 -- Shows the tab with the profession's own tabs, selected while the window is open,
 -- and the panel's Ledger button on the crafting page and your crafting orders.
 function BestCraftsList.UpdateTab()
@@ -1651,6 +1679,7 @@ function BestCraftsList.UpdateTab()
 	local page = ns.Blizzard.ActivePage()
 	local own = ns.Blizzard.IsOwnProfession()
 	ledgerButton:SetShown((page == "craft" and canShow()) or (page == "order" and own))
+	if updateItemButton then updateItemButton() end
 	local open = list ~= nil and list:IsShown()
 	if listTab.side then
 		listTab:SetShown(canShow())
@@ -1707,7 +1736,10 @@ local function rescanSoon()
 		if not wantOpen or not (list and list:IsShown()) then return end
 		if canShow() then
 			openFor = ns.Blizzard.ShownBaseProfession()
-			if not ns.db.bestAllCharacters and ns.BestCrafts.Select then ns.BestCrafts.Select(openFor) end
+			local active = activeViewInfo()
+			if not ns.db.bestAllCharacters and not (active and active.allMine) and ns.BestCrafts.Select then
+				ns.BestCrafts.Select(openFor)
+			end
 			ns.BestCrafts.Scan()
 			BestCraftsList.Render()
 			BestCraftsList.UpdateTab()
@@ -1731,25 +1763,62 @@ end
 -- The crafting page showed another recipe. Switching to another profession
 -- rescans the new profession while keeping the standalone window open; picking a
 -- recipe in the same profession leaves the list open side-by-side.
+local function selectedItemName()
+	local form = ProfessionsFrame and ProfessionsFrame.CraftingPage and ProfessionsFrame.CraftingPage.SchematicForm
+	local info = form and form.GetRecipeInfo and form:GetRecipeInfo()
+	if not (info and info.recipeID) then return end
+	local schem = C_TradeSkillUI and C_TradeSkillUI.GetRecipeSchematic and C_TradeSkillUI.GetRecipeSchematic(info.recipeID, false)
+	local itemID = schem and schem.outputItemID
+	local name = (itemID and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID))
+		or (itemID and C_Item.GetItemInfo and C_Item.GetItemInfo(itemID))
+		or info.name
+	if type(name) == "string" and name ~= "" then return name end
+end
+
+updateItemButton = function()
+	if not itemBestButton then return end
+	local form = ProfessionsFrame and ProfessionsFrame.CraftingPage and ProfessionsFrame.CraftingPage.SchematicForm
+	local name = form and form:IsVisible() and ns.Blizzard.IsOwnProfession() and selectedItemName() or nil
+	itemBestButton:SetShown(name ~= nil)
+	if not name then return end
+	itemBestButton:ClearAllPoints()
+	if form.TrackRecipeCheckbox and form.TrackRecipeCheckbox:IsShown() then
+		itemBestButton:SetPoint("RIGHT", form.TrackRecipeCheckbox, "LEFT", -10, 0)
+	elseif form.FavoriteSearchButton and form.FavoriteSearchButton:IsShown() then
+		itemBestButton:SetPoint("RIGHT", form.FavoriteSearchButton, "LEFT", -8, 0)
+	else
+		itemBestButton:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", 18, 12)
+	end
+end
+
 local function onSelectRecipe()
 	if list and list:IsShown() and canShow() and ns.Blizzard.ShownBaseProfession() ~= openFor then
 		openFor = ns.Blizzard.ShownBaseProfession()
-		if not ns.db.bestAllCharacters and ns.BestCrafts.Select then ns.BestCrafts.Select(openFor) end
+		local active = activeViewInfo()
+		if not ns.db.bestAllCharacters and not (active and active.allMine) and ns.BestCrafts.Select then
+			ns.BestCrafts.Select(openFor)
+		end
 		ns.BestCrafts.Scan()
 		BestCraftsList.Render()
 	end
+	updateItemButton()
+	C_Timer.After(0, updateItemButton)
 end
 
 -- The crafting page switched view, showed or hid: keep the panel's button and
 -- tab state updated, and rescan if the window is open on a new profession.
 local function onLayout()
 	BestCraftsList.UpdateTab()
+	C_Timer.After(0, updateItemButton)
 	local frameShown = ns.Blizzard.IsLoaded() and ProfessionsFrame and ProfessionsFrame:IsShown()
 	if list and list:IsShown() and wantOpen and frameShown and not canShow() then
 		rescanSoon()
 	elseif list and list:IsShown() and canShow() and ns.Blizzard.ShownBaseProfession() ~= openFor then
 		openFor = ns.Blizzard.ShownBaseProfession()
-		if not ns.db.bestAllCharacters and ns.BestCrafts.Select then ns.BestCrafts.Select(openFor) end
+		local active = activeViewInfo()
+		if not ns.db.bestAllCharacters and not (active and active.allMine) and ns.BestCrafts.Select then
+			ns.BestCrafts.Select(openFor)
+		end
 		ns.BestCrafts.Scan()
 		BestCraftsList.Render()
 	end
@@ -1818,6 +1887,33 @@ local function createLedgerButton()
 	ledgerButton:SetScript("OnLeave", GameTooltip_Hide)
 end
 
+-- Button on Blizzard's recipe form: opens Best crafts pre-filtered for the selected item.
+local function createItemBestButton()
+	local form = ProfessionsFrame and ProfessionsFrame.CraftingPage and ProfessionsFrame.CraftingPage.SchematicForm
+	if not form then return end
+	itemBestButton = CreateFrame("Button", "CraftonomicsItemBestCraftsButton", form, "UIPanelButtonTemplate")
+	itemBestButton:SetText("Best crafts")
+	itemBestButton:SetSize(math.max(88, itemBestButton:GetFontString():GetUnboundedStringWidth() + 22), 22)
+	itemBestButton:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	itemBestButton:SetScript("OnClick", function(_, mouseButton)
+		local name = selectedItemName()
+		if name then BestCraftsList.SearchFor(name, mouseButton == "RightButton" and "current" or "all_mine") end
+	end)
+	itemBestButton:SetScript("OnEnter", function(self)
+		local name = selectedItemName()
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:SetText("Best crafts for " .. (name or "this item"))
+		GameTooltip:AddLine("Opens Best crafts across all of your professions and searches for recipes that make or use this item.",
+			1, 1, 1, true)
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(Color("simulated", "Click: search all my professions"))
+		GameTooltip:AddLine(Color("simulated", "Right-click: search this profession only"))
+		GameTooltip:Show()
+	end)
+	itemBestButton:SetScript("OnLeave", GameTooltip_Hide)
+	itemBestButton:Hide()
+end
+
 -- Attaches the profession window tab, panel button, and crafting-page hooks once Blizzard_Professions loads.
 function BestCraftsList.Init()
 	if attached or not (ns.Blizzard.IsLoaded() and ns.Panel.Frame()) then return end
@@ -1826,6 +1922,8 @@ function BestCraftsList.Init()
 	ensureWatch()
 	createTab()
 	createLedgerButton()
+	createItemBestButton()
+	updateItemButton()
 	ns.Blizzard.WatchCraftingPage(onSelectRecipe, onLayout)
 	ns.Panel.Refresh()
 end

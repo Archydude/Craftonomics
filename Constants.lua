@@ -85,6 +85,8 @@ ns.DEFAULTS = {
 	orders = true,        -- show on crafting orders
 	listProfit = true,    -- each recipe's profit/cost on its row of the game's recipe list
 	listMetric = "profit", -- what each recipe row of the game's recipe list shows: "profit" | "cost" | "skillup" | "rawSkillup"
+	listRateMin = false,  -- native recipe list: lowest sale rate in percent (0..100), or false for any
+	listRateMax = false,  -- native recipe list: highest sale rate in percent (0..100), or false for any
 	disenchant = true,    -- the panel's disenchant value for weapons and armor
 	panelExpectedDeposit = false, -- the panel's expected lost AH deposits based on sale rate
 	marketOpen = true,    -- the panel's Market details are open (a click on their heading closes them)
@@ -151,6 +153,7 @@ ns.DEFAULTS = {
 	-- On item tooltips: what a vendor charges and pays, the auction price, the auction house deposit
 	tipVendorBuy = true,
 	tipVendorSell = true,
+	tipDisenchant = true, -- item tooltips: disenchant value for uncommon-to-epic weapons and armor (TSM or Auctionator)
 	tipAuction = true,
 	tipMarketValue = true, -- item tooltips: 14-day Market Value when not already pricing from TSM
 	tipCraftCost = true,
@@ -163,6 +166,7 @@ ns.DEFAULTS = {
 	tipBestCraft = true,  -- item tooltips: for a material, your most profitable recipe that takes it
 	tipBestRate = "shift", -- that recipe's TSM sale rate under it: while holding "shift" | "always" | "never"
 	tipBestWeigh = false, -- picking that recipe, a profit counts for less the worse what it makes sells (TSM sale rate under 70%)
+	tipBestMinRate = 0,   -- picking that recipe, skip recipes whose sale rate is below this percent (0 = off)
 	tipBestShowReturn = "shift", -- that recipe's return under it: while holding "shift" | "always" | "never"
 	tipRecipe = true,     -- item tooltips: for a recipe item (pattern, plan...), what one craft of its recipe makes
 	tipBestReturn = false, -- picking that recipe, a profit counts for more or less with its return on the materials' cost

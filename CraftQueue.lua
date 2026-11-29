@@ -21,6 +21,11 @@ local function clampQty(qty)
 	return math.max(1, math.min(qty, maxCrafts()))
 end
 
+local function clampNonNeg(qty)
+	qty = math.floor(tonumber(qty) or 0)
+	return math.max(0, math.min(qty, maxCrafts()))
+end
+
 local function say(text)
 	if ns.Shopping and ns.Shopping.Say then
 		ns.Shopping.Say(text)
@@ -148,11 +153,11 @@ function CraftQueue.Init()
 	local list = queueList()
 	for i = #list, 1, -1 do
 		local e = list[i]
-		if type(e) ~= "table" or not tonumber(e.recipeID) or not tonumber(e.qty) or e.qty < 1 then
+		if type(e) ~= "table" or not tonumber(e.recipeID) or not tonumber(e.qty) or e.qty < 0 then
 			table.remove(list, i)
 		else
 			e.recipeID = tonumber(e.recipeID)
-			e.qty = clampQty(e.qty)
+			e.qty = clampNonNeg(e.qty)
 			e.professionName = (type(e.professionName) == "string" and e.professionName ~= "")
 				and e.professionName or "Professions"
 		end
@@ -283,23 +288,18 @@ end
 
 function CraftQueue.SetQty(recipeID, qty)
 	if not CraftQueue.Enabled() then return false end
-	local list = queueList()
-	local index, entry = findIndex(list, recipeID)
+	local _, entry = findIndex(queueList(), recipeID)
 	if not entry then return false end
-	local n = math.floor(tonumber(qty) or 0)
-	if n <= 0 then
-		table.remove(list, index)
-	else
-		entry.qty = clampQty(n)
-	end
+	entry.qty = clampNonNeg(qty)
 	notify()
 	return true
 end
 
 function CraftQueue.Adjust(recipeID, delta)
-	local current = CraftQueue.QtyOf(recipeID)
-	if current == 0 then return false end
-	return CraftQueue.SetQty(recipeID, current + (delta or 0))
+	if not CraftQueue.Enabled() then return false end
+	local _, entry = findIndex(queueList(), recipeID)
+	if not entry then return false end
+	return CraftQueue.SetQty(recipeID, (entry.qty or 0) + (delta or 0))
 end
 
 function CraftQueue.Remove(recipeID)
@@ -336,17 +336,15 @@ function CraftQueue.Clear(professionName)
 	return removed
 end
 
--- Auto-decrements when a queued recipe finishes crafting.
+-- Auto-decrements when a queued recipe finishes crafting, stopping at 0 so the row stays visible.
 function CraftQueue.Crafted(recipeID)
 	if not (CraftQueue.Enabled() and recipeID) then return false end
-	local list = queueList()
-	local index, entry = findIndex(list, recipeID)
-	if not entry then return false end
+	local _, entry = findIndex(queueList(), recipeID)
+	if not entry or (entry.qty or 0) <= 0 then return false end
 	entry.qty = entry.qty - 1
 	if entry.qty <= 0 then
-		local name = entry.name or "craft"
-		table.remove(list, index)
-		say(ns.Color("good", format("Finished queued %s.", name)))
+		entry.qty = 0
+		say(ns.Color("good", format("Finished queued %s.", entry.name or "craft")))
 	end
 	notify()
 	return true
@@ -421,6 +419,16 @@ end
 -- canMakeWithBank, missing, cost, profit, status }.
 function CraftQueue.EvaluateEntry(entry)
 	local schematic, scan = CraftQueue.SchematicFor(entry)
+	local qty = entry and entry.qty or 0
+	if qty <= 0 then
+		return {
+			schematic = schematic,
+			canMake = schematic and countCraftable(schematic, false) or 0,
+			canMakeWithBank = schematic and countCraftable(schematic, true) or 0,
+			missing = {},
+			status = "done",
+		}
+	end
 	if not schematic then
 		return {
 			canMake = 0,
@@ -431,7 +439,7 @@ function CraftQueue.EvaluateEntry(entry)
 	end
 	local canMake = countCraftable(schematic, false)
 	local canWithBank = countCraftable(schematic, true)
-	local missing = ns.Model.Missing(schematic, {}, nil, entry.qty)
+	local missing = ns.Model.Missing(schematic, {}, nil, qty)
 	local cost, profit = estimateCostAndProfit(entry, schematic, scan)
 	local status
 	if canMake >= entry.qty then
@@ -461,7 +469,7 @@ end
 function CraftQueue.MissingForQueue(professionName)
 	local jobs, totalCrafts, recipeCount, unresolved = {}, 0, 0, 0
 	for _, entry in ipairs(CraftQueue.Entries()) do
-		if not professionName or (entry.professionName or "Professions") == professionName then
+		if (entry.qty or 0) > 0 and (not professionName or (entry.professionName or "Professions") == professionName) then
 			recipeCount = recipeCount + 1
 			totalCrafts = totalCrafts + entry.qty
 			local schematic = CraftQueue.SchematicFor(entry)
@@ -511,7 +519,7 @@ function CraftQueue.ShopForQueue(professionName)
 end
 
 function CraftQueue.ShopForEntry(entry)
-	if not (CraftQueue.Enabled() and entry) then return end
+	if not (CraftQueue.Enabled() and entry) or (entry.qty or 0) <= 0 then return end
 	local schematic = CraftQueue.SchematicFor(entry)
 	if not schematic then
 		say(ns.Color("warning", "Open this recipe's profession once so Craftonomics can read its materials."))

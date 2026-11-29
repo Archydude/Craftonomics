@@ -469,7 +469,7 @@ end
 function Prices.Disenchant(link)
 	local classID = link and select(6, C_Item.GetItemInfoInstant(link))
 	if classID ~= Enum.ItemClass.Weapon and classID ~= Enum.ItemClass.Armor then return end
-	local quality = C_Item.GetItemQualityByID(link)
+	local quality = C_Item.GetItemQualityByID(link) or select(3, C_Item.GetItemInfo(link))
 	if not quality or quality < Enum.ItemQuality.Uncommon or quality > Enum.ItemQuality.Epic then return end
 	if tsmAvailable() then
 		local itemString = tsmItemString(link)

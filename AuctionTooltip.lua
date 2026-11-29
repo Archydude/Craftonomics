@@ -180,9 +180,9 @@ local RECIPE_CLASS = Enum.ItemClass and Enum.ItemClass.Recipe or 9
 local function onItem(tooltip, data)
 	local db = ns.db
 	if not db or not C_AuctionHouse then return end
-	if not (db.tipVendorBuy or db.tipVendorSell or db.tipAuction or db.tipMarketValue or db.tipCraftCost
-		or db.tipCraftVsAH or db.tipDeposit or db.tipExpectedDeposit or db.tipSaleRate or db.tipTrend
-		or db.tipLowest or db.tipBestCraft or db.tipRecipe) then
+	if not (db.tipVendorBuy or db.tipVendorSell or db.tipDisenchant or db.tipAuction or db.tipMarketValue
+		or db.tipCraftCost or db.tipCraftVsAH or db.tipDeposit or db.tipExpectedDeposit or db.tipSaleRate
+		or db.tipTrend or db.tipLowest or db.tipBestCraft or db.tipRecipe) then
 		return
 	end
 	local itemID = data and data.id
@@ -214,6 +214,10 @@ local function onItem(tooltip, data)
 	local vendorSell = db.tipVendorSell and select(11, C_Item.GetItemInfo(link or itemID)) or nil
 	if vendorSell and vendorSell <= 0 then vendorSell = nil end
 	local itemKey = link or ("item:" .. itemID)
+	local disenchant, disenchantFrom
+	if db.tipDisenchant and ns.Prices.Disenchant then
+		disenchant, disenchantFrom = ns.Prices.Disenchant(itemKey)
+	end
 	-- Saved TSM prices already have their own line (Show saved TSM prices).
 	local ahPrice, from
 	if postable and (db.tipAuction or db.tipCraftVsAH) then ahPrice, from = ns.Prices.SaleFrom(itemKey, itemID) end
@@ -221,7 +225,7 @@ local function onItem(tooltip, data)
 	local marketValue, marketFrom
 	if postable and db.tipMarketValue then
 		marketValue, marketFrom = ns.Prices.MarketValue(itemKey, itemID)
-		if marketFrom == "tsm" and price and from == "tsm" then marketValue = nil end
+		if marketFrom == "tsm" and price and from == "tsm" and db.saleSource == "dbmarket" then marketValue = nil end
 	end
 	local craftCost = (db.tipCraftCost or db.tipCraftVsAH) and ns.AllRecipes and ns.AllRecipes.CraftCost
 		and ns.AllRecipes.CraftCost(itemID) or nil
@@ -273,8 +277,8 @@ local function onItem(tooltip, data)
 	if db.tipRecipe and select(6, C_Item.GetItemInfoInstant(itemID)) == RECIPE_CLASS then
 		recipe = ns.AllRecipes.Scroll(itemID)
 	end
-	if not (vendorBuy or vendorSell or price or marketValue or showCraftCost or craftVsAH or list or expectedDepositText
-		or showRate or trend or lowest or best or recipe) then
+	if not (vendorBuy or vendorSell or disenchant or price or marketValue or showCraftCost or craftVsAH or list
+		or expectedDepositText or showRate or trend or lowest or best or recipe) then
 		return
 	end
 
@@ -284,12 +288,24 @@ local function onItem(tooltip, data)
 		tooltip:AddDoubleLine("Vendor Sell", money(vendorSell), 1, 0.82, 0, 1, 1, 1)
 		if qty > 1 then tooltip:AddDoubleLine("  For" .. stack, money(vendorSell * qty), 0.53, 0.53, 0.53, 1, 1, 1) end
 	end
+	if disenchant then
+		tooltip:AddDoubleLine(disenchantFrom == "tsm" and "TSM Disenchant Value" or "Disenchant Value",
+			money(disenchant), 1, 0.82, 0, 1, 1, 1)
+		if IsShiftKeyDown() and ns.Prices.DisenchantsInto then
+			local into = ns.Prices.DisenchantsInto(itemKey)
+			if into then
+				for _, line in ipairs(into) do
+					tooltip:AddLine("  " .. line, 0.8, 0.8, 0.8)
+				end
+			end
+		end
+	end
 	if price then
 		tooltip:AddDoubleLine(sourceName(from), money(price), 1, 0.82, 0, 1, 1, 1)
 		if qty > 1 then tooltip:AddDoubleLine("  For" .. stack, money(price * qty), 0.53, 0.53, 0.53, 1, 1, 1) end
 	end
 	if marketValue then
-		tooltip:AddDoubleLine("Market Value", money(marketValue), 1, 0.82, 0, 1, 1, 1)
+		tooltip:AddDoubleLine(marketFrom == "tsm" and "TSM Market Value" or "Market Value", money(marketValue), 1, 0.82, 0, 1, 1, 1)
 		if qty > 1 then tooltip:AddDoubleLine("  For" .. stack, money(marketValue * qty), 0.53, 0.53, 0.53, 1, 1, 1) end
 	end
 	if showCraftCost then
