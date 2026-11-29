@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.25.0",
+	version = "5.25.1",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.25.1",
+			"|cffffd100Fixed session craft counting and panel craft count while switching recipes:|r starting a multi-craft batch (such as |cffffd100Create All|r) and clicking another recipe while crafting now continues counting every completed craft and its profit in your |cffffd100Session|r total and |cffffd100Ledger|r, updates the panel's |cffffd100Crafts|r box to the running batch count, and restores the remaining count as it counts down if you switch back to the recipe while it is still crafting.",
+		},
 		{ "5.25.0",
 			"|cffffd100Craft Queue (WoW Forever):|r keep track of crafts you plan to make in a movable, resizable |cffffd100Craft Queue|r window — open it from the minimap button's right-click menu, by right-clicking the new |cffffd100Queue|r button on the crafting panel, or with |cffffd100/craftonomics queue|r. Add recipes from the panel or by right-clicking a row in |cffffd100Best crafts|r (separate from your shopping list), track live ready/bank/missing status and estimated profit, click any recipe in the list to jump to it with its remaining count pre-filled, let completed crafts count down and clear automatically, and click |cffffd100Shop for queue|r to add all missing materials across every planned craft to your shopping list at once.",
 			"|cffffd100Higher of market and lowest (TSM price):|r added |cffffd100Higher of market and lowest|r (|cffffd100max(dbmarket, dbminbuyout)|r) as a TSM price choice for materials and crafted items alongside |cffffd100Lower of market and lowest|r.",
@@ -40,9 +43,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "5.21.0",
 			"|cffffd100Use cooldown crafts for materials (WoW Forever):|r added a |cffffd100Use cooldown crafts for materials|r checkbox (off by default) in |cffffd100Options|r and on the crafting panel right under |cffffd100Buy vendor items on the auction house|r when |cffffd100Craft myself|r or |cffffd100Cheapest way|r is active. Both strategies skip cooldown-locked recipes (such as Alchemy transmutes and Mooncloth) while this is off, and turning it on lets either strategy craft and price those materials while still preferring non-cooldown recipes (like Smelt Gold over Transmute: Iron to Gold) when your character knows both.",
-		},
-		{ "5.20.2",
-			"|cffffd100Cheapest way skips cooldown crafts (WoW Forever):|r cooldown-locked recipes (such as Alchemy transmutes and Mooncloth) are no longer used by the |cffffd100Cheapest way|r crafting strategy so they don't unrealistically skew material costs. When a character knows both a cooldown recipe and a non-cooldown recipe for the same material (like Smelt Gold and Transmute: Iron to Gold), the non-cooldown recipe is always preferred.",
 		},
 	},
 })

@@ -21,6 +21,20 @@ local refreshQueued = false
 -- The Crafts box: how many crafts the crafting page's numbers are for, and the
 -- recipe it was typed on (another recipe starts at 1 again).
 local crafts, craftsKey = 1, nil
+-- The multi-craft batch currently running (from Results.lua): persists across
+-- recipe switches so switching away and back restores the remaining count.
+local activeBatch = { recipeID = nil, left = 0, at = 0 }
+local ACTIVE_GRACE = 5
+
+local function activeCraftCount(recipeID)
+	if not (recipeID and activeBatch.recipeID == recipeID and activeBatch.left > 0) then return end
+	local recasts = C_TradeSkillUI and C_TradeSkillUI.GetRemainingRecasts and C_TradeSkillUI.GetRemainingRecasts() or 0
+	local casting = UnitCastingInfo and UnitCastingInfo("player") ~= nil
+	if recasts > 0 or casting or (GetTime() - activeBatch.at < ACTIVE_GRACE) then
+		return activeBatch.left
+	end
+	activeBatch.recipeID, activeBatch.left = nil, 0
+end
 -- What this drawing is for: that many crafts (1 on an order), and what's missing
 -- for them.
 local count, shownMissing = 1, nil
@@ -2025,7 +2039,7 @@ function Panel.Render()
 	-- short of there, or on what it was on.
 	local crafting = model ~= nil and model.kind == "craft"
 	if crafting and model.key ~= craftsKey then
-		local start = (headingTo == model.key and GetTime() <= headingUntil) and headingCrafts or 1
+		local start = activeCraftCount(model.key) or ((headingTo == model.key and GetTime() <= headingUntil) and headingCrafts or 1)
 		-- The amount box next to Create follows the new number, not the old one.
 		if crafts > 1 or start > 1 then ns.Blizzard.SetCraftAmount(start, model.key) end
 		crafts, craftsKey = start, model.key
@@ -2085,13 +2099,40 @@ function Panel.Toggle()
 	Panel.Render()
 end
 
+-- Records when a multi-craft batch starts so switching recipes and coming back restores what's left.
+function Panel.CraftStarted(recipeID, amount)
+	if not recipeID then return end
+	amount = math.max(1, math.min(math.floor(tonumber(amount) or 1), ns.Shopping.MAX_CRAFTS))
+	if amount > 1 then
+		activeBatch.recipeID, activeBatch.left, activeBatch.at = recipeID, amount, GetTime()
+		if craftsKey == recipeID and crafts ~= amount then setCrafts(amount, true) end
+	else
+		activeBatch.recipeID, activeBatch.left = nil, 0
+	end
+end
+
+function Panel.CraftStopped(recipeID)
+	if not recipeID or recipeID == activeBatch.recipeID then activeBatch.recipeID, activeBatch.left = nil, 0 end
+end
+
 -- Redraws once at the end of this frame, however many times it's called.
--- A craft of `recipeID` finished. When that's the recipe the Crafts box is for
--- and it's on more than one, there's one fewer to go: the box counts down to 1,
--- and the panel and the amount box next to Create follow it.
-function Panel.Crafted(recipeID)
-	if not recipeID or recipeID ~= craftsKey or crafts <= 1 then return end
-	crafts = crafts - 1
+-- A craft of `recipeID` finished. Updates the active batch count and, when that's
+-- the recipe the Crafts box is for, counts the box and panel down together.
+function Panel.Crafted(recipeID, remaining)
+	if not recipeID then return end
+	if recipeID == activeBatch.recipeID then
+		activeBatch.left = remaining ~= nil and math.max(math.floor(remaining), 0) or math.max(activeBatch.left - 1, 0)
+		activeBatch.at = GetTime()
+		if activeBatch.left <= 0 then activeBatch.recipeID, activeBatch.left = nil, 0 end
+	end
+	if recipeID ~= craftsKey then return end
+	if remaining and remaining >= 1 then
+		crafts = math.min(math.floor(remaining), ns.Shopping.MAX_CRAFTS)
+	elseif crafts > 1 then
+		crafts = crafts - 1
+	else
+		return
+	end
 	ns.Blizzard.SetCraftAmount(crafts, craftsKey)
 	Panel.Refresh()
 end

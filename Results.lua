@@ -305,18 +305,33 @@ local function learnProcs(data, model, result)
 end
 
 -- The craft that was started last, by the profession window or anything else:
--- { recipeID, orderID }, or nil when it isn't known (a recraft names no recipe).
+-- { recipeID, orderID, model, remaining, updatedAt }, or nil when it isn't
+-- known (a recraft names no recipe).
 local started
+
+local function noteStart(recipeID, repeatCount, orderID)
+	local current = ns.Panel and ns.Panel.current
+	local snap = current and current.recipeID == recipeID and (not orderID or current.key == orderID) and current or nil
+	local total = math.max(math.floor(tonumber(repeatCount) or 1), 1)
+	started = { recipeID = recipeID, orderID = orderID, model = snap, remaining = total, updatedAt = GetTime() }
+	if ns.Panel and ns.Panel.CraftStarted then ns.Panel.CraftStarted(recipeID, total) end
+end
 
 local function watchStarts()
 	local function watch(name, note)
 		if C_TradeSkillUI[name] then hooksecurefunc(C_TradeSkillUI, name, note) end
 	end
-	watch("CraftRecipe", function(recipeID, _, _, _, orderID) started = { recipeID = recipeID, orderID = orderID } end)
-	watch("CraftEnchant", function(recipeID) started = { recipeID = recipeID } end)
-	watch("CraftSalvage", function(recipeID) started = { recipeID = recipeID } end)
-	watch("RecraftRecipe", function() started = nil end)
-	watch("RecraftRecipeForOrder", function() started = nil end)
+	watch("CraftRecipe", function(recipeID, repeatCount, _, _, orderID) noteStart(recipeID, repeatCount, orderID) end)
+	watch("CraftEnchant", function(recipeID) noteStart(recipeID, 1) end)
+	watch("CraftSalvage", function(recipeID, numCasts) noteStart(recipeID, numCasts) end)
+	watch("RecraftRecipe", function()
+		started = nil
+		if ns.Panel and ns.Panel.CraftStopped then ns.Panel.CraftStopped() end
+	end)
+	watch("RecraftRecipeForOrder", function()
+		started = nil
+		if ns.Panel and ns.Panel.CraftStopped then ns.Panel.CraftStopped() end
+	end)
 end
 
 local function onCraftResult(data)
@@ -325,7 +340,13 @@ local function onCraftResult(data)
 	if ns.Gone then ns.Gone.Crafted() end
 	-- One fewer to go in the panel's Crafts box, when it's for this recipe.
 	local craftedID = started and started.recipeID or data.recipeID
-	ns.Panel.Crafted(craftedID)
+	local remaining
+	if started and started.recipeID == craftedID and started.remaining then
+		started.remaining = math.max(started.remaining - 1, 0)
+		started.updatedAt = GetTime()
+		remaining = started.remaining
+	end
+	ns.Panel.Crafted(craftedID, remaining)
 	if ns.CraftQueue and ns.CraftQueue.Crafted then ns.CraftQueue.Crafted(craftedID) end
 	local panel = ns.Panel.Frame()
 	-- On screen: the panel still counts as shown while the profession window is closed.
@@ -333,10 +354,11 @@ local function onCraftResult(data)
 	-- A craft from the Patron tab's hammer: the panel isn't showing that
 	-- order, so the list's numbers for it are used, and procs show on the list.
 	local listModel = ns.Craft.TakeCraftModel()
-	local model = listModel or (shown and ns.Panel.current)
-	-- The panel can be on another recipe than the one crafting: a queue keeps going
-	-- while you look at something else. Its numbers aren't this craft's.
-	if model and started and model.recipeID and model.recipeID ~= started.recipeID then model = nil end
+	local panelModel = shown and ns.Panel.current
+	-- The panel can be on another recipe than the one crafting: fall back to the
+	-- model snapshotted when the batch started so session & Ledger still count it.
+	if panelModel and started and panelModel.recipeID and panelModel.recipeID ~= started.recipeID then panelModel = nil end
+	local model = listModel or panelModel or (started and started.model)
 	if not model then
 		ns.Ledger.RecordCraft(data, nil, nil, started)
 		return
@@ -356,8 +378,8 @@ local function onCraftResult(data)
 	-- The Patron tab's session total has a new amount.
 	ns.Patron.QueueRedraw(true)
 	if result.multicraft == 0 and #result.saved == 0 then
-		-- A craft without procs: Profit/Loss goes back to the normal forecast.
-		lastProc = nil
+		-- A craft without procs: Profit/Loss goes back to the normal forecast when on this recipe.
+		if panelModel then lastProc = nil end
 		ns.Panel.Refresh()
 		return
 	end
@@ -370,9 +392,10 @@ local function onCraftResult(data)
 			return
 		end
 	end
-	if not shown then
-		-- Nothing on screen to animate; the coin sound still says it procced.
+	if not (shown and panelModel) then
+		-- Not showing this recipe on screen; the coin sound still says it procced.
 		playCoin()
+		if shown then ns.Panel.Refresh() end
 		return
 	end
 	ns.Panel.Render() -- now, so the animation starts from the updated Profit line
@@ -400,5 +423,18 @@ function Results.Init()
 	watchStarts()
 	local events = CreateFrame("Frame")
 	events:RegisterEvent("TRADE_SKILL_ITEM_CRAFTED_RESULT")
-	events:SetScript("OnEvent", function(_, _, data) onCraftResult(data) end)
+	events:RegisterEvent("UNIT_SPELLCAST_INTERRUPTED")
+	events:RegisterEvent("UNIT_SPELLCAST_FAILED")
+	events:SetScript("OnEvent", function(_, event, ...)
+		if event == "TRADE_SKILL_ITEM_CRAFTED_RESULT" then
+			onCraftResult(...)
+			return
+		end
+		local unit, _, spellID = ...
+		if unit == "player" and started and started.remaining and started.remaining > 0
+			and (not spellID or spellID == started.recipeID) then
+			started.remaining = 0
+			if ns.Panel and ns.Panel.CraftStopped then ns.Panel.CraftStopped(started.recipeID) end
+		end
+	end)
 end

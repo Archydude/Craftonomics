@@ -68,17 +68,20 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.25.0.zip` (Retail `12.1.5`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.25.1.zip` (Retail `12.1.5`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.25.0
+Craftonomics 5.25.1
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.25.1
+- **Fixed session craft counting and panel craft count while switching recipes:** starting a multi-craft batch (such as **Create All**) and clicking another recipe while crafting now continues counting every completed craft and its profit in your **Session** total and **Ledger**, updates the panel's **Crafts** box to the running batch count, and restores the remaining count as it counts down if you switch back to the recipe while it is still crafting.
+
 5.25.0
 - **Craft Queue (WoW Forever):** keep track of crafts you plan to make in a movable, resizable **Craft Queue** window — open it from the minimap button's right-click menu, by right-clicking the new **Queue** button on the crafting panel, or with `/craftonomics queue`. Add recipes from the panel or by right-clicking a row in **Best crafts** (separate from your shopping list), track live ready/bank/missing status and estimated profit, click any recipe in the list to jump to it with its remaining count pre-filled, let completed crafts count down and clear automatically, and click **Shop for queue** to add all missing materials across every planned craft to your shopping list at once.
 - **Higher of market and lowest (TSM price):** added **Higher of market and lowest** (`max(dbmarket, dbminbuyout)`) as a TSM price choice for materials and crafted items alongside **Lower of market and lowest**.
