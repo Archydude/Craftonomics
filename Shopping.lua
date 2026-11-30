@@ -361,6 +361,34 @@ function Shopping.ToAdd(missing, listName, source)
 	return rest
 end
 
+-- Like Shopping.ToAdd, but subtracts everything held by any source in
+-- `coveredSources` (e.g. the queue source plus each queued recipe's source),
+-- capped at what is actually on `listName` right now.
+function Shopping.ToAddCovered(missing, listName, coveredSources)
+	local target = keptTarget()
+	if not (coveredSources and #coveredSources > 0 and target) then return missing end
+	listName = listName or Shopping.ListName()
+	local sources = ns.db.listSources[target][listName]
+	if not sources then return missing end
+	local onList, rest = amountsOn(target, listName), {}
+	for _, material in ipairs(missing) do
+		local on = onList(material.itemID)
+		settle(sources, material.itemID, on)
+		local covered, seen = 0, {}
+		for _, src in ipairs(coveredSources) do
+			if src and not seen[src] then
+				seen[src] = true
+				local held = sources[src]
+				if held and held[material.itemID] then covered = covered + held[material.itemID] end
+			end
+		end
+		covered = math.min(covered, on)
+		local qty = material.qty - covered
+		if qty > 0 then rest[#rest + 1] = { itemID = material.itemID, qty = qty } end
+	end
+	return rest
+end
+
 -- Records what was just added: `adds` is a list of { source, rest }, what each
 -- source asked for, and `added` the items that went on the list (the ones the
 -- auction house sells).
@@ -416,8 +444,13 @@ end
 -- characters, under the same names as the Auctionator lists. A list that empties
 -- is dropped. ShoppingList.lua is its window.
 
+local function notifyQueue()
+	if ns.CraftQueueWindow and ns.CraftQueueWindow.Refresh then ns.CraftQueueWindow.Refresh() end
+end
+
 local function ownChanged()
 	ns.ShoppingList.Refresh()
+	notifyQueue()
 end
 
 -- An item's link for the chat messages, or its name while the link hasn't loaded.
@@ -516,6 +549,7 @@ local function myLists()
 			local profession = GetProfessionInfo(index)
 			if profession then add(Shopping.ListName(profession)) end
 		end
+		add(Shopping.ListName("Craft queue"))
 	end
 	add(Shopping.ListName())
 	return names
@@ -543,6 +577,7 @@ local function checkOffList(api, listName, tracked, gained)
 		if item.gone then tracked[item.itemID] = nil end
 	end
 	if not next(tracked) then forgetList(listName) end
+	notifyQueue()
 	say(format("Checked off Auctionator's \"%s\" shopping list: %s.%s", listName, itemList(removed),
 		left == 0 and " That's everything on it." or ""))
 end
@@ -822,6 +857,7 @@ local function sendToAuctionator(api, missing, forText, listName, adds)
 			if addToList(api, auction, listName) then
 				track(listName, auction)
 				hold("auctionator", listName, adds, auction)
+				notifyQueue()
 				say(format("Added to Auctionator's \"%s\" shopping list, for %s: %s.",
 					listName, forText, itemList(auction)))
 			else
@@ -935,6 +971,7 @@ function Shopping.Clear(listName)
 	end
 	if failed then say(ns.Color("warning", "Auctionator couldn't clear the shopping list.")) end
 	if #cleared > 0 then
+		notifyQueue()
 		say(format("Cleared Auctionator's %s shopping list%s.", table.concat(cleared, ", "), #cleared > 1 and "s" or ""))
 	elseif not failed then
 		say(#names > 1 and "Your Craftonomics shopping lists are already empty."
@@ -999,7 +1036,9 @@ function Shopping.AddParts(parts, forText, listName)
 	listName = listName or Shopping.ListName()
 	local adds, toAdd, byItem = {}, {}, {}
 	for i, part in ipairs(parts) do
-		adds[i] = { source = part.source, rest = Shopping.ToAdd(part.missing, listName, part.source) }
+		local rest = part.covered and Shopping.ToAddCovered(part.missing, listName, part.covered)
+			or Shopping.ToAdd(part.missing, listName, part.source)
+		adds[i] = { source = part.source, rest = rest }
 		for _, material in ipairs(adds[i].rest) do
 			local entry = byItem[material.itemID]
 			if not entry then
@@ -1065,6 +1104,7 @@ function Shopping.RemoveMissing(missing, forText, source)
 		end
 		local removed = removeFromList(api, items, listName)
 		if removed and source then release("auctionator", listName, source, removed) end
+		if removed and #removed > 0 then notifyQueue() end
 		if not removed then
 			say(ns.Color("warning", "Auctionator couldn't update the shopping list."))
 		elseif #removed == 0 then

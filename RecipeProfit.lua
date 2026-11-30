@@ -20,15 +20,20 @@ local GOLD = 10000        -- copper
 local TOGGLE_WIDTH, TOGGLE_HEIGHT = 86, 20
 local TOGGLE_X, TOGGLE_Y = 66, -1 -- top-left of the profession window title bar, right of the portrait
 
+local MIN_RETURN_BOUND, MAX_RETURN_BOUND = -1000, 100000
+
 local scrollBox       -- the game's recipe list
 local toggle          -- top-bar button toggling Profit vs Crafting cost on the recipe list
 local filterDropdown  -- Blizzard's Filter dropdown on the recipe list
-local rangeRow, rateMinBox, rateMaxBox -- Min/Max (%) input controls injected into the Filter submenu
+local rangeRow, rateMinBox, rateMaxBox -- Sale Rate Min/Max (%) input controls injected into the Filter submenu
+local retRangeRow, retMinBox, retMaxBox -- Return Min/Max (%) input controls injected into the Filter submenu
 local menuHooked = false
 local texts = {}      -- recipe row (the game's frame) -> our text on it
 local narrowed = {}   -- rows whose name we made room next to
 local refreshQueued, scanQueued, pendingMissing = false, false, nil
 local stale = false   -- the window was closed since the prices were asked for
+local refilterOnScan = false
+local returnFilterActive
 
 local function enabled()
 	return ns.db.listProfit
@@ -72,6 +77,12 @@ end
 -- Whether the profits/costs can show now: your own profession's recipe list.
 local function wanted()
 	return enabled() and scrollBox ~= nil and scrollBox:IsVisible() and ns.Blizzard.IsOwnProfession()
+end
+
+-- Whether BestCrafts scan data is needed now (for row overlays or Return filtering).
+local function scanWanted()
+	return (enabled() or (returnFilterActive and returnFilterActive()))
+		and scrollBox ~= nil and scrollBox:IsVisible() and ns.Blizzard.IsOwnProfession()
 end
 
 local function formatAmount(amount)
@@ -165,7 +176,7 @@ local function scanSoon(recipeID)
 	C_Timer.After(SCAN_DELAY, function()
 		local missing = pendingMissing
 		scanQueued, pendingMissing = false, nil
-		if wanted() then ns.BestCrafts.Ensure(missing) end
+		if scanWanted() then ns.BestCrafts.Ensure(missing) end
 	end)
 end
 
@@ -331,12 +342,19 @@ function RecipeProfit.Render()
 	updateToggle()
 	if not (scrollBox and scrollBox:IsVisible()) then return end
 	-- A window opened again asks the price addons again.
-	if stale and wanted() then
+	if stale and scanWanted() then
 		stale = false
 		ns.BestCrafts.Reprice(true)
+		if returnFilterActive() then refilterOnScan = true end
 	end
-	if wanted() and ns.BestCrafts.IsStale and ns.BestCrafts.IsStale() then
+	if scanWanted() and ns.BestCrafts.IsStale and ns.BestCrafts.IsStale() then
 		ns.BestCrafts.Ensure()
+	end
+	if refilterOnScan then
+		refilterOnScan = false
+		if returnFilterActive() and ns.Blizzard.RefreshRecipeList then
+			ns.Blizzard.RefreshRecipeList()
+		end
 	end
 	scrollBox:ForEachFrame(drawRow)
 end
@@ -358,12 +376,17 @@ local function onRowFilled(...)
 end
 
 ---------------------------------------------------------------------------
--- Native recipe list Sale Rate filter (injected into Blizzard's Filter menu)
+-- Native recipe list filters (Sale Rate & Return, in Blizzard's Filter menu)
 ---------------------------------------------------------------------------
 
 local function normalizeBound(v)
 	if type(v) ~= "number" then return false end
 	return math.max(0, math.min(100, math.floor(v + 0.5)))
+end
+
+local function normalizeReturnBound(v)
+	if type(v) ~= "number" then return false end
+	return math.max(MIN_RETURN_BOUND, math.min(MAX_RETURN_BOUND, math.floor(v + 0.5)))
 end
 
 local function parseRateBound(text)
@@ -373,6 +396,15 @@ local function parseRateBound(text)
 	local num = tonumber(trimmed)
 	if not num then return false end
 	return normalizeBound(num)
+end
+
+local function parseReturnBound(text)
+	if type(text) ~= "string" then return false end
+	local trimmed = text:match("^%s*(.-)%s*%%?%s*$")
+	if not trimmed or trimmed == "" then return false end
+	local num = tonumber(trimmed)
+	if not num then return false end
+	return normalizeReturnBound(num)
 end
 
 local function currentProfessionID()
@@ -386,10 +418,9 @@ local function currentProfessionID()
 	return (id and id > 0) and id or nil
 end
 
-local function saleRateBounds(profID)
-	if not (ns.Prices and ns.Prices.HasSaleRate and ns.Prices.HasSaleRate()) then return nil, nil end
+local function savedBounds(dbKey, profID)
 	profID = profID or currentProfessionID()
-	local map = ns.db and ns.db.listRateByProf
+	local map = ns.db and ns.db[dbKey]
 	local entry = profID and map and map[profID]
 	if not entry then return nil, nil end
 	local lo = type(entry.min) == "number" and entry.min or nil
@@ -397,9 +428,27 @@ local function saleRateBounds(profID)
 	return lo, hi
 end
 
+local function saleRateBounds(profID)
+	if not (ns.Prices and ns.Prices.HasSaleRate and ns.Prices.HasSaleRate()) then return nil, nil end
+	return savedBounds("listRateByProf", profID)
+end
+
+local function returnBounds(profID)
+	return savedBounds("listReturnByProf", profID)
+end
+
 local function rateFilterActive()
 	local lo, hi = saleRateBounds()
 	return lo ~= nil or hi ~= nil
+end
+
+returnFilterActive = function()
+	local lo, hi = returnBounds()
+	return lo ~= nil or hi ~= nil
+end
+
+local function anyFilterActive()
+	return rateFilterActive() or returnFilterActive()
 end
 
 local function rateSourceLabel()
@@ -416,6 +465,17 @@ local function rateMenuLabel()
 	if lo then return format("%s (%d%%+)", label, lo) end
 	if hi then return format("%s (0%%-%d%%)", label, hi) end
 	return label
+end
+
+local function returnMenuLabel()
+	local lo, hi = returnBounds()
+	if lo and hi then
+		if lo < 0 or hi < 0 then return format("Return (%d%% to %d%%)", lo, hi) end
+		return format("Return (%d%%-%d%%)", lo, hi)
+	end
+	if lo then return format("Return (%d%%+)", lo) end
+	if hi then return format("Return (<=%d%%)", hi) end
+	return "Return"
 end
 
 local function recipeSaleRate(recipeID)
@@ -438,9 +498,12 @@ local function recipeSaleRate(recipeID)
 	return ns.Prices.SaleRate(link or ("item:" .. itemID), itemID)
 end
 
-local function passesRateFilter(recipeInfo, lo, hi)
+local function resolvedRecipeInfo(recipeInfo)
 	local highest = Professions and Professions.GetHighestLearnedRecipe and Professions.GetHighestLearnedRecipe(recipeInfo)
-	local info = highest or recipeInfo
+	return highest or recipeInfo
+end
+
+local function passesRateFilter(info, lo, hi)
 	local rate = info and recipeSaleRate(info.recipeID)
 	if not rate then return false end
 	local percent = math.floor(rate * 100 + 0.5)
@@ -449,7 +512,35 @@ local function passesRateFilter(recipeInfo, lo, hi)
 	return true
 end
 
-local function pruneNode(node, lo, hi, isRoot)
+local function recipeReturnPercent(recipeID)
+	local row = recipeID and ns.BestCrafts and ns.BestCrafts.RowOf and ns.BestCrafts.RowOf(recipeID)
+	if not row then return nil, true end
+	local profit = (ns.db and ns.db.countProcs) and row.expected or row.profit
+	local cost = row.cost
+	local share = (ns.Format and ns.Format.ReturnShare) and ns.Format.ReturnShare(profit, cost)
+		or ((profit and cost and cost > 0) and (profit / cost) or nil)
+	if not share then return nil, false end
+	local mag = math.floor(math.abs(share) * 100 + 0.5)
+	return (share < 0 and -mag or mag), false
+end
+
+local function passesReturnFilter(info, lo, hi)
+	local pct, missing = recipeReturnPercent(info and info.recipeID)
+	if missing and info and info.learned ~= false then scanSoon(info.recipeID) end
+	if not pct then return false end
+	if lo and pct < lo then return false end
+	if hi and pct > hi then return false end
+	return true
+end
+
+local function passesFilters(recipeInfo, rateLo, rateHi, retLo, retHi)
+	local info = resolvedRecipeInfo(recipeInfo)
+	if (rateLo or rateHi) and not passesRateFilter(info, rateLo, rateHi) then return false end
+	if (retLo or retHi) and not passesReturnFilter(info, retLo, retHi) then return false end
+	return true
+end
+
+local function pruneNode(node, rateLo, rateHi, retLo, retHi, isRoot)
 	local children = node.GetNodes and node:GetNodes()
 	if not children then return false, false end
 	local hasDirectRecipe, hasSubcategory, hasUnlearnedCategory, removed = false, false, false, false
@@ -457,14 +548,14 @@ local function pruneNode(node, lo, hi, isRoot)
 		local child = children[i]
 		local data = child.GetData and child:GetData()
 		if data and data.recipeInfo then
-			if not passesRateFilter(data.recipeInfo, lo, hi) then
+			if not passesFilters(data.recipeInfo, rateLo, rateHi, retLo, retHi) then
 				node:Remove(child, true)
 				removed = true
 			else
 				hasDirectRecipe = true
 			end
 		elseif data and data.categoryInfo then
-			local kept, childRemoved = pruneNode(child, lo, hi, false)
+			local kept, childRemoved = pruneNode(child, rateLo, rateHi, retLo, retHi, false)
 			if childRemoved then removed = true end
 			if not kept then
 				node:Remove(child, true)
@@ -493,35 +584,67 @@ local function filterDataProvider(dataProvider, list)
 	local dropdown = filterDropdown or (ns.Blizzard.FilterDropdown and ns.Blizzard.FilterDropdown())
 	if dropdown and dropdown.ValidateResetState then dropdown:ValidateResetState() end
 	if not (dataProvider and dataProvider.GetRootNode) then return end
-	local lo, hi = saleRateBounds()
-	if not (lo or hi) then return end
+	local rateLo, rateHi = saleRateBounds()
+	local retLo, retHi = returnBounds()
+	if not (rateLo or rateHi or retLo or retHi) then return end
 	local root = dataProvider:GetRootNode()
-	local _, removed = pruneNode(root, lo, hi, true)
+	local _, removed = pruneNode(root, rateLo, rateHi, retLo, retHi, true)
 	if removed and dataProvider.Invalidate then dataProvider:Invalidate() end
 	if list and list.NoResultsText and dataProvider.IsEmpty then
 		list.NoResultsText:SetShown(dataProvider:IsEmpty())
 	end
 end
 
-local function applyRateFilter(lo, hi, syncBoxes)
-	local profID = currentProfessionID()
-	local minVal, maxVal = normalizeBound(lo), normalizeBound(hi)
-	if ns.db and profID then
-		ns.db.listRateByProf = ns.db.listRateByProf or {}
-		if minVal or maxVal then
-			ns.db.listRateByProf[profID] = { min = minVal, max = maxVal }
-		else
-			ns.db.listRateByProf[profID] = nil
-		end
+local function saveProfBounds(dbKey, profID, lo, hi)
+	if not (ns.db and profID) then return end
+	ns.db[dbKey] = ns.db[dbKey] or {}
+	if lo or hi then
+		ns.db[dbKey][profID] = { min = lo, max = hi }
+	else
+		ns.db[dbKey][profID] = nil
 	end
-	if syncBoxes and rateMinBox and rateMaxBox then
-		local curLo, curHi = saleRateBounds(profID)
-		rateMinBox:SetText(curLo and tostring(curLo) or "")
-		rateMaxBox:SetText(curHi and tostring(curHi) or "")
-	end
+end
+
+local function syncFilterBoxes(minBox, maxBox, lo, hi)
+	if not (minBox and maxBox) then return end
+	minBox:SetText(lo ~= nil and tostring(lo) or "")
+	maxBox:SetText(hi ~= nil and tostring(hi) or "")
+end
+
+local function refreshFilterState()
 	local dropdown = filterDropdown or (ns.Blizzard.FilterDropdown and ns.Blizzard.FilterDropdown())
 	if dropdown and dropdown.ValidateResetState then dropdown:ValidateResetState() end
 	if ns.Blizzard.RefreshRecipeList then ns.Blizzard.RefreshRecipeList() end
+end
+
+local function applyRateFilter(lo, hi, syncBoxes)
+	local profID = currentProfessionID()
+	saveProfBounds("listRateByProf", profID, normalizeBound(lo), normalizeBound(hi))
+	if syncBoxes then syncFilterBoxes(rateMinBox, rateMaxBox, saleRateBounds(profID)) end
+	refreshFilterState()
+end
+
+local function applyReturnFilter(lo, hi, syncBoxes)
+	local profID = currentProfessionID()
+	saveProfBounds("listReturnByProf", profID, normalizeReturnBound(lo), normalizeReturnBound(hi))
+	if syncBoxes then syncFilterBoxes(retMinBox, retMaxBox, returnBounds(profID)) end
+	refreshFilterState()
+end
+
+local function clearAllFilters()
+	local profID = currentProfessionID()
+	local changed = false
+	if rateFilterActive() then
+		saveProfBounds("listRateByProf", profID, false, false)
+		syncFilterBoxes(rateMinBox, rateMaxBox, nil, nil)
+		changed = true
+	end
+	if returnFilterActive() then
+		saveProfBounds("listReturnByProf", profID, false, false)
+		syncFilterBoxes(retMinBox, retMaxBox, nil, nil)
+		changed = true
+	end
+	if changed then refreshFilterState() end
 end
 
 local function showFilterTip(self)
@@ -532,12 +655,12 @@ local function showFilterTip(self)
 	GameTooltip:Show()
 end
 
-local function makeRateBox(parent, title, tip, onEnter, onLeave, onTab)
+local function makeFilterBox(parent, width, maxLetters, numeric, title, tip, onChange, onTab)
 	local box = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
-	box:SetSize(42, 22)
+	box:SetSize(width, 22)
 	box:SetAutoFocus(false)
-	box:SetNumeric(true)
-	box:SetMaxLetters(3)
+	if numeric then box:SetNumeric(true) end
+	box:SetMaxLetters(maxLetters)
 	box:SetJustifyH("CENTER")
 	box:SetFontObject("GameFontHighlight")
 	box:SetScript("OnEnterPressed", box.ClearFocus)
@@ -545,42 +668,87 @@ local function makeRateBox(parent, title, tip, onEnter, onLeave, onTab)
 	box:SetScript("OnTabPressed", onTab)
 	box:SetScript("OnTextChanged", function(_, userInput)
 		if not userInput then return end
-		applyRateFilter(parseRateBound(rateMinBox:GetText()), parseRateBound(rateMaxBox:GetText()), false)
+		onChange()
 	end)
 	box.tipTitle, box.tipText = title, tip
-	box:SetScript("OnEnter", onEnter or showFilterTip)
-	box:SetScript("OnLeave", onLeave or GameTooltip_Hide)
+	box:SetScript("OnEnter", showFilterTip)
+	box:SetScript("OnLeave", GameTooltip_Hide)
 	return box
+end
+
+local function buildRangeRow(width, boxWidth, maxLetters, numeric, minTitle, minTip, maxTitle, maxTip, onChange)
+	local row = CreateFrame("Frame", nil, UIParent)
+	row:SetSize(width, 28)
+	row:Hide()
+
+	local minLabel = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	minLabel:SetPoint("LEFT", row, "LEFT", 8, 0)
+	minLabel:SetText("Min")
+
+	local minBox, maxBox
+	minBox = makeFilterBox(row, boxWidth, maxLetters, numeric, minTitle, minTip, onChange,
+		function() if maxBox then maxBox:SetFocus() end end)
+	minBox:SetPoint("LEFT", minLabel, "RIGHT", 8, 0)
+
+	local toLabel = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	toLabel:SetPoint("LEFT", minBox, "RIGHT", 6, 0)
+	toLabel:SetText("to")
+
+	maxBox = makeFilterBox(row, boxWidth, maxLetters, numeric, maxTitle, maxTip, onChange,
+		function() if minBox then minBox:SetFocus() end end)
+	maxBox:SetPoint("LEFT", toLabel, "RIGHT", 10, 0)
+
+	local pctLabel = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	pctLabel:SetPoint("LEFT", maxBox, "RIGHT", 4, 0)
+	pctLabel:SetText("%")
+	return row, minBox, maxBox
 end
 
 local function ensureRangeRow()
 	if rangeRow then return rangeRow end
-	rangeRow = CreateFrame("Frame", nil, UIParent)
-	rangeRow:SetSize(206, 28)
-	rangeRow:Hide()
-
-	local minLabel = rangeRow:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	minLabel:SetPoint("LEFT", rangeRow, "LEFT", 8, 0)
-	minLabel:SetText("Min")
-
-	rateMinBox = makeRateBox(rangeRow, "Lowest Sale Rate",
+	rangeRow, rateMinBox, rateMaxBox = buildRangeRow(206, 42, 3, true,
+		"Lowest Sale Rate",
 		"Lists only recipes whose item's Sale Rate is at least this, in percent (0-100). Leave empty for any. Recipes with no sale rate are hidden while either box has a number.",
-		nil, nil, function() if rateMaxBox then rateMaxBox:SetFocus() end end)
-	rateMinBox:SetPoint("LEFT", minLabel, "RIGHT", 8, 0)
-
-	local toLabel = rangeRow:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	toLabel:SetPoint("LEFT", rateMinBox, "RIGHT", 6, 0)
-	toLabel:SetText("to")
-
-	rateMaxBox = makeRateBox(rangeRow, "Highest Sale Rate",
+		"Highest Sale Rate",
 		"Lists only recipes whose item's Sale Rate is at most this, in percent (0-100). Leave empty for any. Recipes with no sale rate are hidden while either box has a number.",
-		nil, nil, function() if rateMinBox then rateMinBox:SetFocus() end end)
-	rateMaxBox:SetPoint("LEFT", toLabel, "RIGHT", 10, 0)
-
-	local pctLabel = rangeRow:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	pctLabel:SetPoint("LEFT", rateMaxBox, "RIGHT", 4, 0)
-	pctLabel:SetText("%")
+		function() applyRateFilter(parseRateBound(rateMinBox:GetText()), parseRateBound(rateMaxBox:GetText()), false) end)
 	return rangeRow
+end
+
+local function ensureReturnRangeRow()
+	if retRangeRow then return retRangeRow end
+	retRangeRow, retMinBox, retMaxBox = buildRangeRow(222, 50, 6, false,
+		"Lowest Return (%)",
+		"Lists only recipes whose craft return (profit divided by material cost) is at least this percent (for example -50 or 25). Leave empty for any. Unpriced recipes are hidden while either box has a number.",
+		"Highest Return (%)",
+		"Lists only recipes whose craft return (profit divided by material cost) is at most this percent (for example 100 or 500). Leave empty for any. Unpriced recipes are hidden while either box has a number.",
+		function() applyReturnFilter(parseReturnBound(retMinBox:GetText()), parseReturnBound(retMaxBox:GetText()), false) end)
+	return retRangeRow
+end
+
+local function attachRangeRow(sub, width, ensureRow, getBoxes, getBounds)
+	if not sub.CreateFrame then return end
+	local rowDesc = sub:CreateFrame()
+	rowDesc:AddInitializer(function(frame)
+		frame:SetSize(width, 28)
+		local row = ensureRow()
+		row:SetParent(frame)
+		row:ClearAllPoints()
+		row:SetAllPoints(frame)
+		local minBox, maxBox = getBoxes()
+		syncFilterBoxes(minBox, maxBox, getBounds())
+		row:Show()
+	end)
+	if rowDesc.AddResetter then
+		rowDesc:AddResetter(function()
+			local minBox, maxBox = getBoxes()
+			if minBox then minBox:ClearFocus() end
+			if maxBox then maxBox:ClearFocus() end
+			local row = ensureRow()
+			row:Hide()
+			row:SetParent(UIParent)
+		end)
+	end
 end
 
 local function hookFilterMenu()
@@ -589,41 +757,30 @@ local function hookFilterMenu()
 	Menu.ModifyMenu("MENU_PROFESSIONS_FILTER", function(ownerRegion, rootDescription)
 		local dropdown = filterDropdown or (ns.Blizzard.FilterDropdown and ns.Blizzard.FilterDropdown())
 		if not dropdown or ownerRegion ~= dropdown then return end
-		if not (ns.Prices and ns.Prices.HasSaleRate and ns.Prices.HasSaleRate()) then return end
 		rootDescription:CreateDivider()
-		local sub = rootDescription:CreateButton(rateMenuLabel())
-		sub:CreateTitle(rateSourceLabel() .. " (%)")
-		if sub.CreateFrame then
-			local rowDesc = sub:CreateFrame()
-			rowDesc:AddInitializer(function(frame)
-				frame:SetSize(206, 28)
-				local row = ensureRangeRow()
-				row:SetParent(frame)
-				row:ClearAllPoints()
-				row:SetAllPoints(frame)
-				local lo, hi = saleRateBounds()
-				rateMinBox:SetText(lo and tostring(lo) or "")
-				rateMaxBox:SetText(hi and tostring(hi) or "")
-				row:Show()
-			end)
-			if rowDesc.AddResetter then
-				rowDesc:AddResetter(function()
-					if rateMinBox then rateMinBox:ClearFocus() end
-					if rateMaxBox then rateMaxBox:ClearFocus() end
-					if rangeRow then
-						rangeRow:Hide()
-						rangeRow:SetParent(UIParent)
-					end
-				end)
-			end
+		if ns.Prices and ns.Prices.HasSaleRate and ns.Prices.HasSaleRate() then
+			local sub = rootDescription:CreateButton(rateMenuLabel())
+			sub:CreateTitle(rateSourceLabel() .. " (%)")
+			attachRangeRow(sub, 206, ensureRangeRow, function() return rateMinBox, rateMaxBox end, saleRateBounds)
+			sub:CreateDivider()
+			sub:CreateButton("10%+", function() applyRateFilter(10, false, true) end)
+			sub:CreateButton("25%+", function() applyRateFilter(25, false, true) end)
+			sub:CreateButton("50%+", function() applyRateFilter(50, false, true) end)
+			sub:CreateDivider()
+			local clearBtn = sub:CreateButton("Clear", function() applyRateFilter(false, false, true) end)
+			if clearBtn and clearBtn.SetEnabled then clearBtn:SetEnabled(rateFilterActive()) end
 		end
-		sub:CreateDivider()
-		sub:CreateButton("10%+", function() applyRateFilter(10, false, true) end)
-		sub:CreateButton("25%+", function() applyRateFilter(25, false, true) end)
-		sub:CreateButton("50%+", function() applyRateFilter(50, false, true) end)
-		sub:CreateDivider()
-		local clearBtn = sub:CreateButton("Clear", function() applyRateFilter(false, false, true) end)
-		if clearBtn and clearBtn.SetEnabled then clearBtn:SetEnabled(rateFilterActive()) end
+		local retSub = rootDescription:CreateButton(returnMenuLabel())
+		retSub:CreateTitle("Return (%)")
+		attachRangeRow(retSub, 222, ensureReturnRangeRow, function() return retMinBox, retMaxBox end, returnBounds)
+		retSub:CreateDivider()
+		retSub:CreateButton("0%+ (Profitable)", function() applyReturnFilter(0, false, true) end)
+		retSub:CreateButton("25%+", function() applyReturnFilter(25, false, true) end)
+		retSub:CreateButton("50%+", function() applyReturnFilter(50, false, true) end)
+		retSub:CreateButton("100%+", function() applyReturnFilter(100, false, true) end)
+		retSub:CreateDivider()
+		local clearRetBtn = retSub:CreateButton("Clear", function() applyReturnFilter(false, false, true) end)
+		if clearRetBtn and clearRetBtn.SetEnabled then clearRetBtn:SetEnabled(returnFilterActive()) end
 	end)
 end
 
@@ -633,6 +790,21 @@ end
 
 function RecipeProfit.SaleRateFilter(profID)
 	return saleRateBounds(profID)
+end
+
+function RecipeProfit.SetReturnFilter(minRet, maxRet)
+	applyReturnFilter(minRet, maxRet, true)
+end
+
+function RecipeProfit.ReturnFilter(profID)
+	return returnBounds(profID)
+end
+
+local function onBestCraftsChanged()
+	if returnFilterActive() and scrollBox and scrollBox:IsVisible() and ns.Blizzard.IsOwnProfession() then
+		refilterOnScan = true
+	end
+	RecipeProfit.Refresh()
 end
 
 -- Follows the game's recipe list. Safe to call more than once.
@@ -646,15 +818,13 @@ function RecipeProfit.Init()
 	scrollBox:RegisterCallback(event, onRowFilled, RecipeProfit)
 	scrollBox:HookScript("OnShow", RecipeProfit.Refresh)
 	scrollBox:HookScript("OnHide", updateToggle)
-	ns.BestCrafts.Watch(RecipeProfit.Refresh, wanted)
+	ns.BestCrafts.Watch(onBestCraftsChanged, scanWanted)
 	ns.Blizzard.WatchWindowClosed(function() stale = true end)
 	if ns.Blizzard.WatchRecipeFilter then
-		filterDropdown = ns.Blizzard.WatchRecipeFilter(filterDataProvider, function()
-			if rateFilterActive() then applyRateFilter(false, false, true) end
-		end, rateFilterActive)
+		filterDropdown = ns.Blizzard.WatchRecipeFilter(filterDataProvider, clearAllFilters, anyFilterActive)
 	end
 	hookFilterMenu()
-	if rateFilterActive() then
+	if anyFilterActive() then
 		if filterDropdown and filterDropdown.ValidateResetState then filterDropdown:ValidateResetState() end
 		local current = scrollBox.GetDataProvider and scrollBox:GetDataProvider()
 		if current then filterDataProvider(current, list) end

@@ -135,8 +135,9 @@ end
 -- enough crafts of it for what's missing. When `bankCount` is given (WoW Forever,
 -- where crafting only pulls from bags), banked stock is added as-is without
 -- recursing into its recipe.
-function Chains.Missing(needs, owned, bankCount)
-	local used, bankUsed, list, byID = {}, {}, {}, {}
+function Chains.Missing(needs, owned, bankCount, used, bankUsed)
+	used, bankUsed = used or {}, bankUsed or {}
+	local list, byID = {}, {}
 	local function buy(itemID, qty)
 		local entry = byID[itemID]
 		if not entry then

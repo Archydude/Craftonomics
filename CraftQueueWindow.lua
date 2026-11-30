@@ -34,7 +34,7 @@ local EMPTY_TEXT = "Your craft queue is empty.\n\nClick Queue on the panel, or r
 
 local frame, scrollBox, empty, summaryLeft, summaryRight, shopButton, clearButton, grip, render
 local refreshQueued = false
-local lastMissing, lastTotalCrafts = {}, 0
+local lastMissing, lastToAdd, lastMissingTotal, lastToAddTotal, lastTotalCrafts = {}, {}, 0, 0, 0
 
 local function clampSize(w, h)
 	w = math.max(MIN_WIDTH, math.min(MAX_WIDTH, math.floor((tonumber(w) or DEFAULT_WIDTH) + 0.5)))
@@ -389,17 +389,29 @@ local function buildRows()
 end
 
 local function updateFooter()
-	local missing, totalCrafts = ns.CraftQueue.MissingForQueue()
-	lastMissing, lastTotalCrafts = missing, totalCrafts
+	local missingTotal, toAddTotal, toAddList, missingList, totalCrafts = ns.CraftQueue.ShopSummary()
+	lastMissing, lastToAdd, lastMissingTotal, lastToAddTotal, lastTotalCrafts =
+		missingList, toAddList, missingTotal, toAddTotal, totalCrafts
 	local target = ns.Shopping.ListTarget()
-	local count = ns.Shopping.Total(missing)
 	if target == "tsm" then
-		shopButton:SetText(count > 0 and format("Copy TSM search (%d)", count) or "Copy TSM search")
+		shopButton:SetText(missingTotal > 0 and format("Copy TSM search (%d)", missingTotal) or "Copy TSM search")
+		shopButton:SetWidth(math.max(140, shopButton:GetFontString():GetUnboundedStringWidth() + 26))
+		shopButton:SetEnabled(target ~= nil and totalCrafts > 0 and missingTotal > 0)
 	else
-		shopButton:SetText(count > 0 and format("Shop for queue (%d)", count) or "Shop for queue")
+		local label
+		if missingTotal == 0 then
+			label = "Shop for queue"
+		elseif toAddTotal == 0 then
+			label = "On shopping list"
+		elseif toAddTotal < missingTotal then
+			label = format("Shop for queue (+%d)", toAddTotal)
+		else
+			label = format("Shop for queue (%d)", toAddTotal)
+		end
+		shopButton:SetText(label)
+		shopButton:SetWidth(math.max(140, shopButton:GetFontString():GetUnboundedStringWidth() + 26))
+		shopButton:SetEnabled(target ~= nil and totalCrafts > 0 and toAddTotal > 0)
 	end
-	shopButton:SetWidth(math.max(140, shopButton:GetFontString():GetUnboundedStringWidth() + 26))
-	shopButton:SetEnabled(target ~= nil and totalCrafts > 0 and count > 0)
 	clearButton:SetEnabled(ns.CraftQueue.Count() > 0)
 end
 
@@ -424,16 +436,33 @@ local function showShopTip(self)
 		GameTooltip:Show()
 		return
 	end
-	GameTooltip:SetText(target == "tsm" and "Copy TSM search for queue" or "Add missing queue materials")
+	local partial = target ~= "tsm" and lastToAddTotal > 0 and lastToAddTotal < lastMissingTotal
+	local covered = target ~= "tsm" and lastToAddTotal == 0
+	if covered then
+		GameTooltip:SetText("Already on your shopping list")
+	elseif partial then
+		GameTooltip:SetText("Add remaining queue materials")
+	else
+		GameTooltip:SetText(target == "tsm" and "Copy TSM search for queue" or "Add missing queue materials")
+	end
+	local items = partial and lastToAdd or lastMissing
 	local buyTotal = 0
-	for _, mat in ipairs(lastMissing) do
+	for _, mat in ipairs(items) do
 		ns.Shopping.AddMissingLine(GameTooltip, mat.itemID, mat.qty)
 		local price = ns.Prices.Buy(mat.itemID)
 		if price then buyTotal = buyTotal + price * mat.qty end
 	end
 	if buyTotal > 0 then
 		GameTooltip:AddLine(" ")
-		GameTooltip:AddDoubleLine("Total missing cost", Money(buyTotal), 1, 1, 1, 1, 1, 1)
+		GameTooltip:AddDoubleLine(partial and "Remaining missing cost" or "Total missing cost", Money(buyTotal), 1, 1, 1, 1, 1, 1)
+	end
+	if covered then
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine("Increase a queued craft's quantity or add another recipe to add more.", 0.6, 0.6, 0.6, true)
+	elseif partial then
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(format("%d items are already on your shopping list.", lastMissingTotal - lastToAddTotal),
+			0.6, 0.6, 0.6, true)
 	end
 	GameTooltip:Show()
 end

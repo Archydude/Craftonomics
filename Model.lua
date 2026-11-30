@@ -248,8 +248,14 @@ function Model.MissingForAll(jobs, stock)
 
 	-- Craft myself: what you can craft becomes its own materials.
 	if ns.Chains.Active() then
-		return Model.CRAFTS_FROM_BANK and ns.Chains.Missing(needs, owned)
-			or ns.Chains.Missing(needs, inBagsOnly, inBankOnly)
+		local chainUsed, chainBankUsed
+		if stock then
+			stock.chainUsed = stock.chainUsed or {}
+			stock.chainBankUsed = stock.chainBankUsed or {}
+			chainUsed, chainBankUsed = stock.chainUsed, stock.chainBankUsed
+		end
+		return Model.CRAFTS_FROM_BANK and ns.Chains.Missing(needs, owned, nil, chainUsed, chainBankUsed)
+			or ns.Chains.Missing(needs, inBagsOnly, inBankOnly, chainUsed, chainBankUsed)
 	end
 
 	local available = Model.CRAFTS_FROM_BANK and owned or inBagsOnly

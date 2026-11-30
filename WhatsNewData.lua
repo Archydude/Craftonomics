@@ -2,10 +2,14 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.27.0",
+	version = "5.28.0",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.28.0",
+			"|cffffd100Return (%) filter in Blizzard's Filter menu:|r added a per-profession |cffffd100Return|r Min/Max % filter submenu alongside |cffffd100TSM Sale Rate|r inside Blizzard's native profession |cffffd100Filter|r dropdown (available even without sale rate data), supporting negative and |cffffd100>100%|r bounds, quick presets (|cffffd1000%+ (Profitable)|r, |cffffd10025%+|r, |cffffd10050%+|r, |cffffd100100%+|r), |cffffd100Clear|r, combined filtering with |cffffd100TSM Sale Rate|r, automatic re-filtering when scanning finishes, and Blizzard's red |cffffd100X|r reset integration.",
+			"|cffffd100Craft Queue — Shop for queue deduplication & live delta:|r |cffffd100Shop for queue|r now reconciles missing materials against items already on your shopping list (sharing bag/bank stock across queued recipes and using stable per-profession lists) instead of adding duplicates on repeat clicks; the button shows |cffffd100Shop for queue (N)|r, |cffffd100Shop for queue (+N)|r when craft quantities increase, or disabled |cffffd100On shopping list|r when all needed materials are already listed.",
+		},
 		{ "5.27.0",
 			"|cffffd100Ledger — Sales tab (all auction sales):|r added a |cffffd100Sales|r tab between |cffffd100Crafting|r and |cffffd100Purchases|r tracking all of your auction house sales — crafted, resold purchases, and non-crafted items (loot, drops, gathered materials, etc.) — with |cffffd100Sold for|r, |cffffd100From crafts|r, and |cffffd100Other auctions|r summary tiles, click-to-expand individual auction history, automatic item icon and tooltip resolution for historical sales, bank-alt character filtering, and CSV export.",
 			"|cffffd100Ledger Sales — Strongest & weakest hours to post:|r added a 24-hour |cffffd100Sales by hour|r bar chart (toggleable between |cffffd100Gold|r and |cffffd100Sales|r with per-hour tooltips) and three standout cards (|cffffd100Strongest hours to post|r, |cffffd100Weakest hours to post|r, and |cffffd100Best day of the week|r) estimated from your local buyout times.",
@@ -47,9 +51,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		{ "5.23.0",
 			"|cffffd100Market metrics source (|cffffd100TSM|r / |cffffd100Craftonomics|r):|r added a |cffffd100Market metrics|r dropdown on the |cffffd100Prices|r options page (defaults to |cffffd100TSM|r) to choose whether sale rate, sold per day, market value, historical price, and trend come from |cffffd100TSM|r (falling back to Craftonomics when TSM has no data) or always from |cffffd100Craftonomics'|r own scans and sales history — independent of |cffffd100Price addon|r.",
 			"|cffffd100Clearer non-profit recipe list modes & panel warning:|r |cffffd100Crafting cost|r, |cffffd100Net skill-up cost|r, and |cffffd100Raw skill-up cost|r in the profession recipe list now display in light blue (with a minus sign on costs) so they stand apart from green/red profit and loss. While the list isn't in |cffffd100Profit|r mode, the crafting panel shows a warning banner with an icon — click it to switch the list back to |cffffd100Profit|r.",
-		},
-		{ "5.22.1",
-			"|cffffd100Two-way craft amount sync:|r changing the craft amount (via the |cffffd100<|r / |cffffd100>|r arrows, mouse wheel, or typing) or clicking |cffffd100Create All|r in Blizzard's profession window now updates Craftonomics' |cffffd100Crafts|r box and panel totals to match.",
 		},
 	},
 })

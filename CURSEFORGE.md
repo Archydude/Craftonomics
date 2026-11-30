@@ -35,7 +35,7 @@ Craftonomics answers in gold: **profit or loss?** A panel next to your professio
 
 - **Expected profit** with procs, **return** on materials, and **break-even price**
 - **Best crafts**: movable, resizable standalone window (`12pt`–`20pt` text) with a **Profession** switcher (including **All my professions** and a **Best crafts** button on the crafting form), full item + **Materials** tooltips, and **All recipes** button, ranking every recipe across your characters
-- **Profit, crafting cost, or skill-up cost on every recipe** with a per-profession native **TSM Sale Rate** filter in Blizzard's profession window (toggleable right in the title bar)
+- **Profit, crafting cost, or skill-up cost on every recipe** with per-profession **TSM Sale Rate** and **Return** filters in Blizzard's profession window (toggleable right in the title bar)
 - **All recipes**: every profession's recipes as a customizable list or **trend heatmap**
 - **Ledger**: crafted profit, posted auctions, where crafts went, and a **Sales** tab tracking all auctions with **strongest & weakest posting hours** charts
 - **Auction house window**: shopping list, selling, and undercut cancelling
@@ -68,17 +68,21 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.27.0.zip` (Retail `12.1.5`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.28.0.zip` (Retail `12.1.5`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.27.0
+Craftonomics 5.28.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.28.0
+- **Return (%) filter in Blizzard's Filter menu:** added a per-profession **Return** Min/Max % filter submenu alongside **TSM Sale Rate** inside Blizzard's native profession **Filter** dropdown (available even without sale rate data), supporting negative and `>100%` bounds, quick presets (`0%+ (Profitable)`, `25%+`, `50%+`, `100%+`), **Clear**, combined filtering with **TSM Sale Rate**, automatic re-filtering when scanning finishes, and Blizzard's red `X` reset integration.
+- **Craft Queue — Shop for queue deduplication & live delta:** **Shop for queue** now reconciles missing materials against items already on your shopping list (sharing bag/bank stock across queued recipes and using stable per-profession lists) instead of adding duplicates on repeat clicks; the button shows **Shop for queue (N)**, **Shop for queue (+N)** when craft quantities increase, or disabled **On shopping list** when all needed materials are already listed.
+
 5.27.0
 - **Ledger — Sales tab (all auction sales):** added a **Sales** tab between **Crafting** and **Purchases** tracking all of your auction house sales — crafted, resold purchases, and non-crafted items (loot, drops, gathered materials, etc.) — with **Sold for**, **From crafts**, and **Other auctions** summary tiles, click-to-expand individual auction history, automatic item icon and tooltip resolution for historical sales, bank-alt character filtering, and CSV export.
 - **Ledger Sales — Strongest & weakest hours to post:** added a 24-hour **Sales by hour** bar chart (toggleable between **Gold** and **Sales** with per-hour tooltips) and three standout cards (**Strongest hours to post**, **Weakest hours to post**, and **Best day of the week**) estimated from your local buyout times.

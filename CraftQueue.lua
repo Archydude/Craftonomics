@@ -484,38 +484,144 @@ function CraftQueue.MissingForQueue(professionName)
 	return ns.Model.MissingForAll(jobs), totalCrafts, recipeCount, unresolved
 end
 
-local function queueListName(professionName)
-	if professionName then return ns.Shopping.ListName(professionName) end
-	local single
-	for _, entry in ipairs(CraftQueue.Entries()) do
-		local prof = entry.professionName or "Professions"
-		if not single then
-			single = prof
-		elseif single ~= prof then
-			return ns.Shopping.ListName("Craft queue")
+local function mergeMissing(lists)
+	local merged, byID = {}, {}
+	for _, list in ipairs(lists) do
+		for _, mat in ipairs(list or {}) do
+			local entry = byID[mat.itemID]
+			if not entry then
+				entry = { itemID = mat.itemID, qty = 0 }
+				byID[mat.itemID] = entry
+				merged[#merged + 1] = entry
+			end
+			entry.qty = entry.qty + mat.qty
 		end
 	end
-	return ns.Shopping.ListName(single)
+	return merged
 end
 
--- Sends combined missing materials for the queue (or one profession) to the
--- player's configured shopping list target.
+local function addUnique(list, seen, value)
+	if value and not seen[value] then
+		seen[value] = true
+		list[#list + 1] = value
+	end
+end
+
+-- Computes per-shopping-list missing & remaining-to-add groups across active
+-- queued recipes, sharing bag/bank stock across all groups.
+function CraftQueue.ShopGroups(professionName)
+	local byList, order, stock = {}, {}, {}
+	local totalCrafts, recipeCount, unresolved = 0, 0, 0
+	local perProf = ns.db and ns.db.listPerProfession
+	local target = ns.Shopping and ns.Shopping.ListTarget and ns.Shopping.ListTarget()
+	for _, entry in ipairs(CraftQueue.Entries()) do
+		local prof = entry.professionName or "Professions"
+		if (entry.qty or 0) > 0 and (not professionName or prof == professionName) then
+			recipeCount = recipeCount + 1
+			totalCrafts = totalCrafts + entry.qty
+			local profArg = perProf and prof or professionName
+			local listName = ns.Shopping.ListName(profArg)
+			local group = byList[listName]
+			if not group then
+				group = {
+					listName = listName,
+					profName = profArg,
+					source = profArg and ("queue:" .. profArg) or "queue",
+					covered = {},
+					coveredSeen = {},
+					jobs = {},
+					crafts = 0,
+				}
+				addUnique(group.covered, group.coveredSeen, group.source)
+				addUnique(group.covered, group.coveredSeen, "queue")
+				byList[listName] = group
+				order[#order + 1] = group
+			end
+			addUnique(group.covered, group.coveredSeen, "queue:" .. prof)
+			if ns.Shopping.RecipeSource then
+				addUnique(group.covered, group.coveredSeen, ns.Shopping.RecipeSource(entry.recipeID))
+			end
+			group.crafts = group.crafts + entry.qty
+			local schematic = CraftQueue.SchematicFor(entry)
+			if schematic then
+				group.jobs[#group.jobs + 1] = { schematic = schematic, provided = {}, overrides = nil, crafts = entry.qty }
+			else
+				unresolved = unresolved + 1
+			end
+		end
+	end
+
+	local groups = {}
+	for _, group in ipairs(order) do
+		group.missing = #group.jobs > 0 and ns.Model.MissingForAll(group.jobs, stock) or {}
+		group.toAdd = (target == "own" or target == "auctionator") and ns.Shopping.ToAddCovered
+			and ns.Shopping.ToAddCovered(group.missing, group.listName, group.covered)
+			or group.missing
+		group.forText = group.profName
+			and format("%s queue (%s)", group.profName, craftsText(group.crafts))
+			or format("craft queue (%s)", craftsText(group.crafts))
+		groups[#groups + 1] = group
+	end
+	return groups, totalCrafts, recipeCount, unresolved
+end
+
+-- Returns combined totals & lists: missingTotal, toAddTotal, toAddList, missingList, totalCrafts.
+function CraftQueue.ShopSummary(professionName)
+	local groups, totalCrafts = CraftQueue.ShopGroups(professionName)
+	local allMissing, allToAdd = {}, {}
+	for _, group in ipairs(groups) do
+		allMissing[#allMissing + 1] = group.missing
+		allToAdd[#allToAdd + 1] = group.toAdd
+	end
+	local missingList = mergeMissing(allMissing)
+	local toAddList = mergeMissing(allToAdd)
+	local missingTotal = ns.Shopping and ns.Shopping.Total and ns.Shopping.Total(missingList) or 0
+	local toAddTotal = ns.Shopping and ns.Shopping.Total and ns.Shopping.Total(toAddList) or 0
+	return missingTotal, toAddTotal, toAddList, missingList, totalCrafts
+end
+
+-- Sends only not-yet-covered missing materials for the queue (or one profession)
+-- to each matching shopping list, or copies one combined TSM search.
 function CraftQueue.ShopForQueue(professionName)
 	if not CraftQueue.Enabled() then return end
-	local missing, totalCrafts, recipeCount, unresolved = CraftQueue.MissingForQueue(professionName)
+	local groups, totalCrafts, recipeCount, unresolved = CraftQueue.ShopGroups(professionName)
 	if recipeCount == 0 then
 		say("Your craft queue is empty.")
 		return
 	end
-	if #missing == 0 and unresolved > 0 then
+	local allMissing, toAddTotal, missingTotal = {}, 0, 0
+	for _, group in ipairs(groups) do
+		allMissing[#allMissing + 1] = group.missing
+		missingTotal = missingTotal + ns.Shopping.Total(group.missing)
+		toAddTotal = toAddTotal + ns.Shopping.Total(group.toAdd)
+	end
+	if missingTotal == 0 and unresolved > 0 then
 		say(ns.Color("warning", "Open the queued recipe's profession once so Craftonomics can read its materials."))
 		return
 	end
 	local forText = professionName
 		and format("%s queue (%s)", professionName, craftsText(totalCrafts))
 		or format("craft queue (%s)", craftsText(totalCrafts))
-	local source = professionName and ("queue:" .. professionName) or "queue"
-	ns.Shopping.AddMissing(missing, forText, queueListName(professionName), source)
+	if ns.Shopping.ListTarget() == "tsm" then
+		ns.Shopping.AddMissing(mergeMissing(allMissing), forText)
+		return
+	end
+	if missingTotal == 0 then
+		say(format("Nothing missing for %s.", forText))
+		return
+	end
+	if toAddTotal == 0 then
+		local phrase = #groups == 1 and ns.Shopping.ListPhrase(groups[1].listName):gsub("^%l", string.upper)
+			or "Your shopping lists"
+		say(format("%s already %s what's missing for %s.", phrase, #groups == 1 and "has" or "have", forText))
+		return
+	end
+	for _, group in ipairs(groups) do
+		if #group.toAdd > 0 then
+			ns.Shopping.AddParts({ { source = group.source, covered = group.covered, missing = group.missing } },
+				group.forText, group.listName)
+		end
+	end
 end
 
 function CraftQueue.ShopForEntry(entry)
@@ -526,9 +632,12 @@ function CraftQueue.ShopForEntry(entry)
 		return
 	end
 	local missing = ns.Model.Missing(schematic, {}, nil, entry.qty)
-	local listName = ns.Shopping.ListName(entry.professionName)
+	local profArg = (ns.db and ns.db.listPerProfession) and entry.professionName or nil
+	local listName = ns.Shopping.ListName(profArg)
 	local source = ns.Shopping and ns.Shopping.RecipeSource and ns.Shopping.RecipeSource(entry.recipeID)
-	ns.Shopping.AddMissing(missing, craftsText(entry.qty), listName, source)
+	local prof = entry.professionName or "Professions"
+	local covered = { source, "queue:" .. prof, "queue" }
+	ns.Shopping.AddParts({ { source = source, covered = covered, missing = missing } }, craftsText(entry.qty), listName)
 end
 
 ---------------------------------------------------------------------------
