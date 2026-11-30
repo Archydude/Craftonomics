@@ -375,10 +375,25 @@ local function parseRateBound(text)
 	return normalizeBound(num)
 end
 
-local function saleRateBounds()
+local function currentProfessionID()
+	if C_TradeSkillUI and C_TradeSkillUI.GetBaseProfessionInfo and ns.Blizzard and ns.Blizzard.ShownBaseProfession then
+		local base = ns.Blizzard.ShownBaseProfession()
+		if base then return base end
+	end
+	local page = ProfessionsFrame and ProfessionsFrame.CraftingPage
+	local info = page and page.professionInfo
+	local id = info and (info.parentProfessionID and info.parentProfessionID > 0 and info.parentProfessionID or info.professionID)
+	return (id and id > 0) and id or nil
+end
+
+local function saleRateBounds(profID)
 	if not (ns.Prices and ns.Prices.HasSaleRate and ns.Prices.HasSaleRate()) then return nil, nil end
-	local lo = ns.db and type(ns.db.listRateMin) == "number" and ns.db.listRateMin or nil
-	local hi = ns.db and type(ns.db.listRateMax) == "number" and ns.db.listRateMax or nil
+	profID = profID or currentProfessionID()
+	local map = ns.db and ns.db.listRateByProf
+	local entry = profID and map and map[profID]
+	if not entry then return nil, nil end
+	local lo = type(entry.min) == "number" and entry.min or nil
+	local hi = type(entry.max) == "number" and entry.max or nil
 	return lo, hi
 end
 
@@ -475,6 +490,8 @@ local function pruneNode(node, lo, hi, isRoot)
 end
 
 local function filterDataProvider(dataProvider, list)
+	local dropdown = filterDropdown or (ns.Blizzard.FilterDropdown and ns.Blizzard.FilterDropdown())
+	if dropdown and dropdown.ValidateResetState then dropdown:ValidateResetState() end
 	if not (dataProvider and dataProvider.GetRootNode) then return end
 	local lo, hi = saleRateBounds()
 	if not (lo or hi) then return end
@@ -487,13 +504,20 @@ local function filterDataProvider(dataProvider, list)
 end
 
 local function applyRateFilter(lo, hi, syncBoxes)
-	if ns.db then
-		ns.db.listRateMin = normalizeBound(lo)
-		ns.db.listRateMax = normalizeBound(hi)
+	local profID = currentProfessionID()
+	local minVal, maxVal = normalizeBound(lo), normalizeBound(hi)
+	if ns.db and profID then
+		ns.db.listRateByProf = ns.db.listRateByProf or {}
+		if minVal or maxVal then
+			ns.db.listRateByProf[profID] = { min = minVal, max = maxVal }
+		else
+			ns.db.listRateByProf[profID] = nil
+		end
 	end
 	if syncBoxes and rateMinBox and rateMaxBox then
-		rateMinBox:SetText(ns.db and ns.db.listRateMin and tostring(ns.db.listRateMin) or "")
-		rateMaxBox:SetText(ns.db and ns.db.listRateMax and tostring(ns.db.listRateMax) or "")
+		local curLo, curHi = saleRateBounds(profID)
+		rateMinBox:SetText(curLo and tostring(curLo) or "")
+		rateMaxBox:SetText(curHi and tostring(curHi) or "")
 	end
 	local dropdown = filterDropdown or (ns.Blizzard.FilterDropdown and ns.Blizzard.FilterDropdown())
 	if dropdown and dropdown.ValidateResetState then dropdown:ValidateResetState() end
@@ -577,8 +601,9 @@ local function hookFilterMenu()
 				row:SetParent(frame)
 				row:ClearAllPoints()
 				row:SetAllPoints(frame)
-				rateMinBox:SetText(ns.db and ns.db.listRateMin and tostring(ns.db.listRateMin) or "")
-				rateMaxBox:SetText(ns.db and ns.db.listRateMax and tostring(ns.db.listRateMax) or "")
+				local lo, hi = saleRateBounds()
+				rateMinBox:SetText(lo and tostring(lo) or "")
+				rateMaxBox:SetText(hi and tostring(hi) or "")
 				row:Show()
 			end)
 			if rowDesc.AddResetter then
@@ -606,8 +631,8 @@ function RecipeProfit.SetSaleRateFilter(minRate, maxRate)
 	applyRateFilter(minRate, maxRate, true)
 end
 
-function RecipeProfit.SaleRateFilter()
-	return saleRateBounds()
+function RecipeProfit.SaleRateFilter(profID)
+	return saleRateBounds(profID)
 end
 
 -- Follows the game's recipe list. Safe to call more than once.

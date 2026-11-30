@@ -154,6 +154,13 @@ local function tsmItems()
 	end
 end
 
+-- Calls `fn(itemID)` for each item in TSM's loaded auction data (when present).
+function SavedPrices.EachTSMItemID(fn)
+	for _, itemID in tsmItems() do
+		if fn(itemID) == false then return end
+	end
+end
+
 -- Whether a Save prices for choice keeps an item from TSM's list. "crafting":
 -- crafting items, not gear. "all": everything.
 local function keeps(choice, itemID, gear)

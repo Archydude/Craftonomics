@@ -75,6 +75,7 @@ local saved
 local demo -- made-up records in place of saved, for testing (see Ledger.ToggleDemo)
 local nameIndex = {} -- name -> its place in saved.names
 local costCache -- itemID -> { list = {}, index = 1 }, invalidated on non-disenchant mutations
+local eventFrame
 local onChange = nop or function() end
 
 function Ledger.Watch(changed)
@@ -266,9 +267,20 @@ end
 -- postedMoney, what they're posted for after the cut.
 function Ledger.Analyze(db)
 	local crafts, sales, posts, used, bought, gone, pulled = Ledger.Unpack(db)
-	local byItem, byName, boughtByName = {}, {}, {}
+	local byItem, byName, boughtByName, nameToID = {}, {}, {}, {}
+	for name, itemID in pairs(db.saleItems or {}) do
+		if type(name) == "string" and type(itemID) == "number" and itemID > 0 then nameToID[name] = itemID end
+	end
+	for itemID, name in pairs(db.items or {}) do
+		if type(name) == "string" and type(itemID) == "number" and itemID > 0 and not nameToID[name] then
+			nameToID[name] = itemID
+		end
+	end
 	for _, entry in ipairs(bought) do
 		entry.left, entry.resold, entry.resoldMoney = entry.qty, 0, 0
+		if entry.itemID and entry.name and (entry.rank or 0) == 0 and not nameToID[entry.name] then
+			nameToID[entry.name] = entry.itemID
+		end
 		local list = boughtByName[entry.name]
 		if not list then
 			list = {}
@@ -303,7 +315,12 @@ function Ledger.Analyze(db)
 			end
 		end
 	end
-	for _, post in ipairs(posts) do post.left, post.pulled, post.up = post.qty, 0, 0 end
+	for _, post in ipairs(posts) do
+		post.left, post.pulled, post.up = post.qty, 0, 0
+		if post.itemID and post.name and (post.rank or 0) == 0 and not nameToID[post.name] then
+			nameToID[post.name] = post.itemID
+		end
+	end
 
 	-- In time order, so what was used up and what sold take from the same crafts.
 	local events = {}
@@ -360,6 +377,10 @@ function Ledger.Analyze(db)
 				end
 			end)
 		else
+			event.itemID, event.rank = nil, 0
+			event.crafted, event.resold, event.other = 0, 0, 0
+			event.craftedMoney, event.resoldMoney, event.otherMoney = 0, 0, 0
+			event.cost, event.costed, event.costedMoney = 0, 0, 0
 			local post = findPost(posts, event)
 			local list, rank = byName[event.name], nil
 			if post then
@@ -373,11 +394,39 @@ function Ledger.Analyze(db)
 				craft.sold = craft.sold + amount
 				craft.money = craft.money + each * amount
 				craft.soldDays = craft.soldDays + amount * math.max(event.t - craft.t, 0) / DAY
+				event.itemID = event.itemID or craft.itemID
+				if event.rank == 0 and craft.rank and craft.rank > 0 then event.rank = craft.rank end
+				event.crafted = event.crafted + amount
+				event.craftedMoney = event.craftedMoney + each * amount
+				if not craft.noCost and craft.qty > 0 then
+					event.cost = event.cost + craft.cost / craft.qty * amount
+					event.costed = event.costed + amount
+					event.costedMoney = event.costedMoney + each * amount
+				end
 			end)
 			unplaced = fromOldest(boughtByName[event.name], by, rank, unplaced, function(entry, amount)
 				entry.resold = entry.resold + amount
 				entry.resoldMoney = entry.resoldMoney + each * amount
+				event.itemID = event.itemID or entry.itemID
+				if event.rank == 0 and entry.rank and entry.rank > 0 then event.rank = entry.rank end
+				event.resold = event.resold + amount
+				event.resoldMoney = event.resoldMoney + each * amount
+				if entry.qty > 0 then
+					event.cost = event.cost + entry.spent / entry.qty * amount
+					event.costed = event.costed + amount
+					event.costedMoney = event.costedMoney + each * amount
+				end
 			end)
+			event.other = unplaced
+			event.otherMoney = each * unplaced
+			if post then
+				event.itemID = event.itemID or post.itemID
+				if event.rank == 0 and post.rank and post.rank > 0 then event.rank = post.rank end
+			end
+			event.itemID = event.itemID or nameToID[event.name]
+			if event.itemID and (event.rank or 0) == 0 and not nameToID[event.name] then
+				nameToID[event.name] = event.itemID
+			end
 			other.qty = other.qty + unplaced
 			other.money = other.money + each * unplaced
 		end
@@ -486,7 +535,20 @@ function Ledger.Analyze(db)
 		-- the profit, not negative spending.
 		craft.cost = math.max(craft.cost, 0)
 	end
-	return crafts, other, bought, posts
+	for _, sale in ipairs(sales) do
+		if not sale.itemID and (sale.rank or 0) == 0 then sale.itemID = nameToID[sale.name] end
+		sale.unitNet = sale.qty > 0 and (sale.money / sale.qty) or 0
+		if sale.crafted == sale.qty then
+			sale.source = "craft"
+		elseif sale.resold == sale.qty then
+			sale.source = "resold"
+		elseif sale.other == sale.qty then
+			sale.source = "other"
+		else
+			sale.source = "mixed"
+		end
+	end
+	return crafts, other, bought, posts, sales
 end
 
 -- One row per item and rank in `bought`: { itemID, rank, name, source, qty, spent,
@@ -523,6 +585,466 @@ function Ledger.BoughtItems(bought)
 		if group.resold > 0 then group.resaleProfit = group.resoldMoney - group.resoldCost end
 	end
 	return list
+end
+
+local SOURCE_ORDER = { craft = 1, resold = 2, other = 3, mixed = 4 }
+
+-- One row per item and rank in `sales`: { key, itemID, rank, name, qty, sales,
+-- money, gross, unitNet, unitGross, crafted, craftedMoney, resold, resoldMoney,
+-- other, otherMoney, cost, costed, costedMoney, lastSold, source, sourceOrder, list }.
+function Ledger.SoldItems(sales)
+	local groups, list = {}, {}
+	for _, entry in ipairs(sales or {}) do
+		local idPart = entry.itemID and tostring(entry.itemID) or (entry.name or "?")
+		local key = format("s:%s:%d", idPart, entry.rank or 0)
+		local group = groups[key]
+		if not group then
+			group = {
+				key = key, itemID = entry.itemID, rank = entry.rank or 0, name = entry.name or "?",
+				qty = 0, sales = 0, money = 0, gross = 0,
+				crafted = 0, craftedMoney = 0, resold = 0, resoldMoney = 0, other = 0, otherMoney = 0,
+				cost = 0, costed = 0, costedMoney = 0, lastSold = entry.t or 0, list = {},
+			}
+			groups[key] = group
+			list[#list + 1] = group
+		end
+		group.qty = group.qty + (entry.qty or 0)
+		group.sales = group.sales + 1
+		group.money = group.money + (entry.money or 0)
+		group.gross = group.gross + (entry.unit or 0) * (entry.qty or 0)
+		group.crafted = group.crafted + (entry.crafted or 0)
+		group.craftedMoney = group.craftedMoney + (entry.craftedMoney or 0)
+		group.resold = group.resold + (entry.resold or 0)
+		group.resoldMoney = group.resoldMoney + (entry.resoldMoney or 0)
+		group.other = group.other + (entry.other or 0)
+		group.otherMoney = group.otherMoney + (entry.otherMoney or 0)
+		group.cost = group.cost + (entry.cost or 0)
+		group.costed = group.costed + (entry.costed or 0)
+		group.costedMoney = group.costedMoney + (entry.costedMoney or 0)
+		if (entry.t or 0) > group.lastSold then group.lastSold = entry.t end
+		group.list[#group.list + 1] = entry
+	end
+	for _, group in ipairs(list) do
+		if group.qty > 0 then
+			group.unitNet = group.money / group.qty
+			group.unitGross = group.gross / group.qty
+		else
+			group.unitNet, group.unitGross = 0, 0
+		end
+		if group.crafted == group.qty then
+			group.source = "craft"
+		elseif group.resold == group.qty then
+			group.source = "resold"
+		elseif group.other == group.qty then
+			group.source = "other"
+		else
+			group.source = "mixed"
+		end
+		group.sourceOrder = SOURCE_ORDER[group.source] or 4
+	end
+	return list
+end
+
+local SALE_MAIL_DELAY = 3600
+local WEEKDAY_NAMES = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" }
+
+-- Breaks `sales` down by estimated buyout hour (1 hour before auction mail arrived)
+-- and weekday, finding strongest/weakest posting windows and dead hours.
+function Ledger.SaleTiming(sales, metric)
+	local bySales = metric == "sales"
+	local function valOf(entry)
+		return bySales and entry.sales or entry.money
+	end
+	local function betterHour(a, b)
+		if not b then return true end
+		local av, bv = valOf(a), valOf(b)
+		if av ~= bv then return av > bv end
+		if a.money ~= b.money then return a.money > b.money end
+		if a.sales ~= b.sales then return a.sales > b.sales end
+		return a.hour < b.hour
+	end
+	local function worseHour(a, b)
+		if not b then return true end
+		local av, bv = valOf(a), valOf(b)
+		if av ~= bv then return av < bv end
+		if a.money ~= b.money then return a.money < b.money end
+		if a.sales ~= b.sales then return a.sales < b.sales end
+		return a.hour < b.hour
+	end
+
+	local hours, weekdays = {}, {}
+	for h = 0, 23 do
+		hours[h] = { hour = h, money = 0, sales = 0, qty = 0, items = {} }
+	end
+	for d = 1, 7 do
+		weekdays[d] = { wday = d, name = WEEKDAY_NAMES[d], money = 0, sales = 0, qty = 0 }
+	end
+
+	local totalMoney, totalSales, totalQty = 0, 0, 0
+	for _, entry in ipairs(sales or {}) do
+		local boughtAt = math.max((entry.t or 0) - SALE_MAIL_DELAY, 0)
+		local dt = date("*t", boughtAt)
+		local h = dt and tonumber(dt.hour) or 0
+		local w = dt and tonumber(dt.wday) or 1
+		local hb = hours[h]
+		local wb = weekdays[w]
+		local money = entry.money or 0
+		local qty = entry.qty or 0
+		local item = entry.name or "?"
+		hb.money = hb.money + money
+		hb.sales = hb.sales + 1
+		hb.qty = hb.qty + qty
+		hb.items[item] = (hb.items[item] or 0) + money
+		wb.money = wb.money + money
+		wb.sales = wb.sales + 1
+		wb.qty = wb.qty + qty
+		totalMoney = totalMoney + money
+		totalSales = totalSales + 1
+		totalQty = totalQty + qty
+	end
+
+	local maxHourValue, activeHours = 0, 0
+	local bestHour, weakActiveHour
+	local activeList = {}
+	for h = 0, 23 do
+		local hb = hours[h]
+		local topName, topMoney = nil, -1
+		for name, amount in pairs(hb.items) do
+			if amount > topMoney then topName, topMoney = name, amount end
+		end
+		hb.topItem = topName
+		hb.topMoney = topName and topMoney or 0
+		hb.items = nil
+		local v = valOf(hb)
+		if v > maxHourValue then maxHourValue = v end
+		if hb.sales > 0 then
+			activeHours = activeHours + 1
+			activeList[#activeList + 1] = hb
+			if betterHour(hb, bestHour) then bestHour = hb end
+			if worseHour(hb, weakActiveHour) then weakActiveHour = hb end
+		end
+	end
+
+	local topHours, slowHours = {}, {}
+	for i, hb in ipairs(activeList) do
+		topHours[i] = hb
+		slowHours[i] = hb
+	end
+	table.sort(topHours, betterHour)
+	table.sort(slowHours, worseHour)
+
+	local bestWindow
+	if activeHours > 0 then
+		local bestStart, bestVal, bestSec = 0, -1, -1
+		for s = 0, 23 do
+			local sumVal, sumSec = 0, 0
+			for off = 0, 2 do
+				local hb = hours[(s + off) % 24]
+				sumVal = sumVal + valOf(hb)
+				sumSec = sumSec + (bySales and hb.money or hb.sales)
+			end
+			if sumVal > bestVal or (sumVal == bestVal and sumSec > bestSec) then
+				bestStart, bestVal, bestSec = s, sumVal, sumSec
+			end
+		end
+		local span, trimmed = 3, {}
+		for off = 0, 2 do trimmed[off + 1] = hours[(bestStart + off) % 24] end
+		local first, last = 1, 3
+		while first < last and trimmed[first].sales == 0 do first = first + 1 end
+		while last > first and trimmed[last].sales == 0 do last = last - 1 end
+		span = last - first + 1
+		local winStart = trimmed[first].hour
+		local winMoney, winSales, winQty = 0, 0, 0
+		for i = first, last do
+			winMoney = winMoney + trimmed[i].money
+			winSales = winSales + trimmed[i].sales
+			winQty = winQty + trimmed[i].qty
+		end
+		bestWindow = { start = winStart, span = span, money = winMoney, sales = winSales, qty = winQty }
+	end
+
+	local deadZone, weakWindow
+	if activeHours > 0 and activeHours < 24 then
+		-- Start counting right after an active hour so a midnight-wrapping dead stretch stays whole.
+		local anchor = bestHour.hour
+		local bestRunStart, bestRunLen = 0, 0
+		local curStart, curLen = nil, 0
+		for step = 1, 24 do
+			local h = (anchor + step) % 24
+			if hours[h].sales == 0 then
+				if not curStart then curStart = h end
+				curLen = curLen + 1
+				if curLen > bestRunLen then
+					bestRunStart, bestRunLen = curStart, curLen
+				end
+			else
+				curStart, curLen = nil, 0
+			end
+		end
+		if bestRunLen > 0 then deadZone = { start = bestRunStart, span = bestRunLen } end
+	elseif activeHours == 24 then
+		local weakStart, weakVal, weakSec = 0, math.huge, math.huge
+		local weakMoney, weakSales, weakQty = 0, 0, 0
+		for s = 0, 23 do
+			local sumVal, sumSec, m, sc, q = 0, 0, 0, 0, 0
+			for off = 0, 2 do
+				local hb = hours[(s + off) % 24]
+				sumVal = sumVal + valOf(hb)
+				sumSec = sumSec + (bySales and hb.money or hb.sales)
+				m, sc, q = m + hb.money, sc + hb.sales, q + hb.qty
+			end
+			if sumVal < weakVal or (sumVal == weakVal and sumSec < weakSec) then
+				weakStart, weakVal, weakSec = s, sumVal, sumSec
+				weakMoney, weakSales, weakQty = m, sc, q
+			end
+		end
+		weakWindow = { start = weakStart, span = 3, money = weakMoney, sales = weakSales, qty = weakQty }
+	end
+
+	local bestWeekday, weakWeekday
+	local quietWeekdays = {}
+	for d = 1, 7 do
+		local wb = weekdays[d]
+		if wb.sales == 0 then
+			quietWeekdays[#quietWeekdays + 1] = wb
+		else
+			local wVal = valOf(wb)
+			if not bestWeekday or wVal > valOf(bestWeekday)
+				or (wVal == valOf(bestWeekday) and wb.money > bestWeekday.money) then
+				bestWeekday = wb
+			end
+			if not weakWeekday or wVal < valOf(weakWeekday)
+				or (wVal == valOf(weakWeekday) and wb.money < weakWeekday.money) then
+				weakWeekday = wb
+			end
+		end
+	end
+
+	return {
+		metric = bySales and "sales" or "money",
+		hours = hours,
+		weekdays = weekdays,
+		totalMoney = totalMoney,
+		totalSales = totalSales,
+		totalQty = totalQty,
+		maxHourValue = maxHourValue,
+		activeHours = activeHours,
+		bestHour = bestHour,
+		weakActiveHour = activeHours >= 2 and weakActiveHour or nil,
+		bestWindow = bestWindow,
+		deadZone = deadZone,
+		weakWindow = weakWindow,
+		bestWeekday = bestWeekday,
+		weakWeekday = weakWeekday,
+		quietWeekdays = quietWeekdays,
+		topHours = topHours,
+		slowHours = slowHours,
+	}
+end
+
+local SALE_LOAD_BATCH, SALE_LOAD_STEP, SALE_LOAD_GRACE = 50, 0.05, 3
+local attemptedSaleNames = {}
+local pendingNeed, pendingQueue, pendingIndex, pendingRemaining, pendingToken = nil, nil, 1, 0, 0
+
+local function stopSaleResolver(markAttempted)
+	if markAttempted and pendingNeed then
+		for name in pairs(pendingNeed) do attemptedSaleNames[name] = true end
+	end
+	pendingNeed, pendingQueue, pendingIndex, pendingRemaining = nil, nil, 1, 0
+	pendingToken = pendingToken + 1
+	if eventFrame and eventFrame.UnregisterEvent then pcall(eventFrame.UnregisterEvent, eventFrame, "GET_ITEM_INFO_RECEIVED") end
+end
+
+local function onSaleItemInfo(itemID, success)
+	if not (success and pendingNeed and pendingRemaining > 0 and itemID and itemID > 0) then return end
+	local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID)
+	if name and pendingNeed[name] then
+		if not demo then Ledger.RememberSaleItem(name, itemID) end
+		pendingNeed[name] = nil
+		pendingRemaining = pendingRemaining - 1
+		onChange()
+		if pendingRemaining <= 0 then stopSaleResolver(false) end
+	end
+end
+
+local function pumpSaleItemLoads(token)
+	if token ~= pendingToken or not (pendingNeed and pendingQueue) or pendingRemaining <= 0 then return end
+	local stopAt = math.min(pendingIndex + SALE_LOAD_BATCH - 1, #pendingQueue)
+	for i = pendingIndex, stopAt do
+		if pendingRemaining <= 0 or token ~= pendingToken then return end
+		local id = pendingQueue[i]
+		local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+		if name then
+			if pendingNeed[name] then onSaleItemInfo(id, true) end
+		elseif C_Item and C_Item.RequestLoadItemDataByID then
+			pcall(C_Item.RequestLoadItemDataByID, id)
+		end
+	end
+	if pendingRemaining <= 0 or token ~= pendingToken then return end
+	pendingIndex = stopAt + 1
+	if pendingIndex <= #pendingQueue then
+		C_Timer.After(SALE_LOAD_STEP, function() pumpSaleItemLoads(token) end)
+	else
+		C_Timer.After(SALE_LOAD_GRACE, function()
+			if token == pendingToken then stopSaleResolver(true) end
+		end)
+	end
+end
+
+-- Resolves unknown item names from `names` into itemIDs using WoW's session cache
+-- or known ID catalogs (Craftonomics scans & history, vendor history, TSM prices,
+-- recipes, Auctionator DB), queuing uncached IDs via RequestLoadItemDataByID when needed.
+function Ledger.ResolveSaleItems(names)
+	local found = {}
+	local records = demo or saved
+	if not (names and #names > 0) then return found end
+	local known = records and records.saleItems
+	local need, remaining = {}, 0
+	for _, name in ipairs(names) do
+		if type(name) == "string" and name ~= "" and not need[name] then
+			local cached = known and known[name]
+			if cached and cached > 0 then
+				found[name] = cached
+			elseif not attemptedSaleNames[name] and not (pendingNeed and pendingNeed[name]) then
+				need[name] = true
+				remaining = remaining + 1
+			end
+		end
+	end
+	if remaining == 0 then return found end
+
+	local function resolve(name, id)
+		if not (need[name] and type(id) == "number" and id > 0) then return end
+		found[name] = id
+		if not demo then Ledger.RememberSaleItem(name, id) end
+		need[name] = nil
+		remaining = remaining - 1
+	end
+
+	if C_Item and C_Item.GetItemInfo and C_Item.GetItemInfoInstant then
+		local pending = {}
+		for name in pairs(need) do pending[#pending + 1] = name end
+		for _, name in ipairs(pending) do
+			local _, link = C_Item.GetItemInfo(name)
+			local id = link and C_Item.GetItemInfoInstant(link)
+			if id then resolve(name, id) end
+		end
+	end
+	if remaining == 0 or not (C_Item and C_Item.GetItemNameByID) then return found end
+
+	local seen, uncached = {}, {}
+	local function tryID(id)
+		if remaining <= 0 or type(id) ~= "number" or id <= 0 or seen[id] then return end
+		seen[id] = true
+		local name = C_Item.GetItemNameByID(id)
+		if name then
+			resolve(name, id)
+		else
+			uncached[#uncached + 1] = id
+		end
+	end
+
+	local db = _G.CraftonomicsDB
+	for _, save in pairs(db and db.scanPrices or {}) do
+		if remaining <= 0 then return found end
+		if type(save) == "table" and type(save.prices) == "string" then
+			for key in save.prices:gmatch("([^,;]+),%d+,%d+,%d+") do
+				tryID(tonumber(key:match("^(%d+)")))
+				if remaining <= 0 then return found end
+			end
+		end
+		if type(save) == "table" and type(save.history) == "string" then
+			for key in save.history:gmatch("([^=;]+)=[^;]+") do
+				tryID(tonumber(key:match("^(%d+)")))
+				if remaining <= 0 then return found end
+			end
+		end
+	end
+	for id in pairs(db and db.vendorSeen or {}) do
+		tryID(id)
+		if remaining <= 0 then return found end
+	end
+	for _, save in pairs(db and db.tsmPrices or {}) do
+		if remaining <= 0 then return found end
+		if type(save) == "table" and type(save.prices) == "string" then
+			for key in save.prices:gmatch("([^,;]+),[^;]*") do
+				tryID(tonumber(key:match("^(%d+)")))
+				if remaining <= 0 then return found end
+			end
+		end
+	end
+	if ns.SavedPrices and ns.SavedPrices.EachTSMItemID then
+		ns.SavedPrices.EachTSMItemID(function(id)
+			tryID(id)
+			if remaining <= 0 then return false end
+		end)
+		if remaining <= 0 then return found end
+	end
+	for _, recipes in pairs(ns.ALL_RECIPES or {}) do
+		if remaining <= 0 then return found end
+		for _, line in ipairs(recipes) do
+			local outID, mats = line:match("^%d+:(%d+):[^:]*:[^:]*:?(.*)$")
+			tryID(tonumber(outID))
+			if remaining <= 0 then return found end
+			if mats and mats ~= "" then
+				for matID in mats:gmatch("(%d+)%.%d+") do
+					tryID(tonumber(matID))
+					if remaining <= 0 then return found end
+				end
+			end
+		end
+	end
+	if ns.Scans and ns.Scans.Entries then
+		for _, entry in ipairs(ns.Scans.Entries()) do
+			for _, output in pairs(entry.outputs or {}) do
+				tryID(output.itemID)
+				if remaining <= 0 then return found end
+			end
+			for _, slot in ipairs(entry.slots or {}) do
+				for _, option in ipairs(slot.options or {}) do
+					tryID(option.itemID)
+					if remaining <= 0 then return found end
+				end
+			end
+			for _, otherEntry in ipairs(entry.others or {}) do
+				for _, id in ipairs(otherEntry.itemIDs or {}) do
+					tryID(id)
+					if remaining <= 0 then return found end
+				end
+			end
+		end
+	end
+	for _, id in pairs(ns.ENCHANT_SCROLLS or {}) do
+		tryID(id)
+		if remaining <= 0 then return found end
+	end
+	local aucDB = Auctionator and Auctionator.Database and Auctionator.Database.db
+	if type(aucDB) == "table" then
+		for key in pairs(aucDB) do
+			tryID(tonumber(tostring(key):match("^(%d+)")))
+			if remaining <= 0 then return found end
+		end
+	end
+
+	if remaining > 0 and #uncached > 0 and C_Item.RequestLoadItemDataByID then
+		if pendingNeed then
+			for name in pairs(need) do
+				if not pendingNeed[name] then
+					pendingNeed[name] = true
+					pendingRemaining = pendingRemaining + 1
+				end
+			end
+		else
+			pendingNeed, pendingRemaining = need, remaining
+			pendingQueue, pendingIndex = uncached, 1
+			pendingToken = pendingToken + 1
+			if eventFrame and eventFrame.RegisterEvent then pcall(eventFrame.RegisterEvent, eventFrame, "GET_ITEM_INFO_RECEIVED") end
+			pumpSaleItemLoads(pendingToken)
+		end
+	elseif remaining > 0 then
+		for name in pairs(need) do attemptedSaleNames[name] = true end
+	end
+	return found
 end
 
 -- Totals for a list of crafts: { crafts, items, cost, earned, pending, unsold,
@@ -812,6 +1334,12 @@ end
 -- A sale from the mailbox (see Sales.lua).
 function Ledger.RecordSale(sale)
 	if not saved or (sale.qty or 0) <= 0 then return end
+	if sale.name and not (saved.saleItems and saved.saleItems[sale.name])
+		and C_Item and C_Item.GetItemInfo and C_Item.GetItemInfoInstant then
+		local _, link = C_Item.GetItemInfo(sale.name)
+		local id = link and C_Item.GetItemInfoInstant(link)
+		if id then Ledger.RememberSaleItem(sale.name, id) end
+	end
 	local keep = ns.db.ahCut and (1 - ns.AH_CUT) or 1
 	append("sales", sale.t, indexOf(me()), sale.name, sale.qty, whole(sale.net or sale.money * keep),
 		whole(sale.money / sale.qty))
@@ -1013,6 +1541,18 @@ local function requestOwnedSoon()
 	end)
 end
 
+function Ledger.RememberSaleItem(name, itemID)
+	if not (saved and type(name) == "string" and name ~= "" and type(itemID) == "number" and itemID > 0) then return end
+	saved.saleItems = saved.saleItems or {}
+	if not saved.saleItems[name] then saved.saleItems[name] = itemID end
+end
+
+local function rememberSaleItem(itemID, link, fallbackName)
+	if not (saved and itemID and itemID > 0) then return end
+	local name = nameIn(link) or fallbackName or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID))
+	if name and name ~= "" then Ledger.RememberSaleItem(name, itemID) end
+end
+
 -- Resolves an auction post from an ItemLocation (handling missing hyperlinks
 -- on commodities and bag-slot fallback).
 local function buildPost(location, qty, unit, duration)
@@ -1032,6 +1572,7 @@ local function buildPost(location, qty, unit, duration)
 		local okID, id = pcall(C_Item.GetItemID, location)
 		if okID and id and id > 0 then itemID = id end
 	end
+	rememberSaleItem(itemID, link)
 	if not (itemID and saved.items[itemID]) then return end
 	return {
 		itemID = itemID,
@@ -1066,6 +1607,7 @@ local function readOwnAuctions()
 		local info = C_AuctionHouse.GetOwnedAuctionInfo(index)
 		local itemID = info and info.itemKey and info.itemKey.itemID
 		local sold = Enum.AuctionStatus and info.status == Enum.AuctionStatus.Sold
+		if itemID then rememberSaleItem(itemID, info.itemLink) end
 		if itemID and saved.items[itemID] and not sold and (info.quantity or 0) > 0 then
 			local qty = info.quantity or 1
 			local unit = whole(info.buyoutAmount or info.bidAmount or 0)
@@ -1259,12 +1801,12 @@ function Ledger.RollUp(db, now)
 		local month = date("%Y-%m", t)
 		local totals = db.months[month]
 		if not totals then
-			totals = { crafts = 0, items = 0, cost = 0, profit = 0, spent = 0 }
+			totals = { crafts = 0, items = 0, cost = 0, profit = 0, spent = 0, sales = 0, soldItems = 0, soldMoney = 0 }
 			db.months[month] = totals
 		end
 		return totals
 	end
-	local crafts, _, bought = Ledger.Analyze(db)
+	local crafts, _, bought, _, sales = Ledger.Analyze(db)
 	for _, craft in ipairs(crafts) do
 		if dayOf(craft.t) < oldest then
 			local totals = totalsOf(craft.t)
@@ -1278,6 +1820,14 @@ function Ledger.RollUp(db, now)
 		if dayOf(entry.t) < oldest then
 			local totals = totalsOf(entry.t)
 			totals.spent = totals.spent + entry.spent
+		end
+	end
+	for _, sale in ipairs(sales) do
+		if dayOf(sale.t) < oldest then
+			local totals = totalsOf(sale.t)
+			totals.sales = (totals.sales or 0) + 1
+			totals.soldItems = (totals.soldItems or 0) + (sale.qty or 0)
+			totals.soldMoney = (totals.soldMoney or 0) + (sale.money or 0)
 		end
 	end
 	for day in pairs(db.days) do
@@ -1309,7 +1859,8 @@ function Ledger.Months()
 	local list = {}
 	for month, totals in pairs(records and records.months or {}) do
 		list[#list + 1] = { month = month, crafts = totals.crafts, items = totals.items, cost = totals.cost,
-			profit = totals.profit, spent = totals.spent }
+			profit = totals.profit, spent = totals.spent, sales = totals.sales or 0,
+			soldItems = totals.soldItems or 0, soldMoney = totals.soldMoney or 0 }
 	end
 	table.sort(list, function(a, b) return a.month > b.month end)
 	return list
@@ -1318,7 +1869,9 @@ end
 -- Forgets every record, for all your characters. Sales from before stay out: seeded
 -- stays set, so what the mailbox told us doesn't come back.
 function Ledger.Clear()
-	saved.names, saved.items, saved.days, saved.months, saved.live, saved.seenAuctions = {}, {}, {}, {}, {}, {}
+	stopSaleResolver(false)
+	wipe(attemptedSaleNames)
+	saved.names, saved.items, saved.saleItems, saved.days, saved.months, saved.live, saved.seenAuctions = {}, {}, {}, {}, {}, {}, {}
 	wipe(nameIndex)
 	wipe(ownAuctions)
 	costCache = nil
@@ -1334,7 +1887,7 @@ end
 -- Everything for the Ledger window, unpacked (see Ledger.Analyze).
 function Ledger.Load()
 	if demo or saved then return Ledger.Analyze(demo or saved) end
-	return {}, { qty = 0, money = 0 }, {}
+	return {}, { qty = 0, money = 0 }, {}, {}, {}
 end
 
 -- Turns the made-up records on or off, and says which. Nothing of it is saved.
@@ -1349,7 +1902,7 @@ function Ledger.ToggleDemo()
 		{ 2997, "Bolt of Woolen Cloth", 3, 1200000, 900000, 95 },
 		{ 118, "Minor Healing Potion", 4, 300000, 1200000, 30 },
 	}
-	demo = { names = names, items = {}, days = {}, months = {} }
+	demo = { names = names, items = {}, saleItems = { ["Copper Ore"] = 2770 }, days = {}, months = {} }
 	local now = time()
 	local function add(t, list, ...)
 		local day = demo.days[dayOf(t)] or {}
@@ -1363,15 +1916,22 @@ function Ledger.ToggleDemo()
 			local qty = 10
 			add(t, "crafts", index % 2 + 1, item[3], 0, item[1], 0, qty, "craft", item[4], item[5],
 				item[4] * qty - item[5], item[4] * qty - item[5])
-			-- Sells later, for a bit less the more often it sells.
+			-- Sells later, peaked around evening prime hours with some afternoon sales.
 			if back > 2 and (back * 10 + index * 7) % 100 < item[6] then
-				local sold = t + 2 * DAY
+				local dayDt = date("*t", t + 2 * DAY)
+				dayDt.hour, dayDt.min, dayDt.sec = 20 + ((back + index) % 3), (back * 7) % 60, 0
+				local sold = time(dayDt)
 				local price = math.floor(item[4] * (0.75 + (back % 5) * 0.08))
 				add(sold, "sales", 1, item[2], qty, price * qty, math.floor(price / 0.95))
 			end
 		end
 		if back % 3 == 0 then add(t, "crafts", 1, 3, 0, 2996, 0, 1, "patron", 0, 800000, 5000000, 4200000) end
 		if back % 7 == 0 then add(t, "crafts", 2, 4, 0, 118, 0, 1, "personal", 0, 300000, 1000000, 1000000) end
+		if back % 4 == 0 then
+			local oreDt = date("*t", t + DAY)
+			oreDt.hour, oreDt.min, oreDt.sec = 14 + (back % 4), 15, 0
+			add(time(oreDt), "sales", 2, "Copper Ore", 20, 38000, 2000)
+		end
 		add(t, "bought", 1, 2589, 0, 20, 400000 + back * 3000, 21000, "auction", "Linen Cloth")
 		if back % 4 == 0 then add(t, "bought", 2, 2320, 0, 5, 50000, 12000, "vendor", "Coarse Thread") end
 		-- Some potions get drunk, and now and then a few bolts go to a vendor.
@@ -1384,22 +1944,26 @@ end
 function Ledger.Init()
 	CraftonomicsDB.ledger = CraftonomicsDB.ledger or { names = {}, items = {}, days = {}, months = {} }
 	saved = CraftonomicsDB.ledger
+	saved.saleItems = saved.saleItems or {}
 	saved.live = saved.live or {}
 	saved.seenAuctions = saved.seenAuctions or {}
 	costCache = nil
 	for index, name in ipairs(saved.names) do nameIndex[name] = index end
 	watchPosts()
-	local events = CreateFrame("Frame")
-	watchPurchases(events)
-	events:RegisterEvent("PLAYER_LOGIN")
+	eventFrame = CreateFrame("Frame")
+	watchPurchases(eventFrame)
+	eventFrame:RegisterEvent("PLAYER_LOGIN")
 	-- Guarded: not every version of the game has these.
-	pcall(events.RegisterEvent, events, "OWNED_AUCTIONS_UPDATED")
-	pcall(events.RegisterEvent, events, "AUCTION_CANCELED")
-	pcall(events.RegisterEvent, events, "AUCTION_HOUSE_AUCTION_CREATED")
-	pcall(events.RegisterEvent, events, "AUCTION_HOUSE_SHOW")
-	pcall(events.RegisterEvent, events, "AUCTION_HOUSE_CLOSED")
-	events:SetScript("OnEvent", function(_, event, ...)
-		if event == "OWNED_AUCTIONS_UPDATED" then
+	pcall(eventFrame.RegisterEvent, eventFrame, "OWNED_AUCTIONS_UPDATED")
+	pcall(eventFrame.RegisterEvent, eventFrame, "AUCTION_CANCELED")
+	pcall(eventFrame.RegisterEvent, eventFrame, "AUCTION_HOUSE_AUCTION_CREATED")
+	pcall(eventFrame.RegisterEvent, eventFrame, "AUCTION_HOUSE_SHOW")
+	pcall(eventFrame.RegisterEvent, eventFrame, "AUCTION_HOUSE_CLOSED")
+	eventFrame:SetScript("OnEvent", function(_, event, ...)
+		if event == "GET_ITEM_INFO_RECEIVED" then
+			onSaleItemInfo(...)
+			return
+		elseif event == "OWNED_AUCTIONS_UPDATED" then
 			pcall(readOwnAuctions)
 			return
 		elseif event == "AUCTION_CANCELED" then

@@ -28,10 +28,11 @@ local ICON_SIZE = 20
 local TOGGLE_SIZE = 14      -- the plus or minus in front of an item that opens
 local CELL_GAP = 8
 local TAB_PADDING = 16      -- room beside a tab's label, so it's never cut short
-local TAB_KEYS = { "items", "bought" }
-local TAB_LABELS = { "Crafting", "Purchases" }
+local TAB_KEYS = { "items", "sales", "bought" }
+local TAB_LABELS = { "Crafting", "Sales", "Purchases" }
 local TILE_LABELS = {
 	items = { "Profit so far", "On the auction house", "If it all sells" },
+	sales = { "Sold for", "From crafts", "Other auctions" },
 	bought = { "Spent", "Against your price", "Resale profit" },
 }
 local FLOW_BAR_HEIGHT = 12  -- the bar of where the materials' gold went
@@ -83,6 +84,7 @@ local SHOWS_TYPES = ns.QUALITY_CRAFTING
 -- procs columns or lines there; the forecast stays, since prices still move.
 local SHOWS_PROCS = ns.QUALITY_CRAFTING
 local NO_CRAFTS = "Nothing here yet. Crafts are recorded from now on, with what the panel forecast for them."
+local NO_SALES = "Nothing here yet. Auction sales are recorded from now on when you open your mailbox."
 local NO_BOUGHT = "Nothing here yet. What you buy on the auction house, and materials from vendors, are recorded from now on."
 local NO_MATCH = "Nothing matches the filters."
 -- How it's known what's on the auction house, for the tooltips that count it.
@@ -91,14 +93,18 @@ local POSTED_NOTE = "An auction counts until it sells, you cancel it or its time
 local NO_COST = "Crafted while the Craftonomics panel wasn't showing this recipe, so what its materials cost isn't known. It's left out of profit."
 local MATCH_NOTE = "A sale counts toward your oldest unsold craft of that item and rank, so one craft's result is an estimate. Totals are what really sold."
 
-local frame, scrollBox, headerBar, footer, empty, searchBox, exportFrame, flow
+local frame, scrollBox, headerBar, footer, empty, searchBox, exportFrame, flow, salesChart
 local tiles, headers, cards = {}, {}, {}
 local rangeDropdown, characterDropdown, professionDropdown, kindDropdown
 local tab = "items"
 local characterFilter, professionFilter, kindFilter -- nil for all
-local sorts = { items = { key = "earned", ascending = false }, bought = { key = "spent", ascending = false } }
-local expanded = {} -- the items whose crafts show under them: their key -> true
-local crafts, other, bought -- unpacked while the window is open
+local sorts = {
+	items = { key = "earned", ascending = false },
+	sales = { key = "money", ascending = false },
+	bought = { key = "spent", ascending = false },
+}
+local expanded = {} -- the items whose crafts or sales show under them: their key -> true
+local crafts, other, bought, sales -- unpacked while the window is open
 local stale = false -- new records came in: unpack again at the next redraw
 local refreshQueued = false
 
@@ -199,6 +205,68 @@ local function boughtInView()
 		end
 	end
 	return list
+end
+
+-- The auction sales the time, character and search filters leave. They include non-crafted items.
+local function salesInView()
+	local since = rangeStart()
+	local search = searchText()
+	local list = {}
+	for _, entry in ipairs(sales or {}) do
+		if entry.t >= since and (not characterFilter or entry.character == characterFilter)
+			and (search == "" or (entry.name or ""):lower():find(search, 1, true)) then
+			list[#list + 1] = entry
+		end
+	end
+	return list
+end
+
+local function resolveSaleItemID(entry)
+	if entry.itemID then return entry.itemID end
+	if entry.name and C_Item and C_Item.GetItemInfo and C_Item.GetItemInfoInstant then
+		local _, link = C_Item.GetItemInfo(entry.name)
+		local id = link and C_Item.GetItemInfoInstant(link)
+		if id and id > 0 then
+			entry.itemID = id
+			if ns.Ledger and ns.Ledger.RememberSaleItem then ns.Ledger.RememberSaleItem(entry.name, id) end
+		end
+	end
+	return entry.itemID
+end
+
+local SALE_SOURCE_TEXT = {
+	craft = { "Crafted", "good" },
+	resold = { "Resold", "simulated" },
+	other = { "Other", "muted" },
+	mixed = { "Mixed", "missing" },
+}
+
+local function saleSourceLabel(row)
+	local info = SALE_SOURCE_TEXT[row.source] or SALE_SOURCE_TEXT.other
+	return info[1], info[2]
+end
+
+local function saleSourceText(row)
+	local label, color = saleSourceLabel(row)
+	return Color(color, label)
+end
+
+local function withSales(groups)
+	local rows = {}
+	for _, group in ipairs(groups) do
+		rows[#rows + 1] = group
+		if expanded[group.key] then
+			local list = {}
+			for i, entry in ipairs(group.list or {}) do list[i] = entry end
+			table.sort(list, function(a, b) return (a.t or 0) > (b.t or 0) end)
+			for _, entry in ipairs(list) do
+				local copy = { detail = true }
+				for k, v in pairs(entry) do copy[k] = v end
+				rows[#rows + 1] = copy
+			end
+		end
+	end
+	return rows
 end
 
 local function addHeading(rows, text)
@@ -450,6 +518,19 @@ local COLUMNS = {
 				return row.detail and craftStatus(row) or row.status
 			end },
 	},
+	sales = {
+		{ key = "name", header = "Item", sort = function(row) return nameOf(row):lower() end },
+		{ key = "qty", header = "Sold", width = 70, sort = "qty", text = function(row) return count(row.qty) end },
+		{ key = "sales", header = "Auctions", width = 76, sort = "sales",
+			text = function(row) return row.detail and Color("muted", "1") or count(row.sales) end },
+		{ key = "money", header = "Sold for", width = 120, sort = "money",
+			text = function(row) return Color("profit", Money(row.money)) end },
+		{ key = "unitNet", header = "Avg each", width = 104, sort = "unitNet",
+			text = function(row) return plainMoney(row.unitNet) end },
+		{ key = "source", header = "Source", width = 104, left = true, sort = "sourceOrder", text = saleSourceText },
+		{ key = "lastSold", header = "Last sold", width = 110, sort = "lastSold",
+			text = function(row) return row.detail and "" or Color("muted", date("%b %d %H:%M", row.lastSold)) end },
+	},
 	bought = {
 		{ key = "name", header = "Item", sort = function(row) return nameOf(row):lower() end },
 		{ key = "qty", header = "Purchased", width = 70, sort = "qty", text = function(row) return count(row.qty) end },
@@ -473,7 +554,7 @@ local function columnPlaces(columns, width)
 		places[i] = { x = right - column.width, width = column.width }
 		right = right - column.width - CELL_GAP
 	end
-	local nameX = 4 + (tab == "items" and TOGGLE_SIZE + 4 or 0) + ICON_SIZE + 6
+	local nameX = 4 + ((tab == "items" or tab == "sales") and TOGGLE_SIZE + 4 or 0) + ICON_SIZE + 6
 	places[1] = { x = nameX, width = right - nameX }
 	return places
 end
@@ -491,7 +572,9 @@ local function sortRows(rows)
 	table.sort(rows, function(a, b)
 		local av, bv = read(a), read(b)
 		if (av == nil) ~= (bv == nil) then return av ~= nil end
-		if av == bv or av == nil then return (a.earned or 0) > (b.earned or 0) end
+		if av == bv or av == nil then
+			return (a.earned or a.money or a.spent or 0) > (b.earned or b.money or b.spent or 0)
+		end
 		if sort.ascending then return av < bv end
 		return av > bv
 	end)
@@ -604,12 +687,60 @@ local function boughtTooltip(row)
 	addPair("Bought from", row.source == "vendor" and "Vendors" or "The auction house")
 end
 
+local function addSaleBreakdown(row)
+	if (row.crafted or 0) > 0 then
+		addPair("From your crafts", format("%s for %s", BreakUpLargeNumbers(row.crafted), Money(row.craftedMoney)))
+	end
+	if (row.resold or 0) > 0 then
+		addPair("Resold purchases", format("%s for %s", BreakUpLargeNumbers(row.resold), Money(row.resoldMoney)))
+	end
+	if (row.other or 0) > 0 then
+		addPair("Other auctions", format("%s for %s", BreakUpLargeNumbers(row.other), Money(row.otherMoney)))
+	end
+	if (row.costed or 0) > 0 then
+		addPair("Known cost", Money(row.cost))
+		addPair(row.costed < row.qty and "Profit (on costed items)" or "Profit", signedMoney(row.costedMoney - row.cost))
+	end
+end
+
+local function saleItemTooltip(row)
+	resolveSaleItemID(row)
+	startTooltip(row)
+	addPair("Auction sales", BreakUpLargeNumbers(row.sales))
+	addPair("Total sold", BreakUpLargeNumbers(row.qty))
+	addPair("Sold for (after cut)", Money(row.money))
+	addPair("Avg net each", Money(row.unitNet))
+	if (row.unitGross or 0) > 0 then addPair("Avg buyout each", Money(row.unitGross)) end
+	addSaleBreakdown(row)
+	GameTooltip:AddLine(" ")
+	GameTooltip:AddLine(expanded[row.key] and "Click: hide individual sales" or "Click: show individual sales", 0.6, 0.6, 0.6)
+end
+
+local function saleDetailTooltip(row)
+	resolveSaleItemID(row)
+	startTooltip(row)
+	addPair("Character", ns.Ranks.CharacterName(row.character or "?"))
+	addPair("When", date("%b %d %H:%M", row.t))
+	addPair("Source", saleSourceText(row))
+	addPair("Quantity", BreakUpLargeNumbers(row.qty))
+	addPair("Sold for (after cut)", Money(row.money))
+	addPair("Net each", Money(row.unitNet))
+	if (row.unit or 0) > 0 then addPair("Buyout each", Money(row.unit)) end
+	addSaleBreakdown(row)
+end
+
 local function showRowTooltip(button)
 	local row = button.row
 	if not row or row.heading or row.month then return end
 	GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
 	if tab == "bought" then
 		boughtTooltip(row)
+	elseif tab == "sales" then
+		if row.detail then
+			saleDetailTooltip(row)
+		else
+			saleItemTooltip(row)
+		end
 	elseif row.detail then
 		craftTooltip(row)
 	else
@@ -650,14 +781,14 @@ local function showItemMenu(button, item)
 	end)
 end
 
--- A click on an item opens it on its crafts, or closes it again. A right-click
--- has its menu.
+-- A click on an item opens it on its crafts or sales, or closes it again. A right-click
+-- on Crafting has its menu.
 local function onRowClick(button, mouseButton)
 	local row = button.row
-	if tab ~= "items" or not (row and row.key) then return end
+	if (tab ~= "items" and tab ~= "sales") or not (row and row.key) then return end
 	if mouseButton == "RightButton" then
 		GameTooltip:Hide()
-		if row.itemID and row.kind == "craft" then showItemMenu(button, row) end
+		if tab == "items" and row.itemID and row.kind == "craft" then showItemMenu(button, row) end
 		return
 	end
 	expanded[row.key] = not expanded[row.key] or nil
@@ -724,12 +855,13 @@ local function drawRow(button, row)
 		end
 	end
 
-	local opens = tab == "items" and row.key ~= nil
+	local opens = (tab == "items" or tab == "sales") and row.key ~= nil
 	button.stripe:SetShown(row.stripe == true)
 	button.shade:SetShown(row.detail == true)
 	button.rule:SetShown(row.heading ~= nil)
 	button.toggle:SetShown(opens)
 	if opens then button.toggle:SetTexture(expanded[row.key] and MINUS or PLUS) end
+	if not row.itemID and not row.heading and not row.month and tab == "sales" then resolveSaleItemID(row) end
 	local first = button.cells[1]
 	local hasIcon = row.itemID ~= nil and not row.detail
 	button.icon:SetShown(hasIcon)
@@ -741,11 +873,15 @@ local function drawRow(button, row)
 	elseif row.label then
 		first:SetText(row.label)
 	elseif row.detail then
-		-- One of an open item's crafts: when, who, and how many crafts it stands for.
-		local what = row.recipeID == ns.Ledger.DISENCHANT and "disenchant" or "craft"
-		local many = row.count > 1 and format("   %d %ss", row.count, what) or (what == "disenchant" and "   disenchant" or "")
-		first:SetText(Color("muted", date("%b %d %H:%M", row.t)) .. "   " .. ns.Ranks.CharacterName(row.character or "?")
-			.. Color("muted", many))
+		if tab == "sales" then
+			first:SetText(Color("muted", date("%b %d %H:%M", row.t)) .. "   " .. ns.Ranks.CharacterName(row.character or "?"))
+		else
+			-- One of an open item's crafts: when, who, and how many crafts it stands for.
+			local what = row.recipeID == ns.Ledger.DISENCHANT and "disenchant" or "craft"
+			local many = row.count > 1 and format("   %d %ss", row.count, what) or (what == "disenchant" and "   disenchant" or "")
+			first:SetText(Color("muted", date("%b %d %H:%M", row.t)) .. "   " .. ns.Ranks.CharacterName(row.character or "?")
+				.. Color("muted", many))
+		end
 	else
 		first:SetText(itemName(row))
 	end
@@ -921,6 +1057,50 @@ local function drawTiles(total, parts)
 		end)
 end
 
+-- Sales' totals: total net auction gold, how much came from crafts, and how much
+-- came from non-crafted auctions (resold purchases and other auctions).
+local function drawSalesTiles(list)
+	local totalQty, totalMoney = 0, 0
+	local craftedQty, craftedMoney, resoldQty, resoldMoney, otherQty, otherMoney = 0, 0, 0, 0, 0, 0
+	for _, entry in ipairs(list) do
+		totalQty = totalQty + (entry.qty or 0)
+		totalMoney = totalMoney + (entry.money or 0)
+		craftedQty = craftedQty + (entry.crafted or 0)
+		craftedMoney = craftedMoney + (entry.craftedMoney or 0)
+		resoldQty = resoldQty + (entry.resold or 0)
+		resoldMoney = resoldMoney + (entry.resoldMoney or 0)
+		otherQty = otherQty + (entry.other or 0)
+		otherMoney = otherMoney + (entry.otherMoney or 0)
+	end
+	local nonCraftedQty = resoldQty + otherQty
+	local nonCraftedMoney = resoldMoney + otherMoney
+	setTile(1, totalMoney > 0 and Color("profit", Money(totalMoney)) or Color("muted", "-"),
+		format("%s items in %s sales", BreakUpLargeNumbers(totalQty), BreakUpLargeNumbers(#list)),
+		function(tip)
+			tip:AddLine("All auction house sales in this time, after the auction house cut.", 1, 1, 1, true)
+			tip:AddLine(" ")
+			addPair("From your crafts", format("%s for %s", BreakUpLargeNumbers(craftedQty), Money(craftedMoney)))
+			addPair("Resold purchases", format("%s for %s", BreakUpLargeNumbers(resoldQty), Money(resoldMoney)))
+			addPair("Other auctions", format("%s for %s", BreakUpLargeNumbers(otherQty), Money(otherMoney)))
+			addPair("Total sold", Money(totalMoney))
+		end)
+	local craftedShare = totalMoney > 0 and craftedMoney / totalMoney * 100 or 0
+	setTile(2, craftedMoney > 0 and Money(craftedMoney) or Color("muted", "-"),
+		craftedQty > 0 and format("%s items (%.0f%% of gold)", BreakUpLargeNumbers(craftedQty), craftedShare)
+			or "none matched to crafts",
+		"Auction sales matched to crafts recorded in the Ledger.")
+	local otherShare = totalMoney > 0 and nonCraftedMoney / totalMoney * 100 or 0
+	setTile(3, nonCraftedMoney > 0 and Money(nonCraftedMoney) or Color("muted", "-"),
+		nonCraftedQty > 0 and format("%s items (%.0f%% of gold)", BreakUpLargeNumbers(nonCraftedQty), otherShare)
+			or "none",
+		function(tip)
+			tip:AddLine("Auction sales not matched to a craft: items you bought and resold, loot, drops, gathered materials, or items from before the Ledger.", 1, 1, 1, true)
+			tip:AddLine(" ")
+			addPair("Resold purchases", format("%s for %s", BreakUpLargeNumbers(resoldQty), Money(resoldMoney)))
+			addPair("Other auctions", format("%s for %s", BreakUpLargeNumbers(otherQty), Money(otherMoney)))
+		end)
+end
+
 -- Purchases' totals: what you spent, how that compares with your price source at
 -- the time, and what you made reselling.
 local function drawBoughtTiles(rows)
@@ -994,6 +1174,8 @@ local function drawCards(items)
 	for index, card in ipairs(cards) do
 		local item = picks[index] or nil
 		card.item = item
+		card.tip = nil
+		card.title:SetText(Color(CARDS[index].color, CARDS[index].title))
 		if item then
 			local icon = item.itemID and C_Item.GetItemIconByID(item.itemID)
 			card.text:SetText((icon and format("|T%s:16|t ", icon) or "") .. itemName(item) .. "    " .. words[index])
@@ -1001,6 +1183,196 @@ local function drawCards(items)
 			card.text:SetText(Color("muted", CARDS[index].none))
 		end
 	end
+end
+
+local function hourRangeText(startHour, span)
+	return format("%02d:00-%02d:00", startHour, (startHour + span) % 24)
+end
+
+local function hourContained(hour, startHour, span)
+	if not (startHour and span and span > 0) then return false end
+	return (hour - startHour) % 24 < span
+end
+
+local function drawSalesChart(timing)
+	local chart = salesChart
+	local bySales = chart.mode == "sales"
+	chart.title:SetText(bySales and "Sales by hour (auctions)" or "Sales by hour (gold)")
+	chart.toggleText:SetText(bySales and "By: Sales" or "By: Gold")
+	local hasAny = timing.totalSales > 0
+	chart.none:SetShown(not hasAny)
+	chart.barArea:SetShown(hasAny)
+	for _, label in ipairs(chart.ticks) do label:SetShown(hasAny) end
+	if not hasAny then return end
+
+	local maxVal = timing.maxHourValue
+	local areaHeight = chart.barHeight
+	local bestWin, weakWin = timing.bestWindow, timing.weakWindow
+	local weakHour = timing.weakActiveHour
+	for h = 0, 23 do
+		local bar = chart.bars[h]
+		local bucket = timing.hours[h]
+		bar.bucket, bar.timing = bucket, timing
+		local v = bySales and bucket.sales or bucket.money
+		local inBest = bestWin and bucket.sales > 0 and hourContained(h, bestWin.start, bestWin.span)
+		local isWeak = (weakHour and h == weakHour.hour)
+			or (weakWin and hourContained(h, weakWin.start, weakWin.span))
+		bar.role = inBest and "Strongest hours to post"
+			or (isWeak and "Weakest active hour" or (bucket.sales == 0 and "No sales in this hour" or nil))
+		if v > 0 and maxVal > 0 then
+			bar.fill:SetHeight(math.max(math.floor(v / maxVal * areaHeight + 0.5), 3))
+			if inBest then
+				bar.fill:SetColorTexture(0.30, 0.80, 0.40, 0.95)
+			elseif isWeak then
+				bar.fill:SetColorTexture(0.85, 0.35, 0.32, 0.95)
+			else
+				bar.fill:SetColorTexture(0.90, 0.68, 0.22, 0.90)
+			end
+		else
+			bar.fill:SetHeight(2)
+			bar.fill:SetColorTexture(1, 1, 1, 0.10)
+		end
+	end
+end
+
+local function drawSalesCards(timing)
+	local hasAny = timing.totalSales > 0
+	local best = timing.bestWindow
+	cards[1].title:SetText(Color("good", "Strongest hours to post"))
+	cards[1].item = nil
+	if best then
+		local share = timing.totalMoney > 0 and (best.money / timing.totalMoney * 100) or 0
+		cards[1].text:SetText(hourRangeText(best.start, best.span) .. "   " .. Money(best.money)
+			.. Color("muted", format(" (%.0f%%, %s sales)", share, BreakUpLargeNumbers(best.sales))))
+		cards[1].tip = function(tip)
+			tip:SetText("Strongest hours to post")
+			tip:AddLine("Hours when your auctions most often sell (estimated 1 hour before mail arrived, local time).",
+				1, 1, 1, true)
+			tip:AddLine(" ")
+			addPair("Best window", format("%s (%s, %s sales)", hourRangeText(best.start, best.span),
+				Money(best.money), BreakUpLargeNumbers(best.sales)))
+			if timing.bestHour then
+				addPair("Peak single hour", format("%s (%s)", hourRangeText(timing.bestHour.hour, 1),
+					Money(timing.bestHour.money)))
+			end
+			tip:AddLine(" ")
+			tip:AddLine("Top hours", 1, 0.82, 0)
+			for i = 1, math.min(5, #timing.topHours) do
+				local hb = timing.topHours[i]
+				local hShare = timing.totalMoney > 0 and (hb.money / timing.totalMoney * 100) or 0
+				addPair(hourRangeText(hb.hour, 1), format("%s (%.0f%%) · %s sales", Money(hb.money), hShare,
+					BreakUpLargeNumbers(hb.sales)))
+			end
+		end
+	else
+		cards[1].text:SetText(Color("muted", "No sales in this time"))
+		cards[1].tip = nil
+	end
+
+	cards[2].title:SetText(Color("loss", "Weakest hours to post"))
+	cards[2].item = nil
+	local dead, slowWin = timing.deadZone, timing.weakWindow
+	if not hasAny then
+		cards[2].text:SetText(Color("muted", "No sales in this time"))
+		cards[2].tip = nil
+	else
+		if dead then
+			cards[2].text:SetText(hourRangeText(dead.start, dead.span)
+				.. Color("muted", format("   No sales (%d quiet %s)", dead.span, dead.span == 1 and "hour" or "hours")))
+		elseif slowWin then
+			local share = timing.totalMoney > 0 and (slowWin.money / timing.totalMoney * 100) or 0
+			cards[2].text:SetText(hourRangeText(slowWin.start, slowWin.span) .. "   " .. Money(slowWin.money)
+				.. Color("muted", format(" (%.0f%%, %s sales)", share, BreakUpLargeNumbers(slowWin.sales))))
+		else
+			cards[2].text:SetText(Color("muted", "All hours look steady"))
+		end
+		cards[2].tip = function(tip)
+			tip:SetText("Weakest hours to post")
+			tip:AddLine("Quiet hours with zero or the fewest sales (estimated 1 hour before mail arrived, local time).",
+				1, 1, 1, true)
+			tip:AddLine(" ")
+			if dead then
+				addPair("Longest quiet stretch", format("%s (%d %s, 0 sales)", hourRangeText(dead.start, dead.span),
+					dead.span, dead.span == 1 and "hour" or "hours"))
+			elseif slowWin then
+				addPair("Slowest 3-hour window", format("%s (%s, %s sales)", hourRangeText(slowWin.start, slowWin.span),
+					Money(slowWin.money), BreakUpLargeNumbers(slowWin.sales)))
+			end
+			if timing.weakActiveHour then
+				addPair("Slowest active hour", format("%s (%s, %s sales)",
+					hourRangeText(timing.weakActiveHour.hour, 1), Money(timing.weakActiveHour.money),
+					BreakUpLargeNumbers(timing.weakActiveHour.sales)))
+			end
+			if #timing.slowHours > 0 then
+				tip:AddLine(" ")
+				tip:AddLine("Slowest active hours", 1, 0.82, 0)
+				for i = 1, math.min(5, #timing.slowHours) do
+					local hb = timing.slowHours[i]
+					addPair(hourRangeText(hb.hour, 1), format("%s · %s sales", Money(hb.money),
+						BreakUpLargeNumbers(hb.sales)))
+				end
+			end
+		end
+	end
+
+	local bestDay = timing.bestWeekday
+	cards[3].title:SetText(Color("heading", "Best day of the week"))
+	cards[3].item = nil
+	if bestDay then
+		local share = timing.totalMoney > 0 and (bestDay.money / timing.totalMoney * 100) or 0
+		cards[3].text:SetText(bestDay.name .. "   " .. Money(bestDay.money)
+			.. Color("muted", format(" (%.0f%%, %s sales)", share, BreakUpLargeNumbers(bestDay.sales))))
+		cards[3].tip = function(tip)
+			tip:SetText("Sales by day of the week")
+			addPair("Strongest day", format("%s (%s, %.0f%%)", bestDay.name, Money(bestDay.money), share))
+			if timing.weakWeekday and timing.weakWeekday ~= bestDay then
+				addPair("Slowest active day", format("%s (%s, %s sales)", timing.weakWeekday.name,
+					Money(timing.weakWeekday.money), BreakUpLargeNumbers(timing.weakWeekday.sales)))
+			end
+			tip:AddLine(" ")
+			for d = 1, 7 do
+				local wb = timing.weekdays[d]
+				local dShare = timing.totalMoney > 0 and (wb.money / timing.totalMoney * 100) or 0
+				addPair(wb.name, wb.sales > 0 and format("%s (%.0f%%) · %s sales", Money(wb.money), dShare,
+					BreakUpLargeNumbers(wb.sales)) or Color("muted", "-"))
+			end
+		end
+	else
+		cards[3].text:SetText(Color("muted", "No sales in this time"))
+		cards[3].tip = nil
+	end
+end
+
+local function renderSalesTab()
+	local list = salesInView()
+	local groups = ns.Ledger.SoldItems(list)
+	local missing, seenMissing = {}, {}
+	for _, group in ipairs(groups) do
+		if not resolveSaleItemID(group) and group.name and not seenMissing[group.name] then
+			seenMissing[group.name] = true
+			missing[#missing + 1] = group.name
+		end
+	end
+	if #missing > 0 and ns.Ledger.ResolveSaleItems then
+		local found = ns.Ledger.ResolveSaleItems(missing)
+		for _, group in ipairs(groups) do
+			local id = not group.itemID and found[group.name]
+			if id then
+				group.itemID = id
+				for _, entry in ipairs(group.list or {}) do entry.itemID = entry.itemID or id end
+			end
+		end
+	end
+	local timing = ns.Ledger.SaleTiming(list, salesChart and salesChart.mode)
+	drawSalesTiles(list)
+	if salesChart then drawSalesChart(timing) end
+	drawSalesCards(timing)
+	sortRows(groups)
+	local totalItems = 0
+	for _, entry in ipairs(list) do totalItems = totalItems + (entry.qty or 0) end
+	footer:SetText(Color("muted", format("%s sales, %s items · Prices: %s", BreakUpLargeNumbers(#list),
+		BreakUpLargeNumbers(totalItems), ns.Prices.SourceLabel())))
+	return withSales(groups), #(sales or {}) > 0, NO_SALES
 end
 
 local function showNote(self)
@@ -1013,7 +1385,7 @@ local function showNote(self)
 		1, 1, 1, true)
 	if other and other.qty > 0 then
 		GameTooltip:AddLine(" ")
-		GameTooltip:AddLine(format("%s sold with no craft or purchase on record, for %s: from before the Ledger.",
+		GameTooltip:AddLine(format("%s sold with no craft or purchase on record, for %s: shown on the Sales tab.",
 			BreakUpLargeNumbers(other.qty), Money(other.money)), 1, 1, 1, true)
 	end
 	GameTooltip:Show()
@@ -1024,19 +1396,23 @@ function LedgerWindow.Render()
 	if not (frame and frame:IsShown()) then return end
 	if stale then
 		stale = false
-		crafts, other, bought = ns.Ledger.Load()
+		crafts, other, bought, _, sales = ns.Ledger.Load()
 	end
 	local crafting = tab == "items"
+	local isSales = tab == "sales"
 	PanelTemplates_SetTab(frame, tIndexOf(TAB_KEYS, tab))
 	-- The selected tab's label uses a smaller font: a width measured then would cut
 	-- it short once another tab is picked, so all of them measure again each time.
 	for _, button in ipairs(frame.Tabs) do PanelTemplates_TabResize(button, TAB_PADDING) end
-	-- Purchases has no bar and no things that stand out: its list starts higher.
+	-- Only Crafting has profession/type filters and the flow bar; Sales has its hourly chart; both have standout cards.
+	professionDropdown:SetShown(crafting)
+	kindDropdown:SetShown(crafting and SHOWS_TYPES)
 	flow:SetShown(crafting)
-	for _, card in ipairs(cards) do card:SetShown(crafting) end
-	frame.Inset:SetPoint("TOPLEFT", SIDE - 4, -(crafting and INSET_TOP or INSET_TOP_BOUGHT))
+	if salesChart then salesChart.frame:SetShown(isSales) end
+	for _, card in ipairs(cards) do card:SetShown(crafting or isSales) end
+	frame.Inset:SetPoint("TOPLEFT", SIDE - 4, -((crafting or isSales) and INSET_TOP or INSET_TOP_BOUGHT))
 
-	local rows
+	local rows, hasRecords, emptyText
 	if crafting then
 		local list = inView()
 		local total = ns.Ledger.Summarize(list)
@@ -1059,6 +1435,9 @@ function LedgerWindow.Render()
 			BreakUpLargeNumbers(total.items),
 			total.unknown > 0 and format(" · %s with no cost on record, left out of the totals", BreakUpLargeNumbers(total.unknown)) or "",
 			ns.Prices.SourceLabel())))
+		hasRecords, emptyText = #(crafts or {}) > 0, NO_CRAFTS
+	elseif isSales then
+		rows, hasRecords, emptyText = renderSalesTab()
 	else
 		local purchases = boughtInView()
 		rows = ns.Ledger.BoughtItems(purchases)
@@ -1066,10 +1445,10 @@ function LedgerWindow.Render()
 		sortRows(rows)
 		footer:SetText(Color("muted", format("%s purchases · Prices: %s", BreakUpLargeNumbers(#purchases),
 			ns.Prices.SourceLabel())))
+		hasRecords, emptyText = #(bought or {}) > 0, NO_BOUGHT
 	end
 	-- Nothing recorded yet, or nothing the filters leave.
-	local any = #(crafting and (crafts or {}) or bought or {}) > 0
-	empty:SetText(any and NO_MATCH or (crafting and NO_CRAFTS or NO_BOUGHT))
+	empty:SetText(hasRecords and NO_MATCH or emptyText)
 	empty:SetShown(#rows == 0)
 	local striped = 0
 	for _, row in ipairs(rows) do
@@ -1121,8 +1500,8 @@ local function csvField(text)
 	return text
 end
 
--- What the tab shows, for a spreadsheet: the purchases on Purchased, the crafts
--- on the others.
+-- What the tab shows, for a spreadsheet: the purchases on Purchases, the sales
+-- on Sales, and the crafts on Crafting.
 local function exportText()
 	local function gold(amount) return format("%.2f", amount / 10000) end
 	if tab == "bought" then
@@ -1131,6 +1510,14 @@ local function exportText()
 			lines[#lines + 1] = table.concat({ date("%Y-%m-%d %H:%M", entry.t), csvField(entry.character or "?"),
 				csvField(entry.name), entry.rank, entry.source == "vendor" and "Vendor" or "Auction house", entry.qty,
 				gold(entry.spent), entry.market > 0 and gold(entry.market) or "" }, ",")
+		end
+		return table.concat(lines, "\n")
+	elseif tab == "sales" then
+		local lines = { "Date,Character,Item,Rank,Source,Sold,Sold for (gold),Buyout each (gold)" }
+		for _, entry in ipairs(salesInView()) do
+			lines[#lines + 1] = table.concat({ date("%Y-%m-%d %H:%M", entry.t), csvField(entry.character or "?"),
+				csvField(entry.name or "?"), entry.rank or 0, saleSourceLabel(entry), entry.qty or 0,
+				gold(entry.money or 0), (entry.unit or 0) > 0 and gold(entry.unit) or "" }, ",")
 		end
 		return table.concat(lines, "\n")
 	end
@@ -1244,7 +1631,10 @@ local function distinct(field)
 		end
 	end
 	add(crafts)
-	if field == "character" then add(bought) end
+	if field == "character" then
+		add(bought)
+		add(sales)
+	end
 	table.sort(list)
 	return list
 end
@@ -1413,6 +1803,122 @@ local function createFlow()
 	end
 end
 
+-- Right of the Sales totals: 24-hour chart of when your auctions sell.
+local function createSalesChart()
+	local left = SIDE + 3 * (TILE_WIDTH + TILE_GAP)
+	local box = CreateFrame("Frame", nil, frame)
+	box:SetPoint("TOPLEFT", left, -TILES_TOP)
+	box:SetSize(WIDTH - SIDE - left, TILE_HEIGHT)
+	addBox(box)
+	box:Hide()
+
+	local title = box:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	title:SetPoint("TOPLEFT", 10, -6)
+
+	local toggle = CreateFrame("Button", nil, box)
+	toggle:SetSize(96, 18)
+	toggle:SetPoint("TOPRIGHT", -8, -4)
+	local toggleText = toggle:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	toggleText:SetAllPoints()
+	toggleText:SetJustifyH("RIGHT")
+	toggleText:SetText("By: Gold")
+	toggle:SetScript("OnClick", function()
+		salesChart.mode = salesChart.mode == "sales" and "money" or "sales"
+		LedgerWindow.Render()
+	end)
+	toggle:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+		GameTooltip:SetText("Metric")
+		GameTooltip:AddLine("Click to switch between net gold earned and number of auction sales per hour.", 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	toggle:SetScript("OnLeave", GameTooltip_Hide)
+
+	local barWidth = WIDTH - SIDE - left - 20
+	local barHeight = 22
+	local barArea = CreateFrame("Frame", nil, box)
+	barArea:SetPoint("TOPLEFT", 10, -24)
+	barArea:SetSize(barWidth, barHeight)
+	local ground = barArea:CreateTexture(nil, "BACKGROUND")
+	ground:SetPoint("BOTTOMLEFT")
+	ground:SetPoint("BOTTOMRIGHT")
+	ground:SetHeight(1)
+	ground:SetColorTexture(1, 1, 1, 0.12)
+
+	local none = box:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+	none:SetPoint("CENTER", 0, -4)
+	none:SetText("No auction sales in this time.")
+
+	local bars = {}
+	local slotWidth = barWidth / 24
+	for h = 0, 23 do
+		local bar = CreateFrame("Frame", nil, barArea)
+		bar:SetSize(slotWidth - 2, barHeight)
+		bar:SetPoint("BOTTOMLEFT", h * slotWidth + 1, 0)
+		bar:EnableMouse(true)
+		local hover = bar:CreateTexture(nil, "HIGHLIGHT")
+		hover:SetAllPoints()
+		hover:SetColorTexture(1, 1, 1, 0.08)
+		local fill = bar:CreateTexture(nil, "ARTWORK")
+		fill:SetPoint("BOTTOMLEFT")
+		fill:SetPoint("BOTTOMRIGHT")
+		fill:SetHeight(2)
+		bar.fill = fill
+		bar.hour = h
+		bar:SetScript("OnEnter", function(self)
+			local bucket, timing = self.bucket, self.timing
+			if not (bucket and timing) then return end
+			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+			GameTooltip:SetText(hourRangeText(bucket.hour, 1))
+			if self.role then GameTooltip:AddLine(self.role, 1, 0.82, 0) end
+			if bucket.sales > 0 then
+				local share = timing.totalMoney > 0 and (bucket.money / timing.totalMoney * 100) or 0
+				addPair("Sold for", format("%s (%.0f%%)", Money(bucket.money), share))
+				addPair("Auctions", format("%s (%s items)", BreakUpLargeNumbers(bucket.sales),
+					BreakUpLargeNumbers(bucket.qty)))
+				if bucket.topItem then
+					addPair("Top item", format("%s (%s)", bucket.topItem, Money(bucket.topMoney)))
+				end
+			else
+				GameTooltip:AddLine("No auctions sold in this hour.", 0.6, 0.6, 0.6)
+			end
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("Estimated buyout time (1h before auction mail arrived, local time).", 0.6, 0.6, 0.6, true)
+			GameTooltip:Show()
+		end)
+		bar:SetScript("OnLeave", GameTooltip_Hide)
+		bars[h] = bar
+	end
+
+	local ticks = {}
+	for _, spec in ipairs({ { 0, "00:00" }, { 6, "06:00" }, { 12, "12:00" }, { 18, "18:00" }, { 23, "23:00" } }) do
+		local label = box:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+		local x = 10 + (spec[1] + 0.5) * slotWidth
+		if spec[1] == 0 then
+			label:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", 10, 4)
+		elseif spec[1] == 23 then
+			label:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -10, 4)
+		else
+			label:SetPoint("BOTTOM", box, "BOTTOMLEFT", x, 4)
+		end
+		label:SetText(spec[2])
+		ticks[#ticks + 1] = label
+	end
+
+	salesChart = {
+		frame = box,
+		title = title,
+		toggle = toggle,
+		toggleText = toggleText,
+		barArea = barArea,
+		barHeight = barHeight,
+		none = none,
+		bars = bars,
+		ticks = ticks,
+		mode = "money",
+	}
+end
+
 -- Under the totals: the three things that stand out.
 local function createCards()
 	local width = (WIDTH - 2 * SIDE - 2 * TILE_GAP) / 3
@@ -1424,21 +1930,28 @@ local function createCards()
 		local highlight = card:CreateTexture(nil, "HIGHLIGHT")
 		highlight:SetAllPoints()
 		highlight:SetColorTexture(1, 1, 1, 0.06)
-		local title = card:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-		title:SetPoint("TOPLEFT", 10, -7)
-		title:SetText(Color(about.color, about.title))
+		card.title = card:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		card.title:SetPoint("TOPLEFT", 10, -7)
+		card.title:SetText(Color(about.color, about.title))
 		card.text = card:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 		card.text:SetPoint("BOTTOMLEFT", 10, 7)
 		card.text:SetPoint("RIGHT", -6, 0)
 		card.text:SetJustifyH("LEFT")
 		card.text:SetWordWrap(false)
 		card:SetScript("OnClick", function(self)
+			if tab ~= "items" then return end
 			local item = self.item
 			if not item then return end
 			expanded[item.key] = true
 			searchBox:SetText(nameOf(item))
 		end)
 		card:SetScript("OnEnter", function(self)
+			if self.tip then
+				GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+				self.tip(GameTooltip)
+				GameTooltip:Show()
+				return
+			end
 			if not self.item then return end
 			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
 			itemTooltip(self.item)
@@ -1492,6 +2005,7 @@ local function create()
 	createTabs()
 	createTiles()
 	createFlow()
+	createSalesChart()
 	createCards()
 
 	scrollBox = CreateFrame("Frame", nil, frame, "WowScrollBoxList")
@@ -1551,7 +2065,7 @@ local function create()
 	frame:SetScript("OnEvent", refresh)
 	-- Only the packed records stay when it closes.
 	frame:SetScript("OnHide", function()
-		crafts, other, bought = nil, nil, nil
+		crafts, other, bought, sales = nil, nil, nil, nil
 		scrollBox:SetDataProvider(CreateDataProvider({}))
 		GameTooltip:Hide()
 	end)
@@ -1560,7 +2074,7 @@ end
 
 function LedgerWindow.Show()
 	if not frame then create() end
-	crafts, other, bought = ns.Ledger.Load()
+	crafts, other, bought, _, sales = ns.Ledger.Load()
 	-- It opens on the character you're on, when it has anything on record;
 	-- All characters is one pick away.
 	local _, mine = ns.Ranks.Me()

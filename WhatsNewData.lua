@@ -2,10 +2,15 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.26.0",
+	version = "5.27.0",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.27.0",
+			"|cffffd100Ledger — Sales tab (all auction sales):|r added a |cffffd100Sales|r tab between |cffffd100Crafting|r and |cffffd100Purchases|r tracking all of your auction house sales — crafted, resold purchases, and non-crafted items (loot, drops, gathered materials, etc.) — with |cffffd100Sold for|r, |cffffd100From crafts|r, and |cffffd100Other auctions|r summary tiles, click-to-expand individual auction history, automatic item icon and tooltip resolution for historical sales, bank-alt character filtering, and CSV export.",
+			"|cffffd100Ledger Sales — Strongest & weakest hours to post:|r added a 24-hour |cffffd100Sales by hour|r bar chart (toggleable between |cffffd100Gold|r and |cffffd100Sales|r with per-hour tooltips) and three standout cards (|cffffd100Strongest hours to post|r, |cffffd100Weakest hours to post|r, and |cffffd100Best day of the week|r) estimated from your local buyout times.",
+			"|cffffd100Per-profession TSM Sale Rate filter:|r the |cffffd100TSM Sale Rate|r (or |cffffd100Your Sale Rate|r) Min/Max % filter in Blizzard's native profession |cffffd100Filter|r dropdown is now saved per profession instead of globally, immediately updating both the recipe list and Blizzard's red |cffffd100X|r reset button when switching professions.",
+		},
 		{ "5.26.0",
 			"|cffffd100Best crafts button & All my professions:|r added a |cffffd100Best crafts|r button next to Track Recipe on Blizzard's crafting form — left-click opens |cffffd100Best crafts|r on the new |cffffd100All my professions|r view (also available in the |cffffd100Profession|r dropdown) pre-filled with that item in the search bar, and right-click searches the current profession only.",
 			"|cffffd100Full item tooltips in Best crafts:|r hovering a row in |cffffd100Best crafts|r now shows Blizzard's full item tooltip (stats, TSM, Auctionator, and Craftonomics item tooltip lines) with Craftonomics' recipe breakdown and |cffffd100Materials|r list underneath.",
@@ -45,11 +50,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "5.22.1",
 			"|cffffd100Two-way craft amount sync:|r changing the craft amount (via the |cffffd100<|r / |cffffd100>|r arrows, mouse wheel, or typing) or clicking |cffffd100Create All|r in Blizzard's profession window now updates Craftonomics' |cffffd100Crafts|r box and panel totals to match.",
-		},
-		{ "5.22.0",
-			"|cffffd100Buy vendor items dropdown & Vendor/AH icons:|r replaced the auction house checkbox with a |cffffd100Buy vendor items|r dropdown (|cffffd100Buy from Vendor|r, |cffffd100Buy from AH|r, or |cffffd100Cheapest|r) in |cffffd100Options|r and on the crafting/order panel. Vendor-purchasable materials now show a Vendor or Auction House icon next to their name on the panel and in their tooltip so you can see at a glance where each one is priced and bought.",
-			"|cffffd100Price addon is now the master priority setting & live Auctionator refresh:|r |cffffd100Price addon = Automatic|r now always uses |cffffd100TSM → Auctionator → Craftonomics' scan|r (regardless of |cffffd100Auction house → Price with|r). Material tooltips now show which price source priced each item, and Craftonomics refreshes automatically (and updates |cffffd100Freshest prices|r) as Auctionator scans or looks up items.",
-			"|cffffd100Fixed WoW Forever character names in Ledger & Best crafts:|r fixed a bug where new Ledger entries fell back to |cffffd100\"Name-\"|r on WoW Forever, retried character identification if the surname wasn't ready at login, and formatted WoW Forever's two-part names with a space (e.g. |cffffd100Arch Fighter|r) instead of a hyphen.",
 		},
 	},
 })

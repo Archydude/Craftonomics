@@ -35,18 +35,18 @@ Craftonomics answers in gold: **profit or loss?** A panel next to your professio
 
 - **Expected profit** with procs, **return** on materials, and **break-even price**
 - **Best crafts**: movable, resizable standalone window (`12pt`–`20pt` text) with a **Profession** switcher (including **All my professions** and a **Best crafts** button on the crafting form), full item + **Materials** tooltips, and **All recipes** button, ranking every recipe across your characters
-- **Profit, crafting cost, or skill-up cost on every recipe** and a native **TSM Sale Rate** Min/Max filter in Blizzard's profession window (toggleable right in the title bar)
-- **All recipes**: every profession's recipes as a customizable-column list or **trend heatmap**
-- **Ledger**: crafted profit, posted auctions, and where crafts went
+- **Profit, crafting cost, or skill-up cost on every recipe** with a per-profession native **TSM Sale Rate** filter in Blizzard's profession window (toggleable right in the title bar)
+- **All recipes**: every profession's recipes as a customizable list or **trend heatmap**
+- **Ledger**: crafted profit, posted auctions, where crafts went, and a **Sales** tab tracking all auctions with **strongest & weakest posting hours** charts
 - **Auction house window**: shopping list, selling, and undercut cancelling
-- **Works alone or with addons**: own 60-day price scan & 60-day mailbox sale rate, **TradeSkillMaster**, **Auctionator**, or **freshest** prices
-- **Patron orders**: order profits, knowledge & learned bag/Moxie values, and missing materials crafted straight from Blizzard's tab
+- **Works alone or with addons**: own 60-day scan & mailbox sale rate, **TradeSkillMaster**, **Auctionator**, or **freshest** prices
+- **Patron orders**: order profits, knowledge & learned bag values, and missing reagents crafted straight from Blizzard's tab
 
 ### Crafts, orders, and Best crafts
-Sale price minus the 5% cut, optional **expected AH deposit** fee, and materials — with a **vendor sell price floor** when vendoring pays more — plus **break-even**, **concentration strategy**, **disenchant value**, and **Craft**/**Max** buttons. **Best crafts** opens without the profession window (click a row to jump to that recipe) and tracks **Return**, **Can craft now**, **Sale rate**, and **Trend** from TSM or in-game scans/mail.
+Sale price minus the 5% cut, optional **expected AH deposit** fee, and materials — with a **vendor floor** when vendoring pays more — plus **break-even**, **concentration strategy**, **disenchant value**, and **Craft**/**Max** buttons. **Best crafts** opens standalone (click a row to jump to that recipe) and tracks **Return**, **Can craft now**, **Sale rate**, and **Trend**.
 
 ### All recipes & Auction house
-**All recipes** lets you pick up to 6 optional columns (**Sale Each**, **Return**, **Gold/day**, **Exp. Deposit**, **Trend**, **Listed**, and more) and includes a **trend heatmap** sized by daily gold sold (TSM) or listed value (Auctionator / own scan). **Shopping list** adds missing reagents; **Sell** shows prices and sale rates; **My auctions** cancels undercuts.
+**All recipes** offers up to 6 optional columns (**Sale Each**, **Return**, **Gold/day**, **Exp. Deposit**, **Trend**, **Listed**, and more) plus a **trend heatmap**. **Shopping list** adds missing reagents; **Sell** shows prices and sale rates; **My auctions** cancels undercuts.
 
 ### WoW Forever
 Best crafts tracks **skill-up** cost; **Craft Queue** tracks planned crafts, native recipe tracking, bank readiness, one-click shopping, and keeps finished crafts at `0` for quick re-queuing; materials in your **bank** show on the panel; **Craft myself** and **Cheapest way** craft or buy intermediates.
@@ -68,17 +68,22 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.26.0.zip` (Retail `12.1.5`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.27.0.zip` (Retail `12.1.5`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.26.0
+Craftonomics 5.27.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.27.0
+- **Ledger — Sales tab (all auction sales):** added a **Sales** tab between **Crafting** and **Purchases** tracking all of your auction house sales — crafted, resold purchases, and non-crafted items (loot, drops, gathered materials, etc.) — with **Sold for**, **From crafts**, and **Other auctions** summary tiles, click-to-expand individual auction history, automatic item icon and tooltip resolution for historical sales, bank-alt character filtering, and CSV export.
+- **Ledger Sales — Strongest & weakest hours to post:** added a 24-hour **Sales by hour** bar chart (toggleable between **Gold** and **Sales** with per-hour tooltips) and three standout cards (**Strongest hours to post**, **Weakest hours to post**, and **Best day of the week**) estimated from your local buyout times.
+- **Per-profession TSM Sale Rate filter:** the **TSM Sale Rate** (or **Your Sale Rate**) Min/Max % filter in Blizzard's native profession **Filter** dropdown is now saved per profession instead of globally, immediately updating both the recipe list and Blizzard's red `X` reset button when switching professions.
+
 5.26.0
 - **Best crafts button & All my professions:** added a **Best crafts** button next to *Track Recipe* on Blizzard's crafting form — left-click opens **Best crafts** on the new **All my professions** view (also available in the **Profession** dropdown) pre-filled with that item in the search bar, and right-click searches the current profession only.
 - **Full item tooltips in Best crafts:** hovering a row in **Best crafts** now shows Blizzard's full item tooltip (stats, TSM, Auctionator, and Craftonomics item tooltip lines) with Craftonomics' recipe breakdown and **Materials** list underneath.

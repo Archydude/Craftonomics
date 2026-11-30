@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.27.0
+- **Ledger — Sales tab (all auction sales):** added a **Sales** tab between **Crafting** and **Purchases** tracking all of your auction house sales — crafted, resold purchases, and non-crafted items (loot, drops, gathered materials, etc.) — with **Sold for**, **From crafts**, and **Other auctions** summary tiles, click-to-expand individual auction history, automatic item icon and tooltip resolution for historical sales, bank-alt character filtering, and CSV export.
+- **Ledger Sales — Strongest & weakest hours to post:** added a 24-hour **Sales by hour** bar chart (toggleable between **Gold** and **Sales** with per-hour tooltips) and three standout cards (**Strongest hours to post**, **Weakest hours to post**, and **Best day of the week**) estimated from your local buyout times.
+- **Per-profession TSM Sale Rate filter:** the **TSM Sale Rate** (or **Your Sale Rate**) Min/Max % filter in Blizzard's native profession **Filter** dropdown is now saved per profession instead of globally, immediately updating both the recipe list and Blizzard's red `X` reset button when switching professions.
+
 ## 5.26.0
 - **Best crafts button & All my professions:** added a **Best crafts** button next to *Track Recipe* on Blizzard's crafting form — left-click opens **Best crafts** on the new **All my professions** view (also available in the **Profession** dropdown) pre-filled with that item in the search bar, and right-click searches the current profession only.
 - **Full item tooltips in Best crafts:** hovering a row in **Best crafts** now shows Blizzard's full item tooltip (stats, TSM, Auctionator, and Craftonomics item tooltip lines) with Craftonomics' recipe breakdown and **Materials** list underneath.

@@ -50,6 +50,7 @@ local function loadSettings()
 	end
 	-- The last two were never released.
 	db.leastConcentration, db.concentrationGoal, db.concentrationLast = nil, nil, nil
+	db.listRateMin, db.listRateMax = nil, nil -- replaced by per-profession db.listRateByProf
 	for key, value in pairs(ns.DEFAULTS) do
 		if db[key] == nil then db[key] = value end
 	end
@@ -74,6 +75,7 @@ local function loadSettings()
 	db.bestPinned = db.bestPinned or {} -- recipes at the top of the Best crafts list: recipeID -> true
 	db.bagDrops = db.bagDrops or {} -- learned patron/Moxie bag opens: bagItemID -> { opens, items, drops }
 	db.seenPatronBags = db.seenPatronBags or {} -- non-sellable item rewards seen on patron orders: itemID -> true
+	db.listRateByProf = db.listRateByProf or {} -- native recipe list Sale Rate filter per profession: baseProfID -> { min, max }
 	return db
 end
 
