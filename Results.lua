@@ -347,7 +347,9 @@ local function onCraftResult(data)
 		remaining = started.remaining
 	end
 	ns.Panel.Crafted(craftedID, remaining)
-	if ns.CraftQueue and ns.CraftQueue.Crafted then ns.CraftQueue.Crafted(craftedID) end
+	if ns.CraftQueue and ns.CraftQueue.Crafted and not (started and started.orderID) then
+		ns.CraftQueue.Crafted(craftedID)
+	end
 	local panel = ns.Panel.Frame()
 	-- On screen: the panel still counts as shown while the profession window is closed.
 	local shown = panel and panel:IsVisible()

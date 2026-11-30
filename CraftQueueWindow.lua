@@ -1,6 +1,6 @@
--- Craftonomics: the compact, movable Craft Queue window (WoW Forever). Shows
--- queued recipes grouped by profession with live ready/missing status, +/-/remove
--- controls, and one-click shopping for the whole queue.
+-- Craftonomics: the compact, movable Craft Queue window (Retail and WoW Forever).
+-- Shows queued recipes grouped by profession with live ready/missing status,
+-- +/-/remove controls, and one-click shopping for the whole queue.
 local _, ns = ...
 
 local CraftQueueWindow = {}
@@ -115,8 +115,10 @@ local function rowTooltip(row)
 			GameTooltip:AddLine("Click + to queue more, or x to remove.", 0.7, 0.7, 0.7)
 		else
 			if eval.status ~= "unknown" then
-				GameTooltip:AddDoubleLine("Can make from bags", tostring(eval.canMake), 1, 1, 1, 1, 1, 1)
-				if eval.canMakeWithBank > eval.canMake then
+				local craftsFromBank = ns.Model and ns.Model.CRAFTS_FROM_BANK
+				GameTooltip:AddDoubleLine(craftsFromBank and "Can make" or "Can make from bags",
+					tostring(eval.canMake), 1, 1, 1, 1, 1, 1)
+				if not craftsFromBank and eval.canMakeWithBank > eval.canMake then
 					GameTooltip:AddDoubleLine("With bank", tostring(eval.canMakeWithBank), 1, 1, 1, 0.4, 0.8, 1)
 				end
 			end
@@ -588,7 +590,7 @@ local function create()
 		self:RegisterEvent("BAG_UPDATE_DELAYED")
 		self:RegisterEvent("BANKFRAME_OPENED")
 		self:RegisterEvent("BANKFRAME_CLOSED")
-		self:RegisterEvent("PLAYERBANKSLOTS_CHANGED")
+		pcall(self.RegisterEvent, self, "PLAYERBANKSLOTS_CHANGED")
 		self:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 		self:RegisterEvent("TRACKED_RECIPE_UPDATE")
 		render()
@@ -597,7 +599,7 @@ local function create()
 		self:UnregisterEvent("BAG_UPDATE_DELAYED")
 		self:UnregisterEvent("BANKFRAME_OPENED")
 		self:UnregisterEvent("BANKFRAME_CLOSED")
-		self:UnregisterEvent("PLAYERBANKSLOTS_CHANGED")
+		pcall(self.UnregisterEvent, self, "PLAYERBANKSLOTS_CHANGED")
 		self:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
 		self:UnregisterEvent("TRACKED_RECIPE_UPDATE")
 	end)

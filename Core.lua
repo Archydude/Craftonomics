@@ -185,7 +185,7 @@ SlashCmdList.CRAFTONOMICS = function(msg)
 		if ns.CraftQueue and ns.CraftQueue.Enabled() and ns.CraftQueueWindow then
 			ns.CraftQueueWindow.Toggle()
 		else
-			ns.Shopping.Say("Craft Queue is currently available on WoW Forever.")
+			ns.Shopping.Say("Craft Queue is unavailable right now.")
 		end
 		return
 	end

@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.28.1",
+	version = "5.29.0",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.29.0",
+			"|cffffd100Craft Queue on Retail:|r the movable, resizable |cffffd100Craft Queue|r window (|cffffd100/craftonomics queue|r, minimap right-click menu, the crafting panel's |cffffd100Queue|r button, or right-clicking a row in |cffffd100Best crafts|r) is now available on |cffffd100Retail|r as well as WoW Forever — preserving picked reagent qualities and output ranks, counting bags, reagent bank, and warband bank directly toward |cffffd100Ready|r status, shopping for the exact queued reagent qualities with |cffffd100Shop for queue|r, grouping expansion recipes under their base profession, and keeping personal queue counts untouched when fulfilling Patron or customer crafting orders.",
+		},
 		{ "5.28.1",
 			"|cffffd100Fixed missing Per skill-up (% chance) on WoW Forever enchanting recipes:|r enchanting recipes (which produce no item/scroll on WoW Forever) now show the |cffffd100Per skill-up|r row with their skill-up color, percentage chance, and average cost per skill point on the crafting panel.",
 		},
@@ -47,9 +50,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 			"|cffffd100Vendor & bank items on Craftonomics' shopping list:|r vendor-priced items and (on WoW Forever) materials sitting in your bank are now added to Craftonomics' shopping list with clear icons and tags (|cffffd100Vendor|r, |cffffd100In bank|r, or |cffffd100(N in bank)|r). Clicking a bank-only item or a vendor item (when |cffffd100Buy vendor items|r prices it at a vendor) won't search the auction house, and moving a banked item into your bags checks it off automatically on WoW Forever.",
 			"|cffffd100Auto-open & buy at vendors:|r talking to a vendor that sells a vendor item on your shopping list automatically opens the list, highlights the items that vendor sells in green (|cffffd100Buy here|r), and lets you left-click them to buy the needed amount directly (and closes the list again when you leave if the vendor opened it).",
 			"|cffffd100Refreshed Blizzard-style, resizable shopping list:|r added dark bronze section headers with item counts, alternating row shading, and a footer summary. Away from the auction house, the shopping list window is resizable and remembers its size and position; at the auction house it stays locked to its docked size.",
-		},
-		{ "5.23.1",
-			"|cffffd100Dismissible recipe list warning:|r left-clicking the non-profit recipe list warning banner in the crafting panel now dismisses it for the current mode (until you switch modes or reload), while right-clicking switches the recipe list back to |cffffd100Profit|r.",
 		},
 	},
 })

@@ -1,7 +1,7 @@
--- Craftonomics: per-character craft queue for WoW Forever. Tracks queued
--- recipes and remaining counts, evaluates how many you can make from bags/bank,
--- auto-counts down as you craft, and shops for missing materials across the
--- whole queue at once.
+-- Craftonomics: per-character craft queue for Retail and WoW Forever. Tracks
+-- queued recipes and remaining counts, evaluates how many you can make from
+-- bags/bank/warband bank, auto-counts down as you craft, and shops for missing
+-- materials across the whole queue at once.
 local _, ns = ...
 
 local CraftQueue = {}
@@ -64,14 +64,23 @@ local function resolveProfession(recipeID, info)
 		if ok and part then
 			local parent = part.parentProfessionID and part.parentProfessionID > 0 and part.parentProfessionID
 			local baseID = parent or (part.professionID and part.professionID > 0 and part.professionID)
-			if not profID and baseID then profID = baseID end
-			if not profName or profName == "" then
+			if parent then
+				profID = parent
+				if part.parentProfessionName and part.parentProfessionName ~= "" then
+					profName = part.parentProfessionName
+				elseif profID ~= (info and info.professionID) then
+					profName = nil
+				end
+			elseif not profID and baseID then
+				profID = baseID
+			end
+			if (not profName or profName == "") then
 				if part.parentProfessionName and part.parentProfessionName ~= "" then
 					profName = part.parentProfessionName
 				elseif profID and C_TradeSkillUI.GetTradeSkillDisplayName then
 					local okName, display = pcall(C_TradeSkillUI.GetTradeSkillDisplayName, profID)
 					if okName and display and display ~= "" then profName = display end
-				elseif part.professionName and part.professionName ~= "" then
+				elseif not parent and part.professionName and part.professionName ~= "" then
 					profName = part.professionName
 				end
 			end
@@ -143,9 +152,57 @@ local function buildSyntheticSchematic(entry)
 	}
 end
 
--- Whether Craft Queue is active in this game version (WoW Forever).
+local function copyPicks(picks)
+	if type(picks) ~= "table" then return nil end
+	local out = {}
+	for slotIndex, itemID in pairs(picks) do
+		local idx = tonumber(slotIndex)
+		local id = tonumber(itemID)
+		if idx and id and id > 0 then out[idx] = id end
+	end
+	return next(out) and out or nil
+end
+
+local function picksEqual(a, b)
+	if not a and not b then return true end
+	if not a or not b then return false end
+	for k, v in pairs(a) do
+		if b[k] ~= v then return false end
+	end
+	for k in pairs(b) do
+		if a[k] == nil then return false end
+	end
+	return true
+end
+
+local function validPicksFor(picks, schematic)
+	if not (type(picks) == "table" and schematic and schematic.reagentSlotSchematics) then return nil end
+	local valid = {}
+	for slotIndex, itemID in pairs(picks) do
+		local slot = schematic.reagentSlotSchematics[slotIndex]
+		if slot and slot.reagents then
+			for _, reagent in ipairs(slot.reagents) do
+				if reagent.itemID == itemID then
+					valid[slotIndex] = itemID
+					break
+				end
+			end
+		end
+	end
+	return next(valid) and valid or nil
+end
+
+local function picksFor(entry, schematic, liveRow)
+	local picks = validPicksFor(entry and entry.picks, schematic)
+	if picks then return picks end
+	if ns.QUALITY_CRAFTING and liveRow and liveRow.picks then
+		return validPicksFor(liveRow.picks, schematic)
+	end
+end
+
+-- Whether Craft Queue is active in this game version.
 function CraftQueue.Enabled()
-	return not ns.QUALITY_CRAFTING
+	return true
 end
 
 -- Cleans up persisted queue entries on addon load.
@@ -160,6 +217,7 @@ function CraftQueue.Init()
 			e.qty = clampNonNeg(e.qty)
 			e.professionName = (type(e.professionName) == "string" and e.professionName ~= "")
 				and e.professionName or "Professions"
+			e.picks = copyPicks(e.picks)
 		end
 	end
 end
@@ -190,7 +248,7 @@ function CraftQueue.QtyOf(recipeID)
 end
 
 -- Adds `qty` crafts of `info` ({ recipeID, name, icon, itemID, professionID,
--- professionName, mats, qtyMin, qtyMax }) to the queue. Separate from shopping.
+-- professionName, mats, qtyMin, qtyMax, picks, quality, outputLink }) to the queue. Separate from shopping.
 function CraftQueue.Add(info, qty)
 	if not CraftQueue.Enabled() then return false end
 	local recipeID = info and tonumber(info.recipeID)
@@ -200,6 +258,7 @@ function CraftQueue.Add(info, qty)
 	local list = queueList()
 	local _, entry = findIndex(list, recipeID)
 	local mats = normalizeMats(info.mats)
+	local picks = copyPicks(info.picks)
 	if entry then
 		entry.qty = clampQty(entry.qty + add)
 		if info.name and info.name ~= "" then entry.name = info.name end
@@ -210,6 +269,9 @@ function CraftQueue.Add(info, qty)
 		if mats then entry.mats = mats end
 		if info.qtyMin then entry.qtyMin = info.qtyMin end
 		if info.qtyMax then entry.qtyMax = info.qtyMax end
+		if picks then entry.picks = picks end
+		if info.quality then entry.quality = info.quality end
+		if info.outputLink then entry.outputLink = info.outputLink end
 		say(format("Queued +%dx %s (%d in queue).", add, entry.name or "Craft", entry.qty))
 	else
 		entry = {
@@ -223,6 +285,9 @@ function CraftQueue.Add(info, qty)
 			mats = mats,
 			qtyMin = info.qtyMin or 1,
 			qtyMax = info.qtyMax or info.qtyMin or 1,
+			picks = picks,
+			quality = info.quality,
+			outputLink = info.outputLink,
 		}
 		list[#list + 1] = entry
 		say(format("Queued %dx %s.", add, entry.name))
@@ -233,10 +298,19 @@ end
 
 function CraftQueue.AddFromModel(model, qty)
 	if not (model and model.kind == "craft" and model.recipeID) then return false end
-	local mats = {}
+	local mats, picks, splitSlots = {}, {}, {}
+	local isQualitySlot = ns.Blizzard and ns.Blizzard.IsQualitySlot
 	for _, mat in ipairs(model.materials or {}) do
 		if mat.itemID and mat.qty and mat.qty > 0 then
 			mats[#mats + 1] = { itemID = mat.itemID, qty = mat.qty }
+			if mat.slotIndex and mat.slot and isQualitySlot and isQualitySlot(mat.slot) then
+				if picks[mat.slotIndex] or splitSlots[mat.slotIndex] then
+					picks[mat.slotIndex] = nil
+					splitSlots[mat.slotIndex] = true
+				else
+					picks[mat.slotIndex] = mat.itemID
+				end
+			end
 		end
 	end
 	local qtyMin, qtyMax = 1, 1
@@ -252,6 +326,9 @@ function CraftQueue.AddFromModel(model, qty)
 		name = model.title,
 		icon = model.icon,
 		itemID = model.output and model.output.itemID,
+		outputLink = model.output and model.output.link,
+		quality = (model.output and model.output.quality) or (model.plan and model.plan.quality),
+		picks = next(picks) and picks or nil,
 		mats = mats,
 		qtyMin = qtyMin,
 		qtyMax = qtyMax,
@@ -262,6 +339,13 @@ function CraftQueue.BestRowInfo(row)
 	local entry = row and row.entry
 	if not (entry and entry.recipeID) then return end
 	local mats = {}
+	for _, slot in ipairs(entry.slots or {}) do
+		local itemID = (row.picks and row.picks[slot.slotIndex])
+			or (slot.options and slot.options[1] and slot.options[1].itemID)
+		if itemID and slot.qty and slot.qty > 0 then
+			mats[#mats + 1] = { itemID = itemID, qty = slot.qty }
+		end
+	end
 	for _, other in ipairs(entry.others or {}) do
 		if other.itemIDs and other.itemIDs[1] and other.qty and other.qty > 0 then
 			mats[#mats + 1] = { itemID = other.itemIDs[1], qty = other.qty }
@@ -273,6 +357,9 @@ function CraftQueue.BestRowInfo(row)
 		name = row.itemName or entry.name,
 		icon = entry.icon,
 		itemID = row.output and row.output.itemID,
+		outputLink = row.output and row.output.link,
+		quality = row.quality,
+		picks = copyPicks(row.picks),
 		professionID = entry.professionID,
 		mats = mats,
 		qtyMin = schem.quantityMin or 1,
@@ -360,22 +447,39 @@ function CraftQueue.SchematicFor(entry)
 	if C_TradeSkillUI and C_TradeSkillUI.GetRecipeSchematic then
 		local ok, schem = pcall(C_TradeSkillUI.GetRecipeSchematic, entry.recipeID, false)
 		if ok and schem and schem.reagentSlotSchematics and #schem.reagentSlotSchematics > 0 then
+			if ns.Blizzard and ns.Blizzard.MakesScroll and ns.Blizzard.MakesScroll(entry.recipeID)
+				and ns.Blizzard.ScrollSchematic then
+				schem = ns.Blizzard.ScrollSchematic(schem)
+			end
 			return schem, scan
 		end
 	end
 	return buildSyntheticSchematic(entry), scan
 end
 
-local function countCraftable(schematic, useBank)
+local function resolveEntryContext(entry)
+	local schematic, scan = CraftQueue.SchematicFor(entry)
+	local liveRow = entry and ns.BestCrafts and ns.BestCrafts.RowOf and ns.BestCrafts.RowOf(entry.recipeID)
+	local picks = schematic and picksFor(entry, schematic, liveRow) or nil
+	return schematic, scan, picks, liveRow
+end
+
+local function countCraftable(schematic, useBank, picks)
 	if not (schematic and schematic.reagentSlotSchematics) then return 0 end
 	local total
-	for _, slot in ipairs(schematic.reagentSlotSchematics) do
+	for slotIndex, slot in ipairs(schematic.reagentSlotSchematics) do
 		if slot.required and slot.quantityRequired and slot.quantityRequired > 0 then
+			local pickedID = picks and picks[slotIndex]
 			local have = 0
-			for _, reagent in ipairs(slot.reagents or {}) do
-				if reagent.itemID then
-					local bags, bank = ns.Model.InBags(reagent.itemID)
-					have = have + bags + (useBank and bank or 0)
+			if pickedID then
+				local bags, bank = ns.Model.InBags(pickedID)
+				have = bags + (useBank and bank or 0)
+			else
+				for _, reagent in ipairs(slot.reagents or {}) do
+					if reagent.itemID then
+						local bags, bank = ns.Model.InBags(reagent.itemID)
+						have = have + bags + (useBank and bank or 0)
+					end
 				end
 			end
 			local can = math.floor(have / slot.quantityRequired)
@@ -385,15 +489,32 @@ local function countCraftable(schematic, useBank)
 	return total or 0
 end
 
-local function estimateCostAndProfit(entry, schematic, scan)
+local function resolveOutput(entry, scan)
+	local out
+	if scan and scan.outputs then
+		out = (entry.quality and scan.outputs[entry.quality]) or scan.outputs[scan.maxRank or 1] or scan.outputs[1]
+	end
+	local itemID = entry.itemID or (out and out.itemID)
+	local link = entry.outputLink or (out and out.link) or (itemID and ("item:" .. itemID))
+	return itemID, link
+end
+
+local function estimateCostAndProfit(entry, schematic, scan, picks, liveRow)
+	if liveRow and liveRow.cost and (not entry.picks or picksEqual(picks, liveRow.picks)) then
+		local unitProfit = (ns.db and ns.db.countProcs) and liveRow.expected or liveRow.profit
+		return liveRow.cost * entry.qty, unitProfit and (unitProfit * entry.qty) or nil
+	end
 	if not (schematic and schematic.reagentSlotSchematics and ns.Prices) then return nil, nil end
 	local unitCost = 0
-	for _, slot in ipairs(schematic.reagentSlotSchematics) do
+	for slotIndex, slot in ipairs(schematic.reagentSlotSchematics) do
 		if slot.required and slot.quantityRequired and slot.quantityRequired > 0 then
-			local best
-			for _, reagent in ipairs(slot.reagents or {}) do
-				local price = reagent.itemID and ns.Prices.Material(reagent.itemID)
-				if price and (not best or price < best) then best = price end
+			local pickedID = picks and picks[slotIndex]
+			local best = pickedID and ns.Prices.Material(pickedID) or nil
+			if not pickedID then
+				for _, reagent in ipairs(slot.reagents or {}) do
+					local price = reagent.itemID and ns.Prices.Material(reagent.itemID)
+					if price and (not best or price < best) then best = price end
+				end
 			end
 			if not best then
 				unitCost = nil
@@ -404,9 +525,8 @@ local function estimateCostAndProfit(entry, schematic, scan)
 	end
 	if not unitCost then return nil, nil end
 	local totalCost = unitCost * entry.qty
-	local itemID = entry.itemID or (scan and scan.outputs and scan.outputs[1] and scan.outputs[1].itemID)
+	local itemID, link = resolveOutput(entry, scan)
 	if not itemID then return totalCost, nil end
-	local link = (scan and scan.outputs and scan.outputs[1] and scan.outputs[1].link) or ("item:" .. itemID)
 	local sale = ns.Prices.Sale(link, itemID)
 	if not sale then return totalCost, nil end
 	local made = ((schematic.quantityMin or 1) + (schematic.quantityMax or schematic.quantityMin or 1)) / 2
@@ -418,13 +538,15 @@ end
 -- Returns evaluation table for one queued entry: { schematic, canMake,
 -- canMakeWithBank, missing, cost, profit, status }.
 function CraftQueue.EvaluateEntry(entry)
-	local schematic, scan = CraftQueue.SchematicFor(entry)
+	local schematic, scan, picks, liveRow = resolveEntryContext(entry)
 	local qty = entry and entry.qty or 0
+	local craftsFromBank = ns.Model and ns.Model.CRAFTS_FROM_BANK
 	if qty <= 0 then
+		local canMake = schematic and countCraftable(schematic, craftsFromBank, picks) or 0
 		return {
 			schematic = schematic,
-			canMake = schematic and countCraftable(schematic, false) or 0,
-			canMakeWithBank = schematic and countCraftable(schematic, true) or 0,
+			canMake = canMake,
+			canMakeWithBank = schematic and (craftsFromBank and canMake or countCraftable(schematic, true, picks)) or 0,
 			missing = {},
 			status = "done",
 		}
@@ -437,18 +559,18 @@ function CraftQueue.EvaluateEntry(entry)
 			status = "unknown",
 		}
 	end
-	local canMake = countCraftable(schematic, false)
-	local canWithBank = countCraftable(schematic, true)
-	local missing = ns.Model.Missing(schematic, {}, nil, qty)
-	local cost, profit = estimateCostAndProfit(entry, schematic, scan)
+	local canMake = countCraftable(schematic, craftsFromBank, picks)
+	local canWithBank = craftsFromBank and canMake or countCraftable(schematic, true, picks)
+	local missing = ns.Model.Missing(schematic, {}, picks, qty)
+	local cost, profit = estimateCostAndProfit(entry, schematic, scan, picks, liveRow)
 	local status
 	if canMake >= entry.qty then
 		status = "ready"
-	elseif canWithBank >= entry.qty then
+	elseif not craftsFromBank and canWithBank >= entry.qty then
 		status = "bank"
 	elseif canMake > 0 then
 		status = "partial"
-	elseif canWithBank > 0 then
+	elseif not craftsFromBank and canWithBank > 0 then
 		status = "bankPartial"
 	else
 		status = "missing"
@@ -472,9 +594,9 @@ function CraftQueue.MissingForQueue(professionName)
 		if (entry.qty or 0) > 0 and (not professionName or (entry.professionName or "Professions") == professionName) then
 			recipeCount = recipeCount + 1
 			totalCrafts = totalCrafts + entry.qty
-			local schematic = CraftQueue.SchematicFor(entry)
+			local schematic, _, picks = resolveEntryContext(entry)
 			if schematic then
-				jobs[#jobs + 1] = { schematic = schematic, provided = {}, overrides = nil, crafts = entry.qty }
+				jobs[#jobs + 1] = { schematic = schematic, provided = {}, overrides = picks, crafts = entry.qty }
 			else
 				unresolved = unresolved + 1
 			end
@@ -542,9 +664,9 @@ function CraftQueue.ShopGroups(professionName)
 				addUnique(group.covered, group.coveredSeen, ns.Shopping.RecipeSource(entry.recipeID))
 			end
 			group.crafts = group.crafts + entry.qty
-			local schematic = CraftQueue.SchematicFor(entry)
+			local schematic, _, picks = resolveEntryContext(entry)
 			if schematic then
-				group.jobs[#group.jobs + 1] = { schematic = schematic, provided = {}, overrides = nil, crafts = entry.qty }
+				group.jobs[#group.jobs + 1] = { schematic = schematic, provided = {}, overrides = picks, crafts = entry.qty }
 			else
 				unresolved = unresolved + 1
 			end
@@ -626,12 +748,12 @@ end
 
 function CraftQueue.ShopForEntry(entry)
 	if not (CraftQueue.Enabled() and entry) or (entry.qty or 0) <= 0 then return end
-	local schematic = CraftQueue.SchematicFor(entry)
+	local schematic, _, picks = resolveEntryContext(entry)
 	if not schematic then
 		say(ns.Color("warning", "Open this recipe's profession once so Craftonomics can read its materials."))
 		return
 	end
-	local missing = ns.Model.Missing(schematic, {}, nil, entry.qty)
+	local missing = ns.Model.Missing(schematic, {}, picks, entry.qty)
 	local profArg = (ns.db and ns.db.listPerProfession) and entry.professionName or nil
 	local listName = ns.Shopping.ListName(profArg)
 	local source = ns.Shopping and ns.Shopping.RecipeSource and ns.Shopping.RecipeSource(entry.recipeID)

@@ -43,13 +43,13 @@ Craftonomics answers in gold: **profit or loss?** A panel next to your professio
 - **Patron orders**: order profits, knowledge & learned bag values, and missing reagents crafted straight from Blizzard's tab
 
 ### Crafts, orders, and Best crafts
-Sale price minus the 5% cut, optional **expected AH deposit** fee, and materials — with a **vendor floor** when vendoring pays more — plus **break-even**, **concentration strategy**, **disenchant value**, and **Craft**/**Max** buttons. **Best crafts** opens standalone (click a row to jump to that recipe) and tracks **Return**, **Can craft now**, **Sale rate**, and **Trend**.
+Sale price minus the 5% cut, optional **expected AH deposit** fee, and materials — with a **vendor floor** when vendoring pays more — plus **break-even**, **concentration strategy**, **disenchant value**, and **Craft**/**Max** buttons. **Best crafts** opens standalone (click a row to jump to that recipe) and tracks **Return**, **Can craft now**, **Sale rate**, and **Trend**. **Craft Queue** tracks planned crafts, native recipe tracking, bank/warband readiness, one-click shopping, and keeps finished crafts at `0` for quick re-queuing.
 
 ### All recipes & Auction house
 **All recipes** offers up to 6 optional columns (**Sale Each**, **Return**, **Gold/day**, **Exp. Deposit**, **Trend**, **Listed**, and more) plus a **trend heatmap**. **Shopping list** adds missing reagents; **Sell** shows prices and sale rates; **My auctions** cancels undercuts.
 
 ### WoW Forever
-Best crafts tracks **skill-up** cost; **Craft Queue** tracks planned crafts, native recipe tracking, bank readiness, one-click shopping, and keeps finished crafts at `0` for quick re-queuing; materials in your **bank** show on the panel; **Craft myself** and **Cheapest way** craft or buy intermediates.
+Best crafts tracks **skill-up** cost; materials in your **bank** show on the panel; **Craft myself** and **Cheapest way** craft or buy intermediates.
 
 ### Item tooltips
 Vendor, auction, **disenchant value** (including soulbound gear), **market value**, **craft cost** (even without the profession), **Craft vs AH** (**Craft**/**Buy**/% profit), **AH deposit** (plus optional **Expected Deposit**), **sale rate**, **trend**, **cheap**/**expensive**, **best craft** (with minimum sale rate filter), and **recipe profit**.
@@ -68,17 +68,20 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.28.1.zip` (Retail `12.1.5`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.29.0.zip` (Retail `12.1.5`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.28.1
+Craftonomics 5.29.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.29.0
+- **Craft Queue on Retail:** the movable, resizable **Craft Queue** window (`/craftonomics queue`, minimap right-click menu, the crafting panel's **Queue** button, or right-clicking a row in **Best crafts**) is now available on **Retail** as well as WoW Forever — preserving picked reagent qualities and output ranks, counting bags, reagent bank, and warband bank directly toward **Ready** status, shopping for the exact queued reagent qualities with **Shop for queue**, grouping expansion recipes under their base profession, and keeping personal queue counts untouched when fulfilling Patron or customer crafting orders.
+
 5.28.1
 - **Fixed missing Per skill-up (% chance) on WoW Forever enchanting recipes:** enchanting recipes (which produce no item/scroll on WoW Forever) now show the **Per skill-up** row with their skill-up color, percentage chance, and average cost per skill point on the crafting panel.
 

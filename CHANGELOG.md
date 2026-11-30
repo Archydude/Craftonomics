@@ -1,5 +1,8 @@
 # Changelog
 
+## 5.29.0
+- **Craft Queue on Retail:** the movable, resizable **Craft Queue** window (`/craftonomics queue`, minimap right-click menu, the crafting panel's **Queue** button, or right-clicking a row in **Best crafts**) is now available on **Retail** as well as WoW Forever — preserving picked reagent qualities and output ranks, counting bags, reagent bank, and warband bank directly toward **Ready** status, shopping for the exact queued reagent qualities with **Shop for queue**, grouping expansion recipes under their base profession, and keeping personal queue counts untouched when fulfilling Patron or customer crafting orders.
+
 ## 5.28.1
 - **Fixed missing Per skill-up (% chance) on WoW Forever enchanting recipes:** enchanting recipes (which produce no item/scroll on WoW Forever) now show the **Per skill-up** row with their skill-up color, percentage chance, and average cost per skill point on the crafting panel.
 
