@@ -1,5 +1,8 @@
 # Changelog
 
+## 5.28.1
+- **Fixed missing Per skill-up (% chance) on WoW Forever enchanting recipes:** enchanting recipes (which produce no item/scroll on WoW Forever) now show the **Per skill-up** row with their skill-up color, percentage chance, and average cost per skill point on the crafting panel.
+
 ## 5.28.0
 - **Return (%) filter in Blizzard's Filter menu:** added a per-profession **Return** Min/Max % filter submenu alongside **TSM Sale Rate** inside Blizzard's native profession **Filter** dropdown (available even without sale rate data), supporting negative and `>100%` bounds, quick presets (`0%+ (Profitable)`, `25%+`, `50%+`, `100%+`), **Clear**, combined filtering with **TSM Sale Rate**, automatic re-filtering when scanning finishes, and Blizzard's red `X` reset integration.
 - **Craft Queue — Shop for queue deduplication & live delta:** **Shop for queue** now reconciles missing materials against items already on your shopping list (sharing bag/bank stock across queued recipes and using stable per-profession lists) instead of adding duplicates on repeat clicks; the button shows **Shop for queue (N)**, **Shop for queue (+N)** when craft quantities increase, or disabled **On shopping list** when all needed materials are already listed.

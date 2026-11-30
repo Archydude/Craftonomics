@@ -1822,8 +1822,8 @@ local function drawCraft(model)
 		disenchantDetails = drawDisenchant(model)
 	end
 	drawMaterials(model)
+	drawSkillup(model)
 	if output then
-		drawSkillup(model)
 		drawConcentration(model)
 	end
 	-- Right above the blue row, which follows it. (Orders have their own rule.)
