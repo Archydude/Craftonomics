@@ -87,7 +87,7 @@ events:SetScript("OnEvent", function(self)
 	if carried then
 		if kind == "bridge" then
 			ns.Shopping.Say("Craft Profit is now called Craftonomics. Your settings and history came along. "
-				.. "Type /craftonomics for options.")
+				.. "Type /crafto for options.")
 		end
 	elseif db.renameFresh and not ns.QUALITY_CRAFTING then
 		-- WoW Forever has no bridge, so an update from Craft Profit looks like a new install.

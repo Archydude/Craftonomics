@@ -55,7 +55,7 @@ Best crafts tracks **skill-up** cost; materials in your **bank** show on the pan
 Vendor, auction, **disenchant value** (including soulbound gear), **market value**, **craft cost** (even without the profession), **Craft vs AH** (**Craft**/**Buy**/% profit), **AH deposit** (plus optional **Expected Deposit**), **sale rate**, **trend**, **cheap**/**expensive**, **best craft** (with minimum sale rate filter), and **recipe profit**.
 
 ### Good to know
-**TSM prices for alts** without loading TSM. **Hoard Value** can read Craftonomics' prices. Type **/craftonomics** for options.
+**TSM prices for alts** without loading TSM. **Hoard Value** can read Craftonomics' prices. Type **/crafto** (or **/craftonomics**) for options.
 
 This addon was made with AI.
 
@@ -68,17 +68,20 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.29.0.zip` (Retail `12.1.5`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.29.1.zip` (Retail `12.1.5`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.29.0
+Craftonomics 5.29.1
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.29.1
+- **`/crafto` shorthand command:** added `/crafto` as a unique shorthand slash command alongside `/craftonomics` and `/cn` (supporting all subcommands such as `/crafto queue`, `/crafto best`, `/crafto ledger`, `/crafto shop`, and `/crafto recipes`) and surfaced it across tooltips, chat hints, addon notes, and docs.
+
 5.29.0
 - **Craft Queue on Retail:** the movable, resizable **Craft Queue** window (`/craftonomics queue`, minimap right-click menu, the crafting panel's **Queue** button, or right-clicking a row in **Best crafts**) is now available on **Retail** as well as WoW Forever — preserving picked reagent qualities and output ranks, counting bags, reagent bank, and warband bank directly toward **Ready** status, shopping for the exact queued reagent qualities with **Shop for queue**, grouping expansion recipes under their base profession, and keeping personal queue counts untouched when fulfilling Patron or customer crafting orders.
 

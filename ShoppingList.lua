@@ -991,7 +991,7 @@ function ShoppingList.Added()
 		ShoppingList.Show()
 	elseif not hinted then
 		hinted = true
-		ns.Shopping.Say(Color("muted", "/craftonomics shop shows your shopping list. It opens by itself at the auction house."))
+		ns.Shopping.Say(Color("muted", "/crafto shop shows your shopping list. It opens by itself at the auction house."))
 	end
 end
 

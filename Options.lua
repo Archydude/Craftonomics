@@ -237,7 +237,7 @@ function Options.Create()
 	checkbox("minimap", "Show minimap button",
 		"Click: your profession window, on the Best crafts list of the profession you opened last. Right-click: a " ..
 		"menu with your professions, the Ledger, the crafting strategy and these options. Hover: this session's total.\n\n" ..
-		"Also in the minimap's addon menu, and /craftonomics minimap shows or hides it.")
+		"Also in the minimap's addon menu, and /crafto minimap shows or hides it.")
 
 	header("Prices")
 	dropdown("provider", "Price addon", {
@@ -259,7 +259,7 @@ function Options.Create()
 		"count as a newer TSM price.\n\n" ..
 		"Market metrics (Market Value, Trend, Sale Rate, Sold per Day, and Heatmap) use the Market metrics " ..
 		"setting below.\n\n" ..
-		"The scan runs from the Prices tab of Craftonomics' window at the auction house (/craftonomics prices).")
+		"The scan runs from the Prices tab of Craftonomics' window at the auction house (/crafto prices).")
 	local metricsTip = "Where Market Value, Historical Price, Trend, Lowest vs Market, Sale Rate, Sold per Day, " ..
 		"and the Heatmap come from:\n\n"
 	for _, choice in ipairs(ns.METRICS_SOURCE_CHOICES) do
@@ -273,7 +273,7 @@ function Options.Create()
 		"Only while your prices come from that scan (not from TSM or Auctionator), or with Freshest prices " ..
 		"as the price addon, and at most once an hour. " ..
 		"Chat says when it starts and when it's done.\n\n" ..
-		"Off: you start it with Scan now on the Prices tab, or /craftonomics scan.")
+		"Off: you start it with Scan now on the Prices tab, or /crafto scan.")
 	dropdown("matSource", "TSM price for materials", ns.TSM_SOURCES,
 		"What you'd pay for materials. Market value smooths out spikes; lowest auction is what you'd pay right now. " ..
 		"The higher of the two is the careful choice: it won't underestimate material cost when auctions spike or dip. " ..
@@ -497,7 +497,7 @@ function Options.Create()
 		dropdown("ahPrice", "Price with", ns.AH_CHOICES,
 			"Craftonomics: its window has the Prices tab, and with Scan when I open the auction house on, its price " ..
 			"scan starts by itself when Price addon uses it or is set to Freshest prices.\n\n" ..
-			"Auctionator: no Prices tab, and Craftonomics' scan doesn't start by itself. /craftonomics scan still " ..
+			"Auctionator: no Prices tab, and Craftonomics' scan doesn't start by itself. /crafto scan still " ..
 			"starts one.\n\n" ..
 			"Price addon on the Prices page is the master setting for which prices are used (Automatic always uses " ..
 			"TSM, then Auctionator, then Craftonomics' scan).")
@@ -519,8 +519,8 @@ function Options.Create()
 		"It doesn't open over another addon's " ..
 		"auction house window.\n\n" ..
 		"Away from the auction house it's only the shopping list.\n\n" ..
-		"Off: it only opens from the minimap button's menu, the Shopping list menus, or /craftonomics shop. " ..
-		"At the auction house, /craftonomics sell, auctions and prices open its other tabs.")
+		"Off: it only opens from the minimap button's menu, the Shopping list menus, or /crafto shop. " ..
+		"At the auction house, /crafto sell, auctions and prices open its other tabs.")
 	dropdown("sellDefault", "Default posting time", ns.SELL_DEFAULT_CHOICES,
 		"How long an auction lasts when you pick an item on the Sell tab. You can still change it there for " ..
 		"the item you're posting.\n\n" ..
@@ -579,7 +579,7 @@ function Options.Create()
 		button("Learned bag drops", "View...", function() Options.OpenBagDrops() end,
 			"See every patron and 600-Moxie bag Craftonomics has learned from your opens, each item's drop percentage, " ..
 			"average quantity and live auction house value, or reset a bag's history.\n\n" ..
-			"Also in the Patron tab's gear menu, by right-clicking a bag or Moxie icon there, or with /craftonomics bags.")
+			"Also in the Patron tab's gear menu, by right-clicking a bag or Moxie icon there, or with /crafto bags.")
 	end
 
 	---------------------------------------------------------------------------

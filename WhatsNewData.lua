@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.29.0",
+	version = "5.29.1",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.29.1",
+			"|cffffd100|cffffd100/crafto|r shorthand command:|r added |cffffd100/crafto|r as a unique shorthand slash command alongside |cffffd100/craftonomics|r and |cffffd100/cn|r (supporting all subcommands such as |cffffd100/crafto queue|r, |cffffd100/crafto best|r, |cffffd100/crafto ledger|r, |cffffd100/crafto shop|r, and |cffffd100/crafto recipes|r) and surfaced it across tooltips, chat hints, addon notes, and docs.",
+		},
 		{ "5.29.0",
 			"|cffffd100Craft Queue on Retail:|r the movable, resizable |cffffd100Craft Queue|r window (|cffffd100/craftonomics queue|r, minimap right-click menu, the crafting panel's |cffffd100Queue|r button, or right-clicking a row in |cffffd100Best crafts|r) is now available on |cffffd100Retail|r as well as WoW Forever — preserving picked reagent qualities and output ranks, counting bags, reagent bank, and warband bank directly toward |cffffd100Ready|r status, shopping for the exact queued reagent qualities with |cffffd100Shop for queue|r, grouping expansion recipes under their base profession, and keeping personal queue counts untouched when fulfilling Patron or customer crafting orders.",
 		},
@@ -45,11 +48,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		{ "5.24.1",
 			"|cffffd100Auto-open & take from bank (WoW Forever):|r opening the bank while a shopping list item is stored there now automatically opens Craftonomics' shopping list, highlights banked rows in light blue (|cffffd100Take from bank|r), and lets you left-click them to move the needed amount straight from your bank into your bags (and closes the list again when you leave if the bank opened it).",
 			"|cffffd100Single combined download:|r Retail and WoW Forever now share one combined release zip again (legacy |cffffd100CraftProfit|r settings migration still works if the old folder is installed).",
-		},
-		{ "5.24.0",
-			"|cffffd100Vendor & bank items on Craftonomics' shopping list:|r vendor-priced items and (on WoW Forever) materials sitting in your bank are now added to Craftonomics' shopping list with clear icons and tags (|cffffd100Vendor|r, |cffffd100In bank|r, or |cffffd100(N in bank)|r). Clicking a bank-only item or a vendor item (when |cffffd100Buy vendor items|r prices it at a vendor) won't search the auction house, and moving a banked item into your bags checks it off automatically on WoW Forever.",
-			"|cffffd100Auto-open & buy at vendors:|r talking to a vendor that sells a vendor item on your shopping list automatically opens the list, highlights the items that vendor sells in green (|cffffd100Buy here|r), and lets you left-click them to buy the needed amount directly (and closes the list again when you leave if the vendor opened it).",
-			"|cffffd100Refreshed Blizzard-style, resizable shopping list:|r added dark bronze section headers with item counts, alternating row shading, and a footer summary. Away from the auction house, the shopping list window is resizable and remembers its size and position; at the auction house it stays locked to its docked size.",
 		},
 	},
 })

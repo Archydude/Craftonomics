@@ -1,5 +1,8 @@
 # Changelog
 
+## 5.29.1
+- **`/crafto` shorthand command:** added `/crafto` as a unique shorthand slash command alongside `/craftonomics` and `/cn` (supporting all subcommands such as `/crafto queue`, `/crafto best`, `/crafto ledger`, `/crafto shop`, and `/crafto recipes`) and surfaced it across tooltips, chat hints, addon notes, and docs.
+
 ## 5.29.0
 - **Craft Queue on Retail:** the movable, resizable **Craft Queue** window (`/craftonomics queue`, minimap right-click menu, the crafting panel's **Queue** button, or right-clicking a row in **Best crafts**) is now available on **Retail** as well as WoW Forever — preserving picked reagent qualities and output ranks, counting bags, reagent bank, and warband bank directly toward **Ready** status, shopping for the exact queued reagent qualities with **Shop for queue**, grouping expansion recipes under their base profession, and keeping personal queue counts untouched when fulfilling Patron or customer crafting orders.
 

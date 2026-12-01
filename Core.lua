@@ -125,6 +125,7 @@ end)
 
 SLASH_CRAFTONOMICS1 = "/craftonomics"
 SLASH_CRAFTONOMICS2 = "/cn"
+SLASH_CRAFTONOMICS3 = "/crafto"
 SlashCmdList.CRAFTONOMICS = function(msg)
 	-- Testing: /craftonomics testquality <rank> (or "off") pretends every patron
 	-- order needs at least that rank, to see orders you can't reach.
@@ -164,7 +165,7 @@ SlashCmdList.CRAFTONOMICS = function(msg)
 	end
 	if command == "minimap" then
 		ns.Options.Set("minimap", not ns.db.minimap)
-		ns.Shopping.Say(ns.db.minimap and "Minimap button shown." or "Minimap button hidden. /craftonomics minimap shows it again.")
+		ns.Shopping.Say(ns.db.minimap and "Minimap button shown." or "Minimap button hidden. /crafto minimap shows it again.")
 		return
 	end
 	if command == "ledger" then

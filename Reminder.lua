@@ -81,6 +81,6 @@ events:SetScript("OnEvent", function()
 	-- Craftonomics' own scan is about to start by itself: nothing to remind you of.
 	if own and ns.db.autoScan then return end
 	ns.Shopping.Say(ageWords() .. (name and format(": log in on %s to update them.", name)
-		or own and ": scan from the Prices tab (/craftonomics prices) so your profits are right."
+		or own and ": scan from the Prices tab (/crafto prices) so your profits are right."
 		or ": run a full scan so your profits are right."))
 end)
