@@ -10,6 +10,13 @@ ns.Skillups = Skillups
 
 local format = string.format
 
+local WORKING_OVERTIME_SYSTEM = 45
+local WORKING_OVERTIME_TREE = 1187
+local WORKING_OVERTIME_NODE = 110290
+local WORKING_OVERTIME_SPELL = 1225451
+local WORKING_OVERTIME_PER_RANK = 0.04
+local WORKING_OVERTIME_MAX_RANK = 5
+
 -- How each color reads, for the panel and tooltips.
 local COLORS = {
 	orange = "ffff8040",
@@ -17,6 +24,92 @@ local COLORS = {
 	green = "ff40c040",
 	grey = "ff808080",
 }
+
+local cachedBonus, cachedRank, cachedAt
+
+local function clampRank(rank)
+	return math.max(0, math.min(WORKING_OVERTIME_MAX_RANK, math.floor((tonumber(rank) or 0) + 0.5)))
+end
+
+local function detectLegacyBonus()
+	local traits = C_Traits
+	if traits and traits.GetNodeInfo then
+		local configs, seen = {}, {}
+		local function addConfig(id)
+			if type(id) == "number" and id > 0 and not seen[id] then
+				seen[id] = true
+				configs[#configs + 1] = id
+			end
+		end
+		if traits.GetConfigIDByTreeID then
+			local ok, id = pcall(traits.GetConfigIDByTreeID, WORKING_OVERTIME_TREE)
+			if ok then addConfig(id) end
+		end
+		if traits.GetConfigIDBySystemID then
+			local ok, id = pcall(traits.GetConfigIDBySystemID, WORKING_OVERTIME_SYSTEM)
+			if ok then addConfig(id) end
+		end
+		if traits.GetConfigsByType and Enum and Enum.TraitConfigType then
+			for _, configType in pairs(Enum.TraitConfigType) do
+				local ok, list = pcall(traits.GetConfigsByType, configType)
+				if ok and type(list) == "table" then
+					for _, id in ipairs(list) do addConfig(id) end
+				end
+			end
+		end
+		for _, configID in ipairs(configs) do
+			local ok, info = pcall(traits.GetNodeInfo, configID, WORKING_OVERTIME_NODE)
+			if ok and type(info) == "table" and (info.ID == nil or info.ID == WORKING_OVERTIME_NODE) then
+				local raw = info.activeRank or info.currentRank or info.ranksPurchased
+				if info.ID == WORKING_OVERTIME_NODE or (tonumber(raw) or 0) > 0 then
+					local rank = clampRank(raw)
+					return rank * WORKING_OVERTIME_PER_RANK, rank
+				end
+			end
+		end
+	end
+
+	local unitAuras = _G.C_UnitAuras
+	if unitAuras and unitAuras.GetPlayerAuraBySpellID then
+		local ok, aura = pcall(unitAuras.GetPlayerAuraBySpellID, WORKING_OVERTIME_SPELL)
+		if ok and aura and type(aura.points) == "table" then
+			local pct = tonumber(aura.points[1])
+			if pct and pct > 0 then
+				return pct / 100, clampRank(pct / 4)
+			end
+		end
+	end
+
+	local known = false
+	if C_SpellBook and C_SpellBook.IsSpellKnown then
+		local ok, k = pcall(C_SpellBook.IsSpellKnown, WORKING_OVERTIME_SPELL)
+		known = ok and k == true
+	elseif _G.IsPlayerSpell then
+		local ok, k = pcall(_G.IsPlayerSpell, WORKING_OVERTIME_SPELL)
+		known = ok and k == true
+	end
+	if known and C_Spell and C_Spell.GetSpellDescription then
+		local ok, desc = pcall(C_Spell.GetSpellDescription, WORKING_OVERTIME_SPELL)
+		local pct = ok and type(desc) == "string" and tonumber(desc:match("(%d+)%%"))
+		if pct and pct > 0 then
+			return pct / 100, clampRank(pct / 4)
+		end
+	end
+
+	return 0, 0
+end
+
+-- WoW Forever's Legacy Tree passive "Working Overtime" (+4% multiplicative
+-- skill-up chance per rank, up to +20%). Returns multiplier bonus and rank.
+function Skillups.LegacyBonus()
+	if ns.QUALITY_CRAFTING then return 0, 0 end
+	local now = GetTime and GetTime() or 0
+	if cachedAt ~= now then
+		cachedBonus, cachedRank = detectLegacyBonus()
+		cachedAt = now
+	end
+	return cachedBonus, cachedRank
+end
 
 -- `text` in a recipe color: "orange", "yellow", "green" or "grey".
 function Skillups.Colored(color, text)
@@ -44,28 +137,31 @@ local function skillFor(recipeID)
 end
 
 -- The chance a craft of a recipe in the open profession window gives a skill-up,
--- its color ("orange", "yellow", "green", "grey") and the skill points a skill-up
--- gives. Nil off WoW Forever, or for recipes the data or the game can't place.
+-- its color ("orange", "yellow", "green", "grey"), the skill points a skill-up
+-- gives, and the unboosted base chance. Nil off WoW Forever, or for recipes the
+-- data or the game can't place.
 function Skillups.Chance(recipeID)
 	local data = ns.SKILLUPS and ns.SKILLUPS[recipeID]
 	if not data then return end
 	local yellow, grey, points = data[1], data[2], data[3]
 	local color = gameColor(recipeID)
-	if color == "orange" then return 1, color, points end
-	if color == "grey" then return 0, color, points end
+	if color == "orange" then return 1, color, points, 1 end
+	if color == "grey" then return 0, color, points, 0 end
 	local skill = skillFor(recipeID)
 	if not skill then return end
 	if not color then
 		color = (skill < yellow and "orange") or (skill >= grey and "grey")
 			or (skill < (yellow + grey) / 2 and "yellow") or "green"
-		if color == "orange" then return 1, color, points end
-		if color == "grey" then return 0, color, points end
+		if color == "orange" then return 1, color, points, 1 end
+		if color == "grey" then return 0, color, points, 0 end
 	end
 	if grey <= yellow then return end
-	local chance = math.min(math.max((grey - skill) / (grey - yellow), 0), 1)
+	local base = math.min(math.max((grey - skill) / (grey - yellow), 0), 1)
 	-- The game says it still gives skill-ups but the data's grey is behind it.
-	if chance <= 0 then return end
-	return chance, color, points
+	if base <= 0 then return end
+	local bonus = Skillups.LegacyBonus()
+	local chance = bonus > 0 and math.min(base * (1 + bonus), 1) or base
+	return chance, color, points, base
 end
 
 -- What one skill point costs with a recipe, in copper: `cost` is one craft's
@@ -74,14 +170,14 @@ end
 -- average. Worth back is the sale or what a vendor pays, whichever is more.
 -- 0 when crafting makes gold: a skill point is free then. (Dividing a gain by
 -- the chance would make a recipe that rarely gives a skill-up look better.)
--- Returns the cost, chance, color and points, or nil when the recipe gives no
--- skill-ups (grey) or can't be placed.
+-- Returns the cost, chance, color, points, and base chance, or nil when the
+-- recipe gives no skill-ups (grey) or can't be placed.
 function Skillups.Cost(recipeID, cost, sale, itemID, made)
-	local chance, color, points = Skillups.Chance(recipeID)
-	if not (chance and chance > 0) then return nil, chance, color end
+	local chance, color, points, base = Skillups.Chance(recipeID)
+	if not (chance and chance > 0) then return nil, chance, color, points, base end
 	local vendor = itemID and select(11, C_Item.GetItemInfo(itemID))
 	local back = math.max(sale or 0, (vendor or 0) * (made or 1))
-	return math.max(cost - back, 0) / (chance * points), chance, color, points
+	return math.max(cost - back, 0) / (chance * points), chance, color, points, base
 end
 
 -- A skill point's cost as shown: "Free" in green, the gold it costs in red, or
@@ -103,4 +199,17 @@ function Skillups.ChanceText(chance, color)
 	local hex = COLORS[color] or COLORS.grey
 	if color == "grey" or not chance then return format("|c%sgrey|r, no skill-ups", hex) end
 	return format("|c%s%s|r, %.0f%% chance", hex, color, chance * 100)
+end
+
+if not ns.QUALITY_CRAFTING and CreateFrame then
+	local events = CreateFrame("Frame")
+	events:RegisterEvent("TRAIT_CONFIG_UPDATED")
+	events:RegisterEvent("SPELLS_CHANGED")
+	events:SetScript("OnEvent", function()
+		cachedAt = nil
+		if ns.BestCrafts and ns.BestCrafts.Reprice then ns.BestCrafts.Reprice(true) end
+		if ns.Panel and ns.Panel.Refresh then ns.Panel.Refresh() end
+		if ns.BestCraftsList and ns.BestCraftsList.Refresh then ns.BestCraftsList.Refresh() end
+		if ns.RecipeProfit and ns.RecipeProfit.Refresh then ns.RecipeProfit.Refresh() end
+	end)
 end

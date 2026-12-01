@@ -1675,11 +1675,24 @@ local function drawSkillup(model)
 	local output = model.output
 	if not (ns.SKILLUPS and model.recipeID and model.kind == "craft") then return end
 	local sale = output and (output.net or (output.sale and (output.sale - (output.ahCut or 0) - (output.expectedDeposit or 0))))
-	local cost, chance, color = ns.Skillups.Cost(model.recipeID, model.cost or 0, sale,
+	local cost, chance, color, _, base = ns.Skillups.Cost(model.recipeID, model.cost or 0, sale,
 		output and output.itemID, output and output.made)
 	if not color or color == "grey" or not (chance and chance > 0) then return end
 	addRow("Per skill-up  " .. Color("muted", "(") .. ns.Skillups.ChanceText(chance, color) .. Color("muted", ")"),
-		ns.Skillups.CostText(cost))
+		ns.Skillups.CostText(cost), nil, nop, function(tip)
+			tip:SetText("Per skill-up")
+			local bonus, rank = 0, 0
+			if ns.Skillups.LegacyBonus then bonus, rank = ns.Skillups.LegacyBonus() end
+			if bonus > 0 and base and base > 0 and base < 1 then
+				tip:AddDoubleLine("Base chance", format("%.0f%%", base * 100), 1, 1, 1, 1, 1, 1)
+				tip:AddDoubleLine(format("Working Overtime (Rank %d/5)", rank),
+					format("+%d%%", math.floor(bonus * 100 + 0.5)), 1, 1, 1, 0.4, 0.8, 1)
+				tip:AddDoubleLine("Effective chance", format("%.0f%%", chance * 100), 1, 1, 1, 1, 1, 1)
+			else
+				tip:AddDoubleLine("Skill-up chance", ns.Skillups.ChanceText(chance, color), 1, 1, 1, 1, 1, 1)
+			end
+			tip:AddDoubleLine("Cost per skill-up", ns.Skillups.CostText(cost), 1, 1, 1, 1, 1, 1)
+		end)
 end
 
 -- Market details open and close with a click on their heading, and stay as you

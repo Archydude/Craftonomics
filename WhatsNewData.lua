@@ -2,10 +2,15 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.29.1",
+	version = "5.30.0",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.30.0",
+			"|cffffd100Sell to filter in Blizzard's Filter menu:|r added a per-profession |cffffd100Sell to|r (|cffffd100Any|r, |cffffd100Vendor|r, |cffffd100Auction House|r) submenu inside Blizzard's native profession |cffffd100Filter|r dropdown using Craftonomics' sale recommendation (vendor sell price vs. net auction house proceeds), combining with |cffffd100TSM Sale Rate|r and |cffffd100Return|r filters, auto-scanning when needed, and clearing with Blizzard's red |cffffd100X|r reset button.",
+			"|cffffd100WoW Forever Legacy Tree — Working Overtime:|r skill-up chance and |cffffd100Per skill-up|r cost calculations now apply the Professions Legacy Tree |cffffd100Working Overtime|r passive (+4% multiplicative skill-up chance per rank, up to +20% at Rank 5/5), updating live on trait changes with a breakdown tooltip on the crafting panel and |cffffd100Best crafts|r.",
+			"|cffffd100Best crafts — All characters fixes:|r fixed the blank |cffffd100Profession|r dropdown in |cffffd100All characters|r mode by adding |cffffd100All characters|r directly to the dropdown, widened the |cffffd100Crafter|r column so Forever two-part names don't truncate, hid empty |cffffd100Chance|r and |cffffd100Per skill-up|r columns while viewing |cffffd100All characters|r, highlighted the active |cffffd100All characters|r button in green, and matched displayed character names with spaces in Search.",
+		},
 		{ "5.29.1",
 			"|cffffd100|cffffd100/crafto|r shorthand command:|r added |cffffd100/crafto|r as a unique shorthand slash command alongside |cffffd100/craftonomics|r and |cffffd100/cn|r (supporting all subcommands such as |cffffd100/crafto queue|r, |cffffd100/crafto best|r, |cffffd100/crafto ledger|r, |cffffd100/crafto shop|r, and |cffffd100/crafto recipes|r) and surfaced it across tooltips, chat hints, addon notes, and docs.",
 		},
@@ -44,10 +49,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "5.24.2",
 			"|cffffd100Performance improvements:|r reduced frame spikes and CPU usage while playing — cached repeated TSM price lookups for 5 seconds (cleared at the auction house and on updates), indexed scanned recipes for instant tooltip craft-cost lookups, skipped redundant login TSM saves when TSM's data hasn't changed, coalesced Patron Orders redraws while keeping cached plans when bag counts don't affect them, and deferred Best crafts repricing while the Best crafts window is closed.",
-		},
-		{ "5.24.1",
-			"|cffffd100Auto-open & take from bank (WoW Forever):|r opening the bank while a shopping list item is stored there now automatically opens Craftonomics' shopping list, highlights banked rows in light blue (|cffffd100Take from bank|r), and lets you left-click them to move the needed amount straight from your bank into your bags (and closes the list again when you leave if the bank opened it).",
-			"|cffffd100Single combined download:|r Retail and WoW Forever now share one combined release zip again (legacy |cffffd100CraftProfit|r settings migration still works if the old folder is installed).",
 		},
 	},
 })

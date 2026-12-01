@@ -77,15 +77,15 @@ local COLUMNS = {
 	{ key = "gold", width = 74, header = "Gold/day", sort = "gold", forever = false },
 	{ key = "perPoint", width = 96, goldWidth = 56, header = "Per point", sort = "perPoint", forever = false,
 		offByDefault = true },
-	{ key = "skillup", width = 84, header = "Per skill-up", sort = "skillup", forever = true },
-	{ key = "chance", width = 56, header = "Chance", sort = "chance", forever = true },
+	{ key = "skillup", width = 84, header = "Per skill-up", sort = "skillup", forever = true, allCharacters = false },
+	{ key = "chance", width = 56, header = "Chance", sort = "chance", forever = true, allCharacters = false },
 	{ key = "cost", width = 112, goldWidth = 70, foreverWidth = 76, header = "Cost", sort = "cost" },
 	-- Starts hidden off WoW Forever, like Trend.
 	{ key = "returns", width = 56, header = "Return", sort = "returns", offByDefault = ns.QUALITY_CRAFTING },
 	{ key = "profit", width = 112, goldWidth = 70, foreverWidth = 76, header = "Profit", sort = "profit", fixed = true },
 	{ key = "procs", width = 96, goldWidth = 56, header = "Procs", sort = "procs", needsProcs = true },
 	{ key = "plain", width = 112, goldWidth = 64, header = "No procs", sort = "plain", needsProcs = true },
-	{ key = "crafter", width = 64, header = "Crafter", sort = "crafter", allCharacters = true, fixed = true },
+	{ key = "crafter", width = 108, header = "Crafter", sort = "crafter", allCharacters = true, fixed = true },
 }
 local HEADER_TIPS = {
 	name = "Click to sort by name.",
@@ -127,7 +127,8 @@ if not ns.QUALITY_CRAFTING then
 		.. "the chance a craft gives a skill-up.\n\nFree: the recipe makes gold, so its skill points cost nothing. "
 		.. "Sorted cheapest first, the free ones first, surest skill-up first.\n\nGrey recipes give no skill-ups and show -."
 	HEADER_TIPS.chance = "The chance a craft gives a skill-up at your skill, in the recipe's color. Orange recipes always "
-		.. "give one; yellow and green ones less often the closer they get to grey. Grey recipes give none and show -."
+		.. "give one; yellow and green ones less often the closer they get to grey (including Working Overtime from the "
+		.. "Legacy Tree when active). Grey recipes give none and show -."
 end
 
 ---------------------------------------------------------------------------
@@ -325,7 +326,11 @@ end
 local function matches(row, search)
 	if search == "" or row.sortName:find(search, 1, true) then return true end
 	if materialsText(row.entry):find(search, 1, true) then return true end
-	return ns.db.bestAllCharacters and crafterKey(row):lower():find(search, 1, true) ~= nil
+	if not ns.db.bestAllCharacters then return false end
+	local key = crafterKey(row)
+	if key:lower():find(search, 1, true) then return true end
+	local display = ns.Ranks.CharacterName(key):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+	return display:lower():find(search, 1, true) ~= nil
 end
 
 -- Whether a column can show, with these addons and in this view.
@@ -435,6 +440,21 @@ end
 
 local function activeViewInfo()
 	return (ns.BestCrafts.View and ns.BestCrafts.View()) or ns.BestCrafts.Current()
+end
+
+local function pickDefaultProfession()
+	local profs = ns.BestCrafts.Professions and ns.BestCrafts.Professions() or {}
+	if #profs == 0 then return end
+	local last = CraftonomicsCharDB and CraftonomicsCharDB.lastProfession
+	if last then
+		for _, prof in ipairs(profs) do
+			if prof.skillLine == last then return prof end
+		end
+	end
+	for _, prof in ipairs(profs) do
+		if prof.hasScan then return prof end
+	end
+	return profs[1]
 end
 
 -- What an empty list says, or nil while it has rows, none to filter, or prices
@@ -600,6 +620,13 @@ local function rowTooltip(tip, row)
 		if row.skillup then
 			local s = row.skillup
 			addPair(tip, "Per skill-up (" .. ns.Skillups.ChanceText(s.chance, s.color) .. ")", ns.Skillups.CostText(s.cost))
+			if s.color ~= "grey" and s.color ~= "orange" and ns.Skillups.LegacyBonus then
+				local bonus, rank = ns.Skillups.LegacyBonus()
+				if bonus > 0 then
+					addLine(tip, Color("muted", format("Includes Working Overtime (Rank %d/5, +%d%%)",
+						rank, math.floor(bonus * 100 + 0.5))))
+				end
+			end
 		end
 		if row.firstCraft then addLine(tip, firstCraftMarkup(16) .. " First craft: gives profession knowledge") end
 		if row.cooldown then addLine(tip, cooldownMarkup(14) .. " On cooldown: ready in " .. timeText(row.cooldown)) end
@@ -915,7 +942,13 @@ function BestCraftsList.Render()
 	local active = activeViewInfo()
 	local shown = ns.db.bestAllCharacters and "All characters" or (active and active.name)
 	list:SetTitle("Best crafts" .. (shown and ("  " .. Color("muted", shown)) or ""))
-	if ns.db.bestAllCharacters then charactersButton:LockHighlight() else charactersButton:UnlockHighlight() end
+	if ns.db.bestAllCharacters then
+		charactersButton:SetText(Color("good", "All characters"))
+		charactersButton:LockHighlight()
+	else
+		charactersButton:SetText("All characters")
+		charactersButton:UnlockHighlight()
+	end
 	local rows, short = visibleRows()
 	for index, row in ipairs(rows) do row.stripe = index % 2 == 0 end
 	scrollBox:SetDataProvider(CreateDataProvider(rows), ScrollBoxConstants.RetainScrollPosition)
@@ -1176,12 +1209,8 @@ end
 
 local function professionMenu(_, root)
 	local profs = ns.BestCrafts.Professions and ns.BestCrafts.Professions() or {}
-	if #profs == 0 then
-		root:CreateTitle("No professions")
-		return
-	end
 	local active = activeViewInfo()
-	if ns.BestCrafts.ALL_MINE then
+	if #profs > 0 and ns.BestCrafts.ALL_MINE then
 		root:CreateRadio("All my professions",
 			function() return not ns.db.bestAllCharacters and active ~= nil and active.allMine == true end,
 			function()
@@ -1190,7 +1219,17 @@ local function professionMenu(_, root)
 				if canShow() then ns.BestCrafts.Scan() end
 				BestCraftsList.Render()
 			end)
-		root:CreateDivider()
+	end
+	root:CreateRadio("All characters",
+		function() return ns.db.bestAllCharacters == true end,
+		function()
+			ns.db.bestAllCharacters = true
+			BestCraftsList.Render()
+		end)
+	root:CreateDivider()
+	if #profs == 0 then
+		root:CreateTitle("No professions")
+		return
 	end
 	for _, prof in ipairs(profs) do
 		local text = prof.icon and format("|T%s:16|t %s", prof.icon, prof.name) or prof.name
@@ -1217,12 +1256,13 @@ local function createProfessionDropdown()
 			return (active and active.name) or "Profession"
 		end)
 	end
+	if professionDropdown.SetDefaultText then professionDropdown:SetDefaultText("Profession") end
 	professionDropdown:SetupMenu(professionMenu)
 	professionDropdown:HookScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		GameTooltip:SetText("Profession")
-		GameTooltip:AddLine("Pick which of your professions to show in Best crafts using saved scan data at "
-			.. "today's prices, without opening the profession window.", 1, 1, 1, true)
+		GameTooltip:AddLine("Switch between one of your professions, all of your professions, or all characters "
+			.. "using saved scan data at today's prices, without opening the profession window.", 1, 1, 1, true)
 		GameTooltip:Show()
 	end)
 	professionDropdown:HookScript("OnLeave", GameTooltip_Hide)
@@ -1267,6 +1307,10 @@ local function createCharactersButton(strategyWidth)
 	charactersButton:SetPoint("BOTTOMRIGHT", -(SIDE + 12 + strategyWidth + 12), 5)
 	charactersButton:SetScript("OnClick", function()
 		ns.db.bestAllCharacters = not ns.db.bestAllCharacters
+		if not ns.db.bestAllCharacters and not activeViewInfo() and ns.BestCrafts.Select then
+			local picked = pickDefaultProfession()
+			if picked then ns.BestCrafts.Select(picked.professionID, picked.skillLine, picked.name) end
+		end
 		BestCraftsList.Render()
 	end)
 	charactersButton:SetScript("OnEnter", function(self)
@@ -1590,21 +1634,6 @@ local function ensureWatch()
 	if watched then return end
 	watched = true
 	ns.BestCrafts.Watch(BestCraftsList.Refresh, function() return list ~= nil and list:IsShown() end)
-end
-
-local function pickDefaultProfession()
-	local profs = ns.BestCrafts.Professions and ns.BestCrafts.Professions() or {}
-	if #profs == 0 then return end
-	local last = CraftonomicsCharDB and CraftonomicsCharDB.lastProfession
-	if last then
-		for _, prof in ipairs(profs) do
-			if prof.skillLine == last then return prof end
-		end
-	end
-	for _, prof in ipairs(profs) do
-		if prof.hasScan then return prof end
-	end
-	return profs[1]
 end
 
 function BestCraftsList.Show(skillLine)

@@ -33,7 +33,7 @@ local narrowed = {}   -- rows whose name we made room next to
 local refreshQueued, scanQueued, pendingMissing = false, false, nil
 local stale = false   -- the window was closed since the prices were asked for
 local refilterOnScan = false
-local returnFilterActive
+local returnFilterActive, vendorFilterActive
 
 local function enabled()
 	return ns.db.listProfit
@@ -79,9 +79,13 @@ local function wanted()
 	return enabled() and scrollBox ~= nil and scrollBox:IsVisible() and ns.Blizzard.IsOwnProfession()
 end
 
--- Whether BestCrafts scan data is needed now (for row overlays or Return filtering).
+local function needsScanForFilter()
+	return (returnFilterActive and returnFilterActive()) or (vendorFilterActive and vendorFilterActive())
+end
+
+-- Whether BestCrafts scan data is needed now (for row overlays, Return, or Sell to filtering).
 local function scanWanted()
-	return (enabled() or (returnFilterActive and returnFilterActive()))
+	return (enabled() or needsScanForFilter())
 		and scrollBox ~= nil and scrollBox:IsVisible() and ns.Blizzard.IsOwnProfession()
 end
 
@@ -345,14 +349,14 @@ function RecipeProfit.Render()
 	if stale and scanWanted() then
 		stale = false
 		ns.BestCrafts.Reprice(true)
-		if returnFilterActive() then refilterOnScan = true end
+		if needsScanForFilter() then refilterOnScan = true end
 	end
 	if scanWanted() and ns.BestCrafts.IsStale and ns.BestCrafts.IsStale() then
 		ns.BestCrafts.Ensure()
 	end
 	if refilterOnScan then
 		refilterOnScan = false
-		if returnFilterActive() and ns.Blizzard.RefreshRecipeList then
+		if needsScanForFilter() and ns.Blizzard.RefreshRecipeList then
 			ns.Blizzard.RefreshRecipeList()
 		end
 	end
@@ -447,8 +451,23 @@ returnFilterActive = function()
 	return lo ~= nil or hi ~= nil
 end
 
+local function normalizeVendorMode(mode)
+	if mode == "vendor" or mode == "ah" then return mode end
+	return nil
+end
+
+local function vendorMode(profID)
+	profID = profID or currentProfessionID()
+	local map = ns.db and ns.db.listVendorByProf
+	return profID and map and normalizeVendorMode(map[profID]) or nil
+end
+
+vendorFilterActive = function()
+	return vendorMode() ~= nil
+end
+
 local function anyFilterActive()
-	return rateFilterActive() or returnFilterActive()
+	return rateFilterActive() or returnFilterActive() or vendorFilterActive()
 end
 
 local function rateSourceLabel()
@@ -476,6 +495,13 @@ local function returnMenuLabel()
 	if lo then return format("Return (%d%%+)", lo) end
 	if hi then return format("Return (<=%d%%)", hi) end
 	return "Return"
+end
+
+local function vendorMenuLabel()
+	local mode = vendorMode()
+	if mode == "vendor" then return "Sell to (Vendor)" end
+	if mode == "ah" then return "Sell to (Auction House)" end
+	return "Sell to"
 end
 
 local function recipeSaleRate(recipeID)
@@ -533,14 +559,28 @@ local function passesReturnFilter(info, lo, hi)
 	return true
 end
 
-local function passesFilters(recipeInfo, rateLo, rateHi, retLo, retHi)
-	local info = resolvedRecipeInfo(recipeInfo)
-	if (rateLo or rateHi) and not passesRateFilter(info, rateLo, rateHi) then return false end
-	if (retLo or retHi) and not passesReturnFilter(info, retLo, retHi) then return false end
+local function passesVendorFilter(info, mode)
+	local row = info and info.recipeID and ns.BestCrafts and ns.BestCrafts.RowOf and ns.BestCrafts.RowOf(info.recipeID)
+	if not row then
+		if info and info.learned ~= false then scanSoon(info.recipeID) end
+		return false
+	end
+	local saleInfo = row.saleInfo
+	if not saleInfo then return false end
+	if mode == "vendor" then return saleInfo.soldToVendor == true end
+	if mode == "ah" then return not saleInfo.soldToVendor end
 	return true
 end
 
-local function pruneNode(node, rateLo, rateHi, retLo, retHi, isRoot)
+local function passesFilters(recipeInfo, rateLo, rateHi, retLo, retHi, sellTo)
+	local info = resolvedRecipeInfo(recipeInfo)
+	if (rateLo or rateHi) and not passesRateFilter(info, rateLo, rateHi) then return false end
+	if (retLo or retHi) and not passesReturnFilter(info, retLo, retHi) then return false end
+	if sellTo and not passesVendorFilter(info, sellTo) then return false end
+	return true
+end
+
+local function pruneNode(node, rateLo, rateHi, retLo, retHi, sellTo, isRoot)
 	local children = node.GetNodes and node:GetNodes()
 	if not children then return false, false end
 	local hasDirectRecipe, hasSubcategory, hasUnlearnedCategory, removed = false, false, false, false
@@ -548,14 +588,14 @@ local function pruneNode(node, rateLo, rateHi, retLo, retHi, isRoot)
 		local child = children[i]
 		local data = child.GetData and child:GetData()
 		if data and data.recipeInfo then
-			if not passesFilters(data.recipeInfo, rateLo, rateHi, retLo, retHi) then
+			if not passesFilters(data.recipeInfo, rateLo, rateHi, retLo, retHi, sellTo) then
 				node:Remove(child, true)
 				removed = true
 			else
 				hasDirectRecipe = true
 			end
 		elseif data and data.categoryInfo then
-			local kept, childRemoved = pruneNode(child, rateLo, rateHi, retLo, retHi, false)
+			local kept, childRemoved = pruneNode(child, rateLo, rateHi, retLo, retHi, sellTo, false)
 			if childRemoved then removed = true end
 			if not kept then
 				node:Remove(child, true)
@@ -586,9 +626,10 @@ local function filterDataProvider(dataProvider, list)
 	if not (dataProvider and dataProvider.GetRootNode) then return end
 	local rateLo, rateHi = saleRateBounds()
 	local retLo, retHi = returnBounds()
-	if not (rateLo or rateHi or retLo or retHi) then return end
+	local sellTo = vendorMode()
+	if not (rateLo or rateHi or retLo or retHi or sellTo) then return end
 	local root = dataProvider:GetRootNode()
-	local _, removed = pruneNode(root, rateLo, rateHi, retLo, retHi, true)
+	local _, removed = pruneNode(root, rateLo, rateHi, retLo, retHi, sellTo, true)
 	if removed and dataProvider.Invalidate then dataProvider:Invalidate() end
 	if list and list.NoResultsText and dataProvider.IsEmpty then
 		list.NoResultsText:SetShown(dataProvider:IsEmpty())
@@ -631,6 +672,17 @@ local function applyReturnFilter(lo, hi, syncBoxes)
 	refreshFilterState()
 end
 
+local function saveProfVendor(profID, mode)
+	if not (ns.db and profID) then return end
+	ns.db.listVendorByProf = ns.db.listVendorByProf or {}
+	ns.db.listVendorByProf[profID] = normalizeVendorMode(mode)
+end
+
+local function applyVendorFilter(mode)
+	saveProfVendor(currentProfessionID(), mode)
+	refreshFilterState()
+end
+
 local function clearAllFilters()
 	local profID = currentProfessionID()
 	local changed = false
@@ -642,6 +694,10 @@ local function clearAllFilters()
 	if returnFilterActive() then
 		saveProfBounds("listReturnByProf", profID, false, false)
 		syncFilterBoxes(retMinBox, retMaxBox, nil, nil)
+		changed = true
+	end
+	if vendorFilterActive() then
+		saveProfVendor(profID, nil)
 		changed = true
 	end
 	if changed then refreshFilterState() end
@@ -781,6 +837,31 @@ local function hookFilterMenu()
 		retSub:CreateDivider()
 		local clearRetBtn = retSub:CreateButton("Clear", function() applyReturnFilter(false, false, true) end)
 		if clearRetBtn and clearRetBtn.SetEnabled then clearRetBtn:SetEnabled(returnFilterActive()) end
+		local sellSub = rootDescription:CreateButton(vendorMenuLabel())
+		sellSub:CreateTitle("Recommended sale")
+		local function addSellOption(label, mode, tip)
+			local opt
+			if sellSub.CreateRadio then
+				opt = sellSub:CreateRadio(label, function() return vendorMode() == mode end, function()
+					applyVendorFilter(mode)
+				end)
+			else
+				opt = sellSub:CreateButton(label, function() applyVendorFilter(mode) end)
+			end
+			if opt and tip and opt.SetTooltip then
+				opt:SetTooltip(function(tooltip)
+					GameTooltip_SetTitle(tooltip, label)
+					GameTooltip_AddNormalLine(tooltip, tip)
+				end)
+			end
+		end
+		addSellOption("Any", nil, "Show all recipes regardless of whether Craftonomics recommends selling to a vendor or on the auction house.")
+		local vendorTip = "Show only recipes Craftonomics recommends selling to a vendor (vendor sell price beats net auction house proceeds)."
+		if ns.db and ns.db.vendorFloor == false then
+			vendorTip = vendorTip .. "\n\nNote: Vendor sell floor is currently off in Craftonomics settings, so no recipes are recommended for vendoring."
+		end
+		addSellOption("Vendor", "vendor", vendorTip)
+		addSellOption("Auction House", "ah", "Show only recipes Craftonomics recommends selling on the auction house (net auction house proceeds beat vendor sell price).")
 	end)
 end
 
@@ -800,8 +881,16 @@ function RecipeProfit.ReturnFilter(profID)
 	return returnBounds(profID)
 end
 
+function RecipeProfit.SetVendorFilter(mode)
+	applyVendorFilter(mode)
+end
+
+function RecipeProfit.VendorFilter(profID)
+	return vendorMode(profID)
+end
+
 local function onBestCraftsChanged()
-	if returnFilterActive() and scrollBox and scrollBox:IsVisible() and ns.Blizzard.IsOwnProfession() then
+	if needsScanForFilter() and scrollBox and scrollBox:IsVisible() and ns.Blizzard.IsOwnProfession() then
 		refilterOnScan = true
 	end
 	RecipeProfit.Refresh()

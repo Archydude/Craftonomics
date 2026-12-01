@@ -77,6 +77,7 @@ local function loadSettings()
 	db.seenPatronBags = db.seenPatronBags or {} -- non-sellable item rewards seen on patron orders: itemID -> true
 	db.listRateByProf = db.listRateByProf or {} -- native recipe list Sale Rate filter per profession: baseProfID -> { min, max }
 	db.listReturnByProf = db.listReturnByProf or {} -- native recipe list Return (%) filter per profession: baseProfID -> { min, max }
+	db.listVendorByProf = db.listVendorByProf or {} -- native recipe list Sell to (vendor/ah) filter per profession: baseProfID -> "vendor" | "ah"
 	return db
 end
 

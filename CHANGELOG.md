@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.30.0
+- **Sell to filter in Blizzard's Filter menu:** added a per-profession **Sell to** (`Any`, `Vendor`, `Auction House`) submenu inside Blizzard's native profession **Filter** dropdown using Craftonomics' sale recommendation (vendor sell price vs. net auction house proceeds), combining with **TSM Sale Rate** and **Return** filters, auto-scanning when needed, and clearing with Blizzard's red `X` reset button.
+- **WoW Forever Legacy Tree — Working Overtime:** skill-up chance and **Per skill-up** cost calculations now apply the Professions Legacy Tree **Working Overtime** passive (+4% multiplicative skill-up chance per rank, up to +20% at Rank 5/5), updating live on trait changes with a breakdown tooltip on the crafting panel and **Best crafts**.
+- **Best crafts — All characters fixes:** fixed the blank **Profession** dropdown in **All characters** mode by adding **All characters** directly to the dropdown, widened the **Crafter** column so Forever two-part names don't truncate, hid empty **Chance** and **Per skill-up** columns while viewing **All characters**, highlighted the active **All characters** button in green, and matched displayed character names with spaces in Search.
+
 ## 5.29.1
 - **`/crafto` shorthand command:** added `/crafto` as a unique shorthand slash command alongside `/craftonomics` and `/cn` (supporting all subcommands such as `/crafto queue`, `/crafto best`, `/crafto ledger`, `/crafto shop`, and `/crafto recipes`) and surfaced it across tooltips, chat hints, addon notes, and docs.
 

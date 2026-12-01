@@ -35,7 +35,7 @@ Craftonomics answers in gold: **profit or loss?** A panel next to your professio
 
 - **Expected profit** with procs, **return** on materials, and **break-even price**
 - **Best crafts**: movable, resizable standalone window (`12pt`–`20pt` text) with a **Profession** switcher (including **All my professions** and a **Best crafts** button on the crafting form), full item + **Materials** tooltips, and **All recipes** button, ranking every recipe across your characters
-- **Profit, crafting cost, or skill-up cost on every recipe** with per-profession **TSM Sale Rate** and **Return** filters in Blizzard's profession window (toggleable right in the title bar)
+- **Profit, crafting cost, or skill-up cost on every recipe** with per-profession **TSM Sale Rate**, **Return**, and **Sell to (Vendor / Auction House)** filters in Blizzard's profession window (toggleable right in the title bar)
 - **All recipes**: every profession's recipes as a customizable list or **trend heatmap**
 - **Ledger**: crafted profit, posted auctions, where crafts went, and a **Sales** tab tracking all auctions with **strongest & weakest posting hours** charts
 - **Auction house window**: shopping list, selling, and undercut cancelling
@@ -49,7 +49,7 @@ Sale price minus the 5% cut, optional **expected AH deposit** fee, and materials
 **All recipes** offers up to 6 optional columns (**Sale Each**, **Return**, **Gold/day**, **Exp. Deposit**, **Trend**, **Listed**, and more) plus a **trend heatmap**. **Shopping list** adds missing reagents; **Sell** shows prices and sale rates; **My auctions** cancels undercuts.
 
 ### WoW Forever
-Best crafts tracks **skill-up** cost; materials in your **bank** show on the panel; **Craft myself** and **Cheapest way** craft or buy intermediates.
+Best crafts tracks **skill-up** cost (including Legacy Tree **Working Overtime**); materials in your **bank** show on the panel; **Craft myself** and **Cheapest way** craft or buy intermediates.
 
 ### Item tooltips
 Vendor, auction, **disenchant value** (including soulbound gear), **market value**, **craft cost** (even without the profession), **Craft vs AH** (**Craft**/**Buy**/% profit), **AH deposit** (plus optional **Expected Deposit**), **sale rate**, **trend**, **cheap**/**expensive**, **best craft** (with minimum sale rate filter), and **recipe profit**.
@@ -68,17 +68,22 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.29.1.zip` (Retail `12.1.5`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.30.0.zip` (Retail `12.1.5`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.29.1
+Craftonomics 5.30.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.30.0
+- **Sell to filter in Blizzard's Filter menu:** added a per-profession **Sell to** (`Any`, `Vendor`, `Auction House`) submenu inside Blizzard's native profession **Filter** dropdown using Craftonomics' sale recommendation (vendor sell price vs. net auction house proceeds), combining with **TSM Sale Rate** and **Return** filters, auto-scanning when needed, and clearing with Blizzard's red `X` reset button.
+- **WoW Forever Legacy Tree — Working Overtime:** skill-up chance and **Per skill-up** cost calculations now apply the Professions Legacy Tree **Working Overtime** passive (+4% multiplicative skill-up chance per rank, up to +20% at Rank 5/5), updating live on trait changes with a breakdown tooltip on the crafting panel and **Best crafts**.
+- **Best crafts — All characters fixes:** fixed the blank **Profession** dropdown in **All characters** mode by adding **All characters** directly to the dropdown, widened the **Crafter** column so Forever two-part names don't truncate, hid empty **Chance** and **Per skill-up** columns while viewing **All characters**, highlighted the active **All characters** button in green, and matched displayed character names with spaces in Search.
+
 5.29.1
 - **`/crafto` shorthand command:** added `/crafto` as a unique shorthand slash command alongside `/craftonomics` and `/cn` (supporting all subcommands such as `/crafto queue`, `/crafto best`, `/crafto ledger`, `/crafto shop`, and `/crafto recipes`) and surfaced it across tooltips, chat hints, addon notes, and docs.
 
