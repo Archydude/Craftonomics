@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.31.0
+- **Recommended disposal on crafting panel:** added a **Recommended** row comparing **Auction House**, **Vendor**, and **Disenchant** (`Disenchant (or AH)` / `Disenchant (or Vendor)` when disenchanting wins so players without Enchanting immediately see the best selling fallback, with a ranked hover breakdown), and shortened `Sale proceeds (after fees)` so the label no longer truncates when both AH cut and expected deposit are enabled.
+- **Recipe list disposal icons:** Blizzard's profession recipe list now shows a small icon beside each recipe's profit/cost/skill-up amount indicating whether to **Auction**, **Vendor**, or **Disenchant** (always shown on BoE gear when *Show disenchant value* is enabled; gated by knowing Disenchant on BoP items), with an icon legend on the title-bar toggle tooltip and live updates on `SPELLS_CHANGED`.
+- **Disenchant option in `Filter → Sell to`:** added **Disenchant** alongside **Any**, **Vendor**, and **Auction House** inside Blizzard's native profession **Filter → Sell to** submenu to filter directly to recipes with a Disenchant advantage.
+
 ## 5.30.0
 - **Sell to filter in Blizzard's Filter menu:** added a per-profession **Sell to** (`Any`, `Vendor`, `Auction House`) submenu inside Blizzard's native profession **Filter** dropdown using Craftonomics' sale recommendation (vendor sell price vs. net auction house proceeds), combining with **TSM Sale Rate** and **Return** filters, auto-scanning when needed, and clearing with Blizzard's red `X` reset button.
 - **WoW Forever Legacy Tree — Working Overtime:** skill-up chance and **Per skill-up** cost calculations now apply the Professions Legacy Tree **Working Overtime** passive (+4% multiplicative skill-up chance per rank, up to +20% at Rank 5/5), updating live on trait changes with a breakdown tooltip on the crafting panel and **Best crafts**.

@@ -21,6 +21,12 @@ local TOGGLE_WIDTH, TOGGLE_HEIGHT = 86, 20
 local TOGGLE_X, TOGGLE_Y = 66, -1 -- top-left of the profession window title bar, right of the portrait
 
 local MIN_RETURN_BOUND, MAX_RETURN_BOUND = -1000, 100000
+local DISENCHANT_SPELL = 13262
+local ENCHANTING_ID = 333
+local BOP_BIND = (Enum and Enum.ItemBind and Enum.ItemBind.OnAcquire) or 1
+local VENDOR_ICON = "|TInterface\\GossipFrame\\VendorGossipIcon:13|t"
+local AH_ICON = "|TInterface\\Minimap\\Tracking\\Auctioneer:13|t"
+local DISENCHANT_ICON = "|TInterface\\Icons\\INV_Enchant_Disenchant:13|t"
 
 local scrollBox       -- the game's recipe list
 local toggle          -- top-bar button toggling Profit vs Crafting cost on the recipe list
@@ -141,6 +147,54 @@ local function rawSkillupText(row)
 	return costAmountText(row.skillup and row.skillup.rawCost, row.unpriced)
 end
 
+local function knowsDisenchant()
+	if C_SpellBook and C_SpellBook.IsSpellKnown then
+		local ok, known = pcall(C_SpellBook.IsSpellKnown, DISENCHANT_SPELL)
+		if ok and known then return true end
+	end
+	if _G.IsPlayerSpell and _G.IsPlayerSpell(DISENCHANT_SPELL) then return true end
+	if IsSpellKnown and IsSpellKnown(DISENCHANT_SPELL) then return true end
+	if GetProfessions and GetProfessionInfo then
+		local p1, p2 = GetProfessions()
+		for _, slot in ipairs({ p1, p2 }) do
+			if select(7, GetProfessionInfo(slot)) == ENCHANTING_ID then return true end
+		end
+	end
+	return false
+end
+
+local function isBindOnPickup(link, itemID)
+	local ref = link or itemID
+	if not (ref and C_Item and C_Item.GetItemInfo) then return false end
+	return select(14, C_Item.GetItemInfo(ref)) == BOP_BIND
+end
+
+local function disposalIcon(row)
+	local out = row and row.output
+	if not out then return end
+	local link = out.link or (out.itemID and ("item:" .. out.itemID))
+	local schem = row.entry and row.entry.schematic
+	local made = schem and (((schem.quantityMin or 1) + (schem.quantityMax or 1)) / 2) or 1
+	local best, bestVal
+	local info = row.saleInfo
+	if info then
+		best = info.soldToVendor and "vendor" or "ah"
+		bestVal = row.sale or (info.soldToVendor and info.vendorProceeds or info.ahNet)
+	elseif row.sale then
+		best, bestVal = "ah", row.sale
+	elseif link and ns.Prices and ns.Prices.VendorSell then
+		local v = ns.Prices.VendorSell(link, out.itemID)
+		if v and v > 0 then best, bestVal = "vendor", v * made end
+	end
+	if (not ns.db or ns.db.disenchant ~= false) and link and ns.Prices and ns.Prices.Disenchant
+		and (not isBindOnPickup(link, out.itemID) or knowsDisenchant()) then
+		local each = ns.Prices.Disenchant(link)
+		if each and each > 0 and (each * made) > (bestVal or 0) then return DISENCHANT_ICON end
+	end
+	if best == "vendor" then return VENDOR_ICON end
+	if best == "ah" then return AH_ICON end
+end
+
 local function rowText(row)
 	local m = metric()
 	if m == "cost" then return costText(row) end
@@ -222,6 +276,8 @@ local function drawRow(frame)
 	end
 	local shown = rowText(row)
 	if not shown then return clearRow(frame) end
+	local icon = disposalIcon(row)
+	if icon then shown = shown .. " " .. icon end
 	local text = textOn(frame)
 	text:SetText(shown)
 	if not fitName(frame, text:GetStringWidth() + GAP) then return clearRow(frame) end
@@ -262,6 +318,7 @@ local function showToggleTooltip(self)
 	GameTooltip:SetText("Recipe list: " .. info.label)
 	local hint = info.tip .. "\n\nLeft-click: switch to " .. nextInfo.label .. "."
 	if #list > 2 then hint = hint .. "\nRight-click: pick directly." end
+	hint = hint .. "\n\nRow icons: " .. AH_ICON .. " Auction House  " .. VENDOR_ICON .. " Vendor  " .. DISENCHANT_ICON .. " Disenchant."
 	GameTooltip:AddLine(hint, 1, 1, 1, true)
 	GameTooltip:Show()
 end
@@ -452,7 +509,7 @@ returnFilterActive = function()
 end
 
 local function normalizeVendorMode(mode)
-	if mode == "vendor" or mode == "ah" then return mode end
+	if mode == "vendor" or mode == "ah" or mode == "disenchant" then return mode end
 	return nil
 end
 
@@ -501,6 +558,7 @@ local function vendorMenuLabel()
 	local mode = vendorMode()
 	if mode == "vendor" then return "Sell to (Vendor)" end
 	if mode == "ah" then return "Sell to (Auction House)" end
+	if mode == "disenchant" then return "Sell to (Disenchant)" end
 	return "Sell to"
 end
 
@@ -564,6 +622,21 @@ local function passesVendorFilter(info, mode)
 	if not row then
 		if info and info.learned ~= false then scanSoon(info.recipeID) end
 		return false
+	end
+	if mode == "disenchant" then
+		local out = row.output
+		local link = out and (out.link or (out.itemID and ("item:" .. out.itemID)))
+		local each = link and ns.Prices and ns.Prices.Disenchant and ns.Prices.Disenchant(link)
+		if not (each and each > 0) then return false end
+		local schem = row.entry and row.entry.schematic
+		local made = schem and (((schem.quantityMin or 1) + (schem.quantityMax or 1)) / 2) or 1
+		local deValue = each * made
+		local selling = row.sale
+		if selling == nil then
+			local vendorUnit = ns.Prices.VendorSell and ns.Prices.VendorSell(link, out and out.itemID)
+			selling = vendorUnit and (vendorUnit * made) or 0
+		end
+		return deValue > selling
 	end
 	local saleInfo = row.saleInfo
 	if not saleInfo then return false end
@@ -855,13 +928,14 @@ local function hookFilterMenu()
 				end)
 			end
 		end
-		addSellOption("Any", nil, "Show all recipes regardless of whether Craftonomics recommends selling to a vendor or on the auction house.")
-		local vendorTip = "Show only recipes Craftonomics recommends selling to a vendor (vendor sell price beats net auction house proceeds)."
+		addSellOption("Any", nil, "Show all recipes regardless of whether Craftonomics recommends selling to a vendor, on the auction house, or disenchanting.")
+		local vendorTip = "Show only recipes where selling to a vendor beats selling on the auction house after fees (independent of Enchanting)."
 		if ns.db and ns.db.vendorFloor == false then
 			vendorTip = vendorTip .. "\n\nNote: Vendor sell floor is currently off in Craftonomics settings, so no recipes are recommended for vendoring."
 		end
 		addSellOption("Vendor", "vendor", vendorTip)
-		addSellOption("Auction House", "ah", "Show only recipes Craftonomics recommends selling on the auction house (net auction house proceeds beat vendor sell price).")
+		addSellOption("Auction House", "ah", "Show only recipes where selling on the auction house after fees beats selling to a vendor (independent of Enchanting).")
+		addSellOption("Disenchant", "disenchant", "Show only recipes where disenchanting the crafted item pays more on average than selling it on the auction house or to a vendor (Disenchant advantage; requires Enchanting plus TSM or Auctionator data).")
 	end)
 end
 
@@ -919,9 +993,10 @@ function RecipeProfit.Init()
 		if current then filterDataProvider(current, list) end
 	end
 
-	-- What you own changes which materials a craft uses.
+	-- What you own changes which materials a craft uses; spells change whether Disenchant shows.
 	local events = CreateFrame("Frame")
 	events:RegisterEvent("BAG_UPDATE_DELAYED")
+	events:RegisterEvent("SPELLS_CHANGED")
 	events:SetScript("OnEvent", RecipeProfit.Refresh)
 	RecipeProfit.Refresh()
 end

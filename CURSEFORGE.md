@@ -35,7 +35,7 @@ Craftonomics answers in gold: **profit or loss?** A panel next to your professio
 
 - **Expected profit** with procs, **return** on materials, and **break-even price**
 - **Best crafts**: movable, resizable standalone window (`12pt`–`20pt` text) with a **Profession** switcher (including **All my professions** and a **Best crafts** button on the crafting form), full item + **Materials** tooltips, and **All recipes** button, ranking every recipe across your characters
-- **Profit, crafting cost, or skill-up cost on every recipe** with per-profession **TSM Sale Rate**, **Return**, and **Sell to (Vendor / Auction House)** filters in Blizzard's profession window (toggleable right in the title bar)
+- **Profit, crafting cost, or skill-up cost on every recipe** with AH/Vendor/Disenchant icons and per-profession **Sale Rate**, **Return**, and **Sell to** filters in Blizzard's title bar and filter menu
 - **All recipes**: every profession's recipes as a customizable list or **trend heatmap**
 - **Ledger**: crafted profit, posted auctions, where crafts went, and a **Sales** tab tracking all auctions with **strongest & weakest posting hours** charts
 - **Auction house window**: shopping list, selling, and undercut cancelling
@@ -43,7 +43,7 @@ Craftonomics answers in gold: **profit or loss?** A panel next to your professio
 - **Patron orders**: order profits, knowledge & learned bag values, and missing reagents crafted straight from Blizzard's tab
 
 ### Crafts, orders, and Best crafts
-Sale price minus the 5% cut, optional **expected AH deposit** fee, and materials — with a **vendor floor** when vendoring pays more — plus **break-even**, **concentration strategy**, **disenchant value**, and **Craft**/**Max** buttons. **Best crafts** opens standalone (click a row to jump to that recipe) and tracks **Return**, **Can craft now**, **Sale rate**, and **Trend**. **Craft Queue** tracks planned crafts, native recipe tracking, bank/warband readiness, one-click shopping, and keeps finished crafts at `0` for quick re-queuing.
+Sale price minus the 5% cut, optional **expected AH deposit**, and materials — with a **Recommended** Auction House, Vendor, or Disenchant pick — plus **break-even**, **concentration strategy**, **disenchant value**, and **Craft**/**Max** buttons. **Best crafts** opens standalone (click a row to jump to that recipe) and tracks **Return**, **Can craft now**, **Sale rate**, and **Trend**. **Craft Queue** tracks planned crafts, native recipe tracking, bank/warband readiness, one-click shopping, and keeps finished crafts at `0` for quick re-queuing.
 
 ### All recipes & Auction house
 **All recipes** offers up to 6 optional columns (**Sale Each**, **Return**, **Gold/day**, **Exp. Deposit**, **Trend**, **Listed**, and more) plus a **trend heatmap**. **Shopping list** adds missing reagents; **Sell** shows prices and sale rates; **My auctions** cancels undercuts.
@@ -68,17 +68,22 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.30.0.zip` (Retail `12.1.5`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.31.0.zip` (Retail `12.1.5`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.30.0
+Craftonomics 5.31.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.31.0
+- **Recommended disposal on crafting panel:** added a **Recommended** row comparing **Auction House**, **Vendor**, and **Disenchant** (`Disenchant (or AH)` / `Disenchant (or Vendor)` when disenchanting wins so players without Enchanting immediately see the best selling fallback, with a ranked hover breakdown), and shortened `Sale proceeds (after fees)` so the label no longer truncates when both AH cut and expected deposit are enabled.
+- **Recipe list disposal icons:** Blizzard's profession recipe list now shows a small icon beside each recipe's profit/cost/skill-up amount indicating whether to **Auction**, **Vendor**, or **Disenchant** (always shown on BoE gear when *Show disenchant value* is enabled; gated by knowing Disenchant on BoP items), with an icon legend on the title-bar toggle tooltip and live updates on `SPELLS_CHANGED`.
+- **Disenchant option in `Filter → Sell to`:** added **Disenchant** alongside **Any**, **Vendor**, and **Auction House** inside Blizzard's native profession **Filter → Sell to** submenu to filter directly to recipes with a Disenchant advantage.
+
 5.30.0
 - **Sell to filter in Blizzard's Filter menu:** added a per-profession **Sell to** (`Any`, `Vendor`, `Auction House`) submenu inside Blizzard's native profession **Filter** dropdown using Craftonomics' sale recommendation (vendor sell price vs. net auction house proceeds), combining with **TSM Sale Rate** and **Return** filters, auto-scanning when needed, and clearing with Blizzard's red `X` reset button.
 - **WoW Forever Legacy Tree — Working Overtime:** skill-up chance and **Per skill-up** cost calculations now apply the Professions Legacy Tree **Working Overtime** passive (+4% multiplicative skill-up chance per rank, up to +20% at Rank 5/5), updating live on trait changes with a breakdown tooltip on the crafting panel and **Best crafts**.

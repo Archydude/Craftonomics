@@ -2,10 +2,15 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.30.0",
+	version = "5.31.0",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.31.0",
+			"|cffffd100Recommended disposal on crafting panel:|r added a |cffffd100Recommended|r row comparing |cffffd100Auction House|r, |cffffd100Vendor|r, and |cffffd100Disenchant|r (|cffffd100Disenchant (or AH)|r / |cffffd100Disenchant (or Vendor)|r when disenchanting wins so players without Enchanting immediately see the best selling fallback, with a ranked hover breakdown), and shortened |cffffd100Sale proceeds (after fees)|r so the label no longer truncates when both AH cut and expected deposit are enabled.",
+			"|cffffd100Recipe list disposal icons:|r Blizzard's profession recipe list now shows a small icon beside each recipe's profit/cost/skill-up amount indicating whether to |cffffd100Auction|r, |cffffd100Vendor|r, or |cffffd100Disenchant|r (always shown on BoE gear when Show disenchant value is enabled; gated by knowing Disenchant on BoP items), with an icon legend on the title-bar toggle tooltip and live updates on |cffffd100SPELLS_CHANGED|r.",
+			"|cffffd100Disenchant option in |cffffd100Filter → Sell to|r:|r added |cffffd100Disenchant|r alongside |cffffd100Any|r, |cffffd100Vendor|r, and |cffffd100Auction House|r inside Blizzard's native profession |cffffd100Filter → Sell to|r submenu to filter directly to recipes with a Disenchant advantage.",
+		},
 		{ "5.30.0",
 			"|cffffd100Sell to filter in Blizzard's Filter menu:|r added a per-profession |cffffd100Sell to|r (|cffffd100Any|r, |cffffd100Vendor|r, |cffffd100Auction House|r) submenu inside Blizzard's native profession |cffffd100Filter|r dropdown using Craftonomics' sale recommendation (vendor sell price vs. net auction house proceeds), combining with |cffffd100TSM Sale Rate|r and |cffffd100Return|r filters, auto-scanning when needed, and clearing with Blizzard's red |cffffd100X|r reset button.",
 			"|cffffd100WoW Forever Legacy Tree — Working Overtime:|r skill-up chance and |cffffd100Per skill-up|r cost calculations now apply the Professions Legacy Tree |cffffd100Working Overtime|r passive (+4% multiplicative skill-up chance per rank, up to +20% at Rank 5/5), updating live on trait changes with a breakdown tooltip on the crafting panel and |cffffd100Best crafts|r.",
@@ -46,9 +51,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 			"|cffffd100Craft Queue (WoW Forever):|r keep track of crafts you plan to make in a movable, resizable |cffffd100Craft Queue|r window — open it from the minimap button's right-click menu, by right-clicking the new |cffffd100Queue|r button on the crafting panel, or with |cffffd100/craftonomics queue|r. Add recipes from the panel or by right-clicking a row in |cffffd100Best crafts|r (separate from your shopping list), track live ready/bank/missing status and estimated profit, click any recipe in the list to jump to it with its remaining count pre-filled, let completed crafts count down and clear automatically, and click |cffffd100Shop for queue|r to add all missing materials across every planned craft to your shopping list at once.",
 			"|cffffd100Higher of market and lowest (TSM price):|r added |cffffd100Higher of market and lowest|r (|cffffd100max(dbmarket, dbminbuyout)|r) as a TSM price choice for materials and crafted items alongside |cffffd100Lower of market and lowest|r.",
 			"|cffffd100Fixed profession side-tab anchor error:|r fixed a Lua error (|cffffd100Cannot anchor to a region dependent on it|r) when opening the profession window alongside another addon that anchors its own side tab below Craftonomics' Best crafts side tab.",
-		},
-		{ "5.24.2",
-			"|cffffd100Performance improvements:|r reduced frame spikes and CPU usage while playing — cached repeated TSM price lookups for 5 seconds (cleared at the auction house and on updates), indexed scanned recipes for instant tooltip craft-cost lookups, skipped redundant login TSM saves when TSM's data hasn't changed, coalesced Patron Orders redraws while keeping cached plans when bag counts don't affect them, and deferred Best crafts repricing while the Best crafts window is closed.",
 		},
 	},
 })
