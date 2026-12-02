@@ -14,12 +14,28 @@ local RESULT_WAIT, BROWSE_WAIT = 6, 20
 local BUSY_WAIT = 0.5
 -- Listings read from one answer: the cheapest ones are all that's needed.
 local MAX_ROWS = 40
+-- Zones hosting Goblin Neutral Auction Houses (Classic / WoW Forever, plus Cata+ map IDs):
+-- 1434 Stranglethorn Vale (Booty Bay), 1446 Tanaris (Gadgetzan), 1452 Winterspring (Everlook),
+-- 210 The Cape of Stranglethorn.
+local NEUTRAL_AH_MAPS = { [1434] = true, [1446] = true, [1452] = true, [210] = true }
+local NEUTRAL_AH_SUBZONES = { ["Booty Bay"] = true, ["Gadgetzan"] = true, ["Everlook"] = true }
 
-local open = false
+local open, neutral = false, false
 local queue, active = {}, nil
 local retryDue = false
 -- Why the last question failed, for /craftonomics testauctions.
 Search.lastProblem = nil
+
+-- Reputation-safe Neutral AH detection (never uses UnitReaction, as players may be
+-- Friendly/Honored/Exalted with Steamwheedle Cartel). Only applies outside Retail.
+local function detectNeutralAH()
+	if ns.QUALITY_CRAFTING then return false end
+	local mapID = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+	if mapID and NEUTRAL_AH_MAPS[mapID] then return true end
+	local getSubZone = _G.GetSubZoneText
+	if type(getSubZone) == "function" and NEUTRAL_AH_SUBZONES[getSubZone()] then return true end
+	return false
+end
 
 local function priceSorts()
 	return {
@@ -229,6 +245,16 @@ function Search.IsOpen()
 	return open
 end
 
+-- Whether the open auction house is a Goblin Neutral AH (Booty Bay, Gadgetzan, Everlook).
+function Search.IsNeutral()
+	return open and neutral
+end
+
+-- The auction house cut rate for the open auction house (15% at Neutral AH, 5% otherwise).
+function Search.CutRate()
+	return (open and neutral) and (ns.NEUTRAL_AH_CUT or 0.15) or (ns.AH_CUT or 0.05)
+end
+
 -- A window scaled below this isn't one you can see.
 local SEEN_SCALE = 0.1
 
@@ -253,8 +279,9 @@ events:RegisterEvent("AUCTION_HOUSE_BROWSE_FAILURE")
 events:SetScript("OnEvent", function(_, event, arg)
 	if event == "AUCTION_HOUSE_SHOW" then
 		open = true
+		neutral = detectNeutralAH()
 	elseif event == "AUCTION_HOUSE_CLOSED" then
-		open, queue, active = false, {}, nil
+		open, neutral, queue, active = false, false, {}, nil
 		Search.onBrowseAdded, Search.onBrowseReplaced = nil, nil
 	elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
 		pump()

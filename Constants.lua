@@ -3,6 +3,8 @@ local _, ns = ...
 
 -- The auction house keeps 5% of every sale.
 ns.AH_CUT = 0.05
+-- The Goblin Neutral AH (Booty Bay, Gadgetzan, Everlook) keeps 15% of every sale.
+ns.NEUTRAL_AH_CUT = 0.15
 -- The item every caged battle pet is, on the auction house and in your bags.
 ns.PET_CAGE_ITEM = 82800
 

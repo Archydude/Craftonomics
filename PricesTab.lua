@@ -63,19 +63,32 @@ end
 
 local function refresh()
 	if not (panel and panel:IsVisible()) then return end
-	local scanner = ns.Prices.Scanner()
-	local source = "Your prices come from: " .. ns.Prices.SourceLabel() .. "."
-	if scanner ~= "own" then
-		source = source .. Color("muted", "\nCraftonomics' scan only prices what that has no price for.")
+	local neutral = ns.AuctionSearch and ns.AuctionSearch.IsNeutral and ns.AuctionSearch.IsNeutral() or false
+	if neutral then
+		sourceText:SetText(Color("missing", "Neutral AH (15% cut)") .. "\n"
+			.. Color("muted", "Scans here save separately and won't overwrite your faction AH prices. Auto-scan is skipped here."))
+	else
+		local scanner = ns.Prices.Scanner()
+		local source = "Your prices come from: " .. ns.Prices.SourceLabel() .. "."
+		if scanner ~= "own" then
+			source = source .. Color("muted", "\nCraftonomics' scan only prices what that has no price for.")
+		end
+		sourceText:SetText(source)
 	end
-	sourceText:SetText(source)
 
-	local seconds = ns.PriceScan.Seconds()
-	local histDays = ns.PriceScan.HistoryDays and ns.PriceScan.HistoryDays() or 0
+	local seconds = ns.PriceScan.Seconds(neutral)
+	local count = ns.PriceScan.Count(neutral)
+	local histDays = ns.PriceScan.HistoryDays and ns.PriceScan.HistoryDays(neutral) or 0
 	local histText = histDays > 0 and format(" (%d %s of history)", histDays, histDays == 1 and "day" or "days") or ""
-	lastText:SetText(seconds and format("Last scan: %s, %s items%s.", ago(seconds),
-		BreakUpLargeNumbers(ns.PriceScan.Count()), histText)
-		or "The auction house hasn't been scanned yet.")
+	if neutral then
+		lastText:SetText(seconds and format("Last Neutral AH scan: %s, %s items%s.", ago(seconds),
+			BreakUpLargeNumbers(count), histText)
+			or "This Neutral AH hasn't been scanned yet.")
+	else
+		lastText:SetText(seconds and format("Last scan: %s, %s items%s.", ago(seconds),
+			BreakUpLargeNumbers(count), histText)
+			or "The auction house hasn't been scanned yet.")
+	end
 
 	local state, message = ns.PriceScan.State()
 	local open = ns.AuctionSearch.IsOpen()

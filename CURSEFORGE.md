@@ -49,7 +49,7 @@ Sale price minus the 5% cut, optional **expected AH deposit**, and materials —
 **All recipes** offers up to 6 optional columns (**Sale Each**, **Return**, **Gold/day**, **Exp. Deposit**, **Trend**, **Listed**, and more) plus a **trend heatmap**. **Shopping list** adds missing reagents; **Sell** shows prices and sale rates; **My auctions** cancels undercuts.
 
 ### WoW Forever
-Best crafts tracks **skill-up** cost (including Legacy Tree **Working Overtime**); materials in your **bank** show on the panel; **Craft myself** and **Cheapest way** craft or buy intermediates.
+Best crafts tracks **skill-up** cost (including Legacy Tree **Working Overtime**); materials in your **bank** show on the panel; **Craft myself** and **Cheapest way** craft or buy intermediates; Neutral AHs isolate scans and use 15% cut.
 
 ### Item tooltips
 Vendor, auction, **disenchant value** (including soulbound gear), **market value**, **craft cost** (even without the profession), **Craft vs AH** (**Craft**/**Buy**/% profit), **AH deposit** (plus optional **Expected Deposit**), **sale rate**, **trend**, **cheap**/**expensive**, **best craft** (with minimum sale rate filter), and **recipe profit**.
@@ -68,17 +68,21 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.31.0.zip` (Retail `12.1.5`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.32.0.zip` (Retail `12.1.5`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.31.0
+Craftonomics 5.32.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.32.0
+- **Neutral AH protection & separate price storage (WoW Forever / Classic):** visiting, browsing, or scanning Goblin Neutral Auction Houses (Booty Bay, Gadgetzan, Everlook — detected reputation-safely by zone/subzone) now saves into a separate `<Realm>-Neutral` bucket instead of overwriting your faction AH prices and 60-day history, and skips auto-scan on open.
+- **Neutral AH 15% cut & UI indicators:** the **Sell** tab now calculates net proceeds using the **15% Neutral AH cut** (`5%` at faction AH), the Craftonomics AH window title shows `Neutral AH (15% cut)`, and the **Prices** tab displays Neutral AH scan status (accepting small Neutral AH scan counts without rejecting them as incomplete).
+
 5.31.0
 - **Recommended disposal on crafting panel:** added a **Recommended** row comparing **Auction House**, **Vendor**, and **Disenchant** (`Disenchant (or AH)` / `Disenchant (or Vendor)` when disenchanting wins so players without Enchanting immediately see the best selling fallback, with a ranked hover breakdown), and shortened `Sale proceeds (after fees)` so the label no longer truncates when both AH cut and expected deposit are enabled.
 - **Recipe list disposal icons:** Blizzard's profession recipe list now shows a small icon beside each recipe's profit/cost/skill-up amount indicating whether to **Auction**, **Vendor**, or **Disenchant** (always shown on BoE gear when *Show disenchant value* is enabled; gated by knowing Disenchant on BoP items), with an icon legend on the title-bar toggle tooltip and live updates on `SPELLS_CHANGED`.

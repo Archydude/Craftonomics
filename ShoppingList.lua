@@ -786,7 +786,11 @@ local function setTab(key)
 	end
 	for name, panel in pairs(panels) do panel:SetShown(name == key) end
 	frame.Inset:SetShown(key == "shop")
-	frame:SetTitle(TAB_LABELS[key])
+	local title = TAB_LABELS[key]
+	if atAuctionHouse and ns.AuctionSearch and ns.AuctionSearch.IsNeutral and ns.AuctionSearch.IsNeutral() then
+		title = title .. "  " .. Color("missing", "Neutral AH (15% cut)")
+	end
+	frame:SetTitle(title)
 	PanelTemplates_SetTab(frame, tIndexOf(TAB_KEYS, key))
 	-- The selected tab's label uses another font, so every tab measures again.
 	local last

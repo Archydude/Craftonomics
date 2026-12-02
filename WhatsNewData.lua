@@ -2,10 +2,14 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.31.0",
+	version = "5.32.0",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.32.0",
+			"|cffffd100Neutral AH protection & separate price storage (WoW Forever / Classic):|r visiting, browsing, or scanning Goblin Neutral Auction Houses (Booty Bay, Gadgetzan, Everlook — detected reputation-safely by zone/subzone) now saves into a separate |cffffd100<Realm>-Neutral|r bucket instead of overwriting your faction AH prices and 60-day history, and skips auto-scan on open.",
+			"|cffffd100Neutral AH 15% cut & UI indicators:|r the |cffffd100Sell|r tab now calculates net proceeds using the |cffffd10015% Neutral AH cut|r (|cffffd1005%|r at faction AH), the Craftonomics AH window title shows |cffffd100Neutral AH (15% cut)|r, and the |cffffd100Prices|r tab displays Neutral AH scan status (accepting small Neutral AH scan counts without rejecting them as incomplete).",
+		},
 		{ "5.31.0",
 			"|cffffd100Recommended disposal on crafting panel:|r added a |cffffd100Recommended|r row comparing |cffffd100Auction House|r, |cffffd100Vendor|r, and |cffffd100Disenchant|r (|cffffd100Disenchant (or AH)|r / |cffffd100Disenchant (or Vendor)|r when disenchanting wins so players without Enchanting immediately see the best selling fallback, with a ranked hover breakdown), and shortened |cffffd100Sale proceeds (after fees)|r so the label no longer truncates when both AH cut and expected deposit are enabled.",
 			"|cffffd100Recipe list disposal icons:|r Blizzard's profession recipe list now shows a small icon beside each recipe's profit/cost/skill-up amount indicating whether to |cffffd100Auction|r, |cffffd100Vendor|r, or |cffffd100Disenchant|r (always shown on BoE gear when Show disenchant value is enabled; gated by knowing Disenchant on BoP items), with an icon legend on the title-bar toggle tooltip and live updates on |cffffd100SPELLS_CHANGED|r.",
@@ -46,11 +50,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "5.25.1",
 			"|cffffd100Fixed session craft counting and panel craft count while switching recipes:|r starting a multi-craft batch (such as |cffffd100Create All|r) and clicking another recipe while crafting now continues counting every completed craft and its profit in your |cffffd100Session|r total and |cffffd100Ledger|r, updates the panel's |cffffd100Crafts|r box to the running batch count, and restores the remaining count as it counts down if you switch back to the recipe while it is still crafting.",
-		},
-		{ "5.25.0",
-			"|cffffd100Craft Queue (WoW Forever):|r keep track of crafts you plan to make in a movable, resizable |cffffd100Craft Queue|r window — open it from the minimap button's right-click menu, by right-clicking the new |cffffd100Queue|r button on the crafting panel, or with |cffffd100/craftonomics queue|r. Add recipes from the panel or by right-clicking a row in |cffffd100Best crafts|r (separate from your shopping list), track live ready/bank/missing status and estimated profit, click any recipe in the list to jump to it with its remaining count pre-filled, let completed crafts count down and clear automatically, and click |cffffd100Shop for queue|r to add all missing materials across every planned craft to your shopping list at once.",
-			"|cffffd100Higher of market and lowest (TSM price):|r added |cffffd100Higher of market and lowest|r (|cffffd100max(dbmarket, dbminbuyout)|r) as a TSM price choice for materials and crafted items alongside |cffffd100Lower of market and lowest|r.",
-			"|cffffd100Fixed profession side-tab anchor error:|r fixed a Lua error (|cffffd100Cannot anchor to a region dependent on it|r) when opening the profession window alongside another addon that anchors its own side tab below Craftonomics' Best crafts side tab.",
 		},
 	},
 })

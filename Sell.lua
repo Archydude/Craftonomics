@@ -176,8 +176,9 @@ local function updateTotals()
 	local deposit = qty >= 1 and depositFor(selected, qty) or 0
 	local text = "Deposit: " .. exact(deposit)
 	if price > 0 and qty >= 1 then
-		text = text .. format("     You get: %s (%d%% cut)", exact(math.floor(price * qty * (1 - ns.AH_CUT))),
-			ns.AH_CUT * 100)
+		local cut = (Search and Search.CutRate and Search.CutRate()) or ns.AH_CUT
+		text = text .. format("     You get: %s (%d%% cut)", exact(math.floor(price * qty * (1 - cut))),
+			math.floor(cut * 100 + 0.5))
 	end
 	totalsText:SetText(text)
 

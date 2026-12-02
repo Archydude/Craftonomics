@@ -45,23 +45,19 @@ local CHECKED_WAIT = 0.5
 -- A key is the itemID, "itemID@itemLevel" for gear (as SavedPrices.SaleKey), or
 -- "p" and the species for a caged battle pet.
 -- CraftonomicsDB.vendorSeen[itemID] = what a vendor sells one for, in copper.
-local realm, save
-local prices, counts, days -- key -> lowest price, how many are up, day last seen
-local history              -- key -> { [day] = lowestPrice }
+-- Separate buckets keep faction AH ("<Realm>-<Faction>") isolated from Goblin Neutral AH
+-- ("<Realm>-Neutral"): visiting or scanning Booty Bay/Gadgetzan/Everlook never overwrites
+-- faction crafting prices.
+local buckets = {} -- "faction" | "neutral" -> { kind, realm, save, prices, counts, days, history, checkedAt, unsaved }
 local historyVersion = 0
--- The scan that's running: { items, rows, pages, seen, today, auto, disturbed }.
+-- The scan that's running: { items, rows, pages, seen, today, auto, disturbed, bucket, neutral }.
 -- `rows` is how many lines of the auction house's list it has read, `items` how
 -- many different items those were.
 local state
 -- What the last scan had to say, for the Prices tab.
 local lastMessage
--- Items looked up one by one since you logged in (see learned): key -> when,
--- as time() counts. Their prices are newer than the last full scan's. Not saved:
--- after that they're as old as that scan.
-local checkedAt = {}
--- Whether prices changed since they were last packed for saving, and whether
--- showing them is on its way.
-local unsaved, redrawDue = false, false
+-- Whether a faction redraw from single-item lookups is already scheduled.
+local redrawDue = false
 -- Who to tell when a scan starts, moves on or ends.
 local listeners = {}
 
@@ -69,10 +65,18 @@ local function today()
 	return math.floor(time() / 86400)
 end
 
+local function isNeutralAH()
+	return Search ~= nil and Search.IsNeutral ~= nil and Search.IsNeutral() or false
+end
+
+local function bucketKind(isNeutral)
+	return (not ns.QUALITY_CRAFTING and isNeutral) and "neutral" or "faction"
+end
+
 -- This realm's name for the save: connected realms share an auction house, so
 -- they share the first of their names. Where factions have their own auction
--- house (not Retail), the faction is part of it.
-local function realmName()
+-- house (not Retail), the faction or "Neutral" is part of it.
+local function realmName(isNeutral)
 	local here = GetNormalizedRealmName()
 	if not here then return end
 	local first = here
@@ -80,37 +84,53 @@ local function realmName()
 		name = name:gsub("[%s%-]", "")
 		if name < first then first = name end
 	end
-	if not ns.QUALITY_CRAFTING then first = first .. "-" .. (UnitFactionGroup("player") or "") end
+	if not ns.QUALITY_CRAFTING then
+		first = first .. "-" .. (isNeutral and "Neutral" or (UnitFactionGroup("player") or ""))
+	end
 	return first
 end
 
-local function recordHistory(key, day, price)
-	if not (key and day and price and price > 0) then return end
-	history = history or {}
-	local byDay = history[key]
+local function recordHistory(b, key, day, price)
+	if not (b and key and day and price and price > 0) then return end
+	b.history = b.history or {}
+	local byDay = b.history[key]
 	if not byDay then
 		byDay = {}
-		history[key] = byDay
+		b.history[key] = byDay
 	end
 	if not byDay[day] or price < byDay[day] then
 		byDay[day] = price
-		historyVersion = historyVersion + 1
+		if b.kind == "faction" then historyVersion = historyVersion + 1 end
 	end
 end
 
--- Unpacks this realm's saved prices, the first time they're needed.
-local function load()
-	if prices then return true end
-	realm = realm or realmName()
-	if not realm then return false end
+-- Unpacks a realm bucket's saved prices, the first time they're needed.
+local function loadBucket(isNeutral)
+	local kind = bucketKind(isNeutral)
+	local b = buckets[kind]
+	if b and b.prices then return b end
+	local realm = b and b.realm or realmName(kind == "neutral")
+	if not realm then return nil end
 	CraftonomicsDB.scanPrices = CraftonomicsDB.scanPrices or {}
-	save = CraftonomicsDB.scanPrices[realm]
-	prices, counts, days, history = {}, {}, {}, {}
+	local save = CraftonomicsDB.scanPrices[realm]
+	local prices, counts, days, history = {}, {}, {}, {}
 	if save and type(save.prices) == "string" then
 		for key, price, listed, day in save.prices:gmatch("([^,;]+),(%d+),(%d+),(%d+)") do
 			prices[key], counts[key], days[key] = tonumber(price), tonumber(listed), tonumber(day)
 		end
 	end
+	b = {
+		kind = kind,
+		realm = realm,
+		save = save,
+		prices = prices,
+		counts = counts,
+		days = days,
+		history = history,
+		checkedAt = b and b.checkedAt or {},
+		unsaved = false,
+	}
+	buckets[kind] = b
 	local cutoff = today() - HISTORY_DAYS + 1
 	if save and type(save.history) == "string" then
 		local base = tonumber(save.historyBase) or 0
@@ -128,23 +148,25 @@ local function load()
 	else
 		for key, price in pairs(prices) do
 			local day = days[key]
-			if day and day >= cutoff then recordHistory(key, day, price) end
+			if day and day >= cutoff then recordHistory(b, key, day, price) end
 		end
 	end
-	historyVersion = historyVersion + 1
-	return true
+	if kind == "faction" then historyVersion = historyVersion + 1 end
+	return b
 end
 
-local function pack()
+local function packBucket(b)
+	if not (b and b.realm and b.prices) then return end
 	local lines = {}
-	for key, price in pairs(prices) do
-		lines[#lines + 1] = format("%s,%.0f,%.0f,%.0f", key, price, counts[key] or 0, days[key] or 0)
+	for key, price in pairs(b.prices) do
+		lines[#lines + 1] = format("%s,%.0f,%.0f,%.0f", key, price, b.counts[key] or 0, b.days[key] or 0)
 	end
-	save = save or {}
+	local save = b.save or {}
+	b.save = save
 	save.prices = table.concat(lines, ";")
 	local cutoff = today() - HISTORY_DAYS + 1
 	local minDay
-	for key, byDay in pairs(history or {}) do
+	for key, byDay in pairs(b.history or {}) do
 		local kept = false
 		for day in pairs(byDay) do
 			if day >= cutoff then
@@ -154,11 +176,11 @@ local function pack()
 				byDay[day] = nil
 			end
 		end
-		if not kept then history[key] = nil end
+		if not kept then b.history[key] = nil end
 	end
 	if minDay then
 		local histLines = {}
-		for key, byDay in pairs(history) do
+		for key, byDay in pairs(b.history) do
 			local dayList = {}
 			for day in pairs(byDay) do dayList[#dayList + 1] = day end
 			table.sort(dayList)
@@ -172,7 +194,8 @@ local function pack()
 	else
 		save.history, save.historyBase = nil, nil
 	end
-	CraftonomicsDB.scanPrices[realm] = save
+	CraftonomicsDB.scanPrices[b.realm] = save
+	b.unsaved = false
 end
 
 local function tell()
@@ -191,24 +214,27 @@ local function redraw()
 end
 
 ---------------------------------------------------------------------------
--- Reading prices
+-- Reading prices (always from the faction AH bucket for crafting/pricing)
 ---------------------------------------------------------------------------
 
 -- Whether a scan has ever saved prices for this realm.
 function PriceScan.HasPrices()
-	return load() and next(prices) ~= nil
+	local b = loadBucket(false)
+	return b ~= nil and next(b.prices) ~= nil
 end
 
 -- What a material is listed for, in copper (nil when no scan has seen it).
 function PriceScan.Material(itemID)
-	return load() and prices[tostring(itemID)] or nil
+	local b = loadBucket(false)
+	return b and b.prices[tostring(itemID)] or nil
 end
 
 -- What a crafted item is listed for, in copper: gear by its item level.
 function PriceScan.Sale(link, itemID)
-	if not load() then return end
+	local b = loadBucket(false)
+	if not b then return end
 	local key = ns.SavedPrices.SaleKey(link, itemID)
-	return key and prices[key] or nil
+	return key and b.prices[key] or nil
 end
 
 -- What a vendor sells one for, in copper, from the vendors you've visited.
@@ -221,18 +247,21 @@ end
 -- price as new as that scan: an item nobody had up keeps the price of the last
 -- time it was seen.
 function PriceScan.MaterialInLastScan(itemID)
-	return load() and (counts[tostring(itemID)] or 0) > 0 or false
+	local b = loadBucket(false)
+	return b ~= nil and (b.counts[tostring(itemID)] or 0) > 0 or false
 end
 
 -- The same for a crafted item.
 function PriceScan.SaleInLastScan(link, itemID)
-	if not load() then return false end
+	local b = loadBucket(false)
+	if not b then return false end
 	local key = ns.SavedPrices.SaleKey(link, itemID)
-	return key ~= nil and (counts[key] or 0) > 0
+	return key ~= nil and (b.counts[key] or 0) > 0
 end
 
 local function checkedSeconds(key)
-	local at = key and checkedAt[key]
+	local b = loadBucket(false)
+	local at = b and key and b.checkedAt[key]
 	return at and math.max(time() - at, 0) or nil
 end
 
@@ -248,9 +277,11 @@ function PriceScan.SaleChecked(link, itemID)
 end
 
 -- How many seconds ago the last full scan ended, or nil when there never was one.
-function PriceScan.Seconds()
-	if not load() or not (save and save.time) then return end
-	return math.max(time() - save.time, 0)
+-- Pass `neutral = true` to inspect the Goblin Neutral AH bucket.
+function PriceScan.Seconds(neutral)
+	local b = loadBucket(neutral)
+	if not (b and b.save and b.save.time) then return end
+	return math.max(time() - b.save.time, 0)
 end
 
 -- How many days ago the last full scan ended (0 is within a day), or false when
@@ -260,13 +291,15 @@ function PriceScan.Age()
 	return seconds and math.floor(seconds / 86400) or false
 end
 
--- How many items the last full scan found.
-function PriceScan.Count()
-	return load() and save and save.count or 0
+-- How many items the last full scan found. Pass `neutral = true` for Neutral AH.
+function PriceScan.Count(neutral)
+	local b = loadBucket(neutral)
+	return b and b.save and b.save.count or 0
 end
 
 local function keyAge(key)
-	local day = key and days[key]
+	local b = loadBucket(false)
+	local day = b and key and b.days[key]
 	if not day then return false end
 	local age = today() - day
 	return age < OLD_DAYS and math.max(age, 0) or false
@@ -275,21 +308,22 @@ end
 -- How many days ago a scan last saw the material (0 is today), or false when
 -- that's over three weeks or never.
 function PriceScan.MaterialAge(itemID)
-	return load() and keyAge(tostring(itemID)) or false
+	return keyAge(tostring(itemID))
 end
 
 -- The same for a crafted item.
 function PriceScan.SaleAge(link)
-	return load() and keyAge(ns.SavedPrices.SaleKey(link)) or false
+	return keyAge(ns.SavedPrices.SaleKey(link))
 end
 
 -- How many of an item were up in the last full scan, and how many days ago that
 -- was; nil when no scan has seen it.
 function PriceScan.Listed(link)
-	if not load() then return end
+	local b = loadBucket(false)
+	if not b then return end
 	local key = ns.SavedPrices.SaleKey(link)
-	if not (key and days[key]) then return end
-	return counts[key] or 0, PriceScan.Age() or 0
+	if not (key and b.days[key]) then return end
+	return b.counts[key] or 0, PriceScan.Age() or 0
 end
 
 function PriceScan.HistoryVersion()
@@ -298,15 +332,17 @@ end
 
 -- Whether any daily price history is stored for this realm.
 function PriceScan.HasHistory()
-	return load() and next(history) ~= nil
+	local b = loadBucket(false)
+	return b ~= nil and next(b.history) ~= nil
 end
 
--- How many distinct days of price history are recorded for this realm.
-function PriceScan.HistoryDays()
-	if not load() then return 0 end
+-- How many distinct days of price history are recorded for this realm (or Neutral AH).
+function PriceScan.HistoryDays(neutral)
+	local b = loadBucket(neutral)
+	if not b then return 0 end
 	local cutoff = today() - HISTORY_DAYS + 1
 	local seen, count = {}, 0
-	for _, byDay in pairs(history) do
+	for _, byDay in pairs(b.history) do
 		for day in pairs(byDay) do
 			if day >= cutoff and not seen[day] then
 				seen[day] = true
@@ -319,17 +355,19 @@ end
 
 -- Map of day -> lowest price (in copper) for a crafted item or material, plus today's day index.
 function PriceScan.History(link, itemID)
-	if not load() then return end
+	local b = loadBucket(false)
+	if not b then return end
 	local key = link and ns.SavedPrices and ns.SavedPrices.SaleKey(link, itemID)
 		or (itemID and tostring(itemID))
 		or (link and link:match("item:(%d+)"))
-	return key and history[key] or nil, today()
+	return key and b.history[key] or nil, today()
 end
 
 -- Map of day -> lowest price (in copper) for a material itemID, plus today's day index.
 function PriceScan.MaterialHistory(itemID)
-	if not load() or not itemID then return end
-	return history[tostring(itemID)] or nil, today()
+	local b = loadBucket(false)
+	if not (b and itemID) then return end
+	return b.history[tostring(itemID)] or nil, today()
 end
 
 ---------------------------------------------------------------------------
@@ -338,14 +376,15 @@ end
 
 -- Notes one price under a key: the lowest of everything seen under it this scan.
 local function note(key, price, listed)
+	local b = state.bucket
 	if state.seen[key] then
-		if price < prices[key] then prices[key] = price end
-		counts[key] = counts[key] + listed
+		if price < b.prices[key] then b.prices[key] = price end
+		b.counts[key] = b.counts[key] + listed
 	else
 		state.seen[key] = true
 		-- Gear is counted once, by its own ID, not once more for each item level.
 		if not key:find("@", 1, true) then state.items = state.items + 1 end
-		prices[key], counts[key], days[key] = price, listed, state.today
+		b.prices[key], b.counts[key], b.days[key] = price, listed, state.today
 	end
 end
 
@@ -377,40 +416,54 @@ end
 local function finish(problem)
 	if not state then return end
 	local done = state
+	local b = done.bucket
 	state = nil
 	Search.Drop(OWNER)
 	Search.onBrowseAdded, Search.onBrowseReplaced = nil, nil
 	if not problem and done.disturbed then
 		problem = "Another search got in the way, so some items were missed. Scan again for the rest."
 	end
-	if not problem and done.items < SHRINK_LIMIT * (save and save.count or 0) then
-		problem = "The scan found far fewer items than the last one, so it wasn't counted. Scan again."
-	elseif not problem and done.items < MIN_FULL then
-		problem = "The scan found very few items, so it wasn't counted. Scan again."
+	-- Neutral AH frequently has fewer than MIN_FULL items and volatile counts; accept
+	-- any undisturbed scan there without shrinking/minimum rejections.
+	if not done.neutral then
+		if not problem and done.items < SHRINK_LIMIT * (b.save and b.save.count or 0) then
+			problem = "The scan found far fewer items than the last one, so it wasn't counted. Scan again."
+		elseif not problem and done.items < MIN_FULL then
+			problem = "The scan found very few items, so it wasn't counted. Scan again."
+		end
 	end
 	if not problem then
-		for key, day in pairs(days) do
+		for key, day in pairs(b.days) do
 			if not done.seen[key] then
 				if done.today - day > KEEP_DAYS then
-					prices[key], counts[key], days[key] = nil, nil, nil
+					b.prices[key], b.counts[key], b.days[key] = nil, nil, nil
 				else
-					counts[key] = 0
+					b.counts[key] = 0
 				end
 			end
 		end
-		save = save or {}
-		save.time, save.count = time(), done.items
+		b.save = b.save or {}
+		b.save.time, b.save.count = time(), done.items
 	end
-	if done.items > 0 then
-		for key in pairs(done.seen) do recordHistory(key, done.today, prices[key]) end
-		pack()
+	if done.items > 0 or (not problem and done.neutral) then
+		for key in pairs(done.seen) do recordHistory(b, key, done.today, b.prices[key]) end
+		packBucket(b)
 	end
-	lastMessage = problem or format("Scan done: %s items.", BreakUpLargeNumbers(done.items))
-	if done.auto or not problem then
-		ns.Shopping.Say(problem and ns.Color("warning", "Price scan: " .. problem)
-			or format("Price scan done: %s items.", BreakUpLargeNumbers(done.items)))
+	if done.neutral then
+		lastMessage = problem or format("Neutral AH scan done: %s items (saved separately).",
+			BreakUpLargeNumbers(done.items))
+		if done.auto or not problem then
+			ns.Shopping.Say(problem and ns.Color("warning", "Neutral AH price scan: " .. problem)
+				or format("Neutral AH price scan done: %s items (saved separately).", BreakUpLargeNumbers(done.items)))
+		end
+	else
+		lastMessage = problem or format("Scan done: %s items.", BreakUpLargeNumbers(done.items))
+		if done.auto or not problem then
+			ns.Shopping.Say(problem and ns.Color("warning", "Price scan: " .. problem)
+				or format("Price scan done: %s items.", BreakUpLargeNumbers(done.items)))
+		end
+		redraw()
 	end
-	redraw()
 	tell()
 end
 
@@ -421,14 +474,16 @@ end
 -- Gear has a price for each item level; its own ID only gets one when the
 -- listings were of every level (`allLevels`).
 local function learned(itemKey, rows, allLevels)
-	if not (itemKey and rows[1] and load()) then return end
+	local isNeutral = isNeutralAH()
+	local b = itemKey and rows[1] and loadBucket(isNeutral)
+	if not b then return end
 	local now, day, changed = time(), today(), false
 	local function set(key, price, listed)
-		if prices[key] ~= price then changed = true end
-		prices[key], days[key], checkedAt[key] = price, day, now
+		if b.prices[key] ~= price then changed = true end
+		b.prices[key], b.days[key], b.checkedAt[key] = price, day, now
 		-- Only the cheapest listings were read, so a higher count from a scan stays.
-		counts[key] = math.max(counts[key] or 0, listed, 1)
-		recordHistory(key, day, price)
+		b.counts[key] = math.max(b.counts[key] or 0, listed, 1)
+		recordHistory(b, key, day, price)
 	end
 	local lowest, total, byLevel = nil, 0, {}
 	for _, row in ipairs(rows) do
@@ -453,8 +508,19 @@ local function learned(itemKey, rows, allLevels)
 		for level, seen in pairs(byLevel) do set(itemKey.itemID .. "@" .. level, seen.price, seen.listed) end
 		if allLevels or next(byLevel) == nil then set(tostring(itemKey.itemID), lowest, total) end
 	end
-	unsaved = true
-	if not changed or redrawDue then return end
+	b.unsaved = true
+	if not changed then return end
+	if isNeutral then
+		if ns.Sell and ns.Sell.Redraw and not redrawDue then
+			redrawDue = true
+			C_Timer.After(CHECKED_WAIT, function()
+				redrawDue = false
+				if ns.Sell and ns.Sell.Redraw then ns.Sell.Redraw() end
+			end)
+		end
+		return
+	end
+	if redrawDue then return end
 	redrawDue = true
 	C_Timer.After(CHECKED_WAIT, function()
 		redrawDue = false
@@ -498,8 +564,11 @@ end
 function PriceScan.Start(auto)
 	if state then return false, "A scan is already running." end
 	if not Search.IsOpen() then return false, "Open the auction house to scan." end
-	if not load() then return false, "The game hasn't said which realm this is yet. Try again in a moment." end
-	state = { items = 0, rows = 0, pages = 0, seen = {}, today = today(), auto = auto or false, disturbed = false }
+	local isNeutral = isNeutralAH()
+	local b = loadBucket(isNeutral)
+	if not b then return false, "The game hasn't said which realm this is yet. Try again in a moment." end
+	state = { items = 0, rows = 0, pages = 0, seen = {}, today = today(), auto = auto or false,
+		disturbed = false, bucket = b, neutral = isNeutral }
 	lastMessage = nil
 	Search.Browse(OWNER, false, function(results)
 		if not state then return end
@@ -533,8 +602,10 @@ function PriceScan.Watch(listener)
 end
 
 -- Whether the scan that starts by itself is due: the option is on, scanning is
--- Craftonomics' to do (see Prices.ScansItself), and the last one is old enough.
+-- Craftonomics' to do (see Prices.ScansItself), we're not at a Neutral AH, and
+-- the last one is old enough.
 local function autoDue()
+	if isNeutralAH() then return false end
 	if not ns.db.autoScan or not ns.Prices.ScansItself() then return false end
 	local seconds = PriceScan.Seconds()
 	return not seconds or seconds >= AUTO_EVERY
@@ -543,15 +614,24 @@ end
 -- Testing: where the scan stands.
 function PriceScan.Explain()
 	local say = ns.Shopping.Say
-	load()
+	local b = loadBucket(false)
 	local known = 0
-	for _ in pairs(prices or {}) do known = known + 1 end
-	say(format("Testing: realm %s, %d prices known, last full scan %s (%s items). Price source: %s.", tostring(realm),
-		known, tostring(save and save.time and date("%Y-%m-%d %H:%M", save.time)), tostring(save and save.count),
-		tostring(ns.Prices.Scanner())))
+	for _ in pairs(b and b.prices or {}) do known = known + 1 end
+	say(format("Testing: realm %s, %d prices known, last full scan %s (%s items). Price source: %s.",
+		tostring(b and b.realm), known, tostring(b and b.save and b.save.time and date("%Y-%m-%d %H:%M", b.save.time)),
+		tostring(b and b.save and b.save.count), tostring(ns.Prices.Scanner())))
+	if isNeutralAH() or buckets.neutral then
+		local nb = loadBucket(true)
+		local nKnown = 0
+		for _ in pairs(nb and nb.prices or {}) do nKnown = nKnown + 1 end
+		say(format("  Neutral AH: realm %s, %d prices known, last scan %s (%s items).",
+			tostring(nb and nb.realm), nKnown,
+			tostring(nb and nb.save and nb.save.time and date("%Y-%m-%d %H:%M", nb.save.time)),
+			tostring(nb and nb.save and nb.save.count)))
+	end
 	if state then
-		say(format("  Scanning: %d items, %d lines in %d pages, disturbed %s.", state.items, state.rows, state.pages,
-			tostring(state.disturbed)))
+		say(format("  Scanning: %d items, %d lines in %d pages, disturbed %s, neutral %s.", state.items, state.rows,
+			state.pages, tostring(state.disturbed), tostring(state.neutral)))
 	end
 	say(format("  Last message: %s. Last problem: %s.", tostring(lastMessage), tostring(Search.lastProblem)))
 end
@@ -583,9 +663,10 @@ events:SetScript("OnEvent", function(_, event)
 		readVendor()
 	elseif event == "AUCTION_HOUSE_CLOSED" then
 		if state then finish("The scan stopped when the auction house closed. The prices it read so far are kept.") end
-		-- The prices looked up one by one go into the save.
-		if unsaved and prices then pack() end
-		unsaved = false
+		-- The prices looked up one by one go into their own bucket's save.
+		for _, b in pairs(buckets) do
+			if b.unsaved and b.prices then packBucket(b) end
+		end
 	else
 		C_Timer.After(AUTO_DELAY, function()
 			if Search.IsOpen() and not state and ns.db and autoDue() then PriceScan.Start(true) end
