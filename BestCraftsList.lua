@@ -33,9 +33,10 @@ local LEDGER_SIZE = 20      -- the Ledger button on the panel
 local LEDGER_RIGHT = 46     -- panel's right edge to the button (room for its gear and close button)
 local LEDGER_TOP = 5        -- panel's top edge to the button
 local LEDGER_GAP = 6        -- the button to the panel's title
-local TAB_TEXT_ROOM = 40    -- the Best crafts tab's width beyond its label
-local TAB_GAP = 2           -- the tab before it to the Best crafts tab
-local SIDE_TAB_GAP = 2      -- Forever: the side tab above it to the Best crafts side tab, as Blizzard's
+local SIDE_TAB_GAP = 2      -- the side tab above it to the Best crafts side tab, as Blizzard's
+local SIDE_TAB_X, SIDE_TAB_Y = -2, -52 -- Retail: top-right side tab offset on ProfessionsFrame
+local SIDE_TAB_ICON_SIZE = 24 -- Retail: LargeSideTabButtonTemplate doesn't fill the button automatically
+local SIDE_TAB_RECHECK = 0.5  -- recheck after ProfessionsFrame shows in case ATT creates ProfessionsFrameTabSideBar after us
 local LEDGER_ICON = "Interface\\Icons\\INV_Misc_Book_09"
 local SIDE_TAB_ICON = "Interface\\AddOns\\Craftonomics\\Media\\logo" -- the addon's logo
 local RESIZE_UP = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up"
@@ -1640,7 +1641,7 @@ function BestCraftsList.Show(skillLine)
 	createList()
 	ensureWatch()
 	local can = canShow()
-	local openProf = can and ns.Blizzard.ShownBaseProfession() or nil
+	local openProf = (can or ns.Blizzard.IsOwnProfession()) and ns.Blizzard.ShownBaseProfession() or nil
 	if skillLine then
 		ns.db.bestAllCharacters = false
 		if ns.BestCrafts.Select then ns.BestCrafts.Select(skillLine) end
@@ -1701,6 +1702,48 @@ end
 
 local itemBestButton, updateItemButton
 
+-- Lights the side button or not, and keeps the Craftonomics logo intact (Retail's
+-- LargeSideTabButtonTemplate blanks its icon and size when toggled).
+local function lightSideTab(tab, lit)
+	if not tab then return end
+	if tab.SetChecked then tab:SetChecked(lit) end
+	if not tab.Icon then return end
+	tab.Icon:SetTexture(SIDE_TAB_ICON)
+	if tab.SetFillToInterior then
+		tab:SetFillToInterior(true)
+	elseif tab.Icon.SetSize then
+		tab.Icon:SetSize(SIDE_TAB_ICON_SIZE, SIDE_TAB_ICON_SIZE)
+	end
+end
+
+local function professionsSideBar()
+	local bar = _G.ProfessionsFrameTabSideBar
+	if type(bar) == "table" and type(bar.Tabs) == "table" then return bar, tIndexOf(bar.Tabs, listTab) end
+end
+
+local function placeRetailSideTab()
+	if not (listTab and ProfessionsFrame) then return end
+	local parent, above = ProfessionsFrame, nil
+	pcall(function()
+		local bar, mine = professionsSideBar()
+		if not bar then return end
+		if not mine then
+			bar.Tabs[#bar.Tabs + 1] = listTab
+			mine = #bar.Tabs
+		end
+		parent, above = bar, mine > 1 and bar.Tabs[mine - 1] or nil
+	end)
+	if listTab.sideParent == parent and listTab.before == above then return end
+	if listTab.SetParent and listTab.sideParent ~= parent then pcall(listTab.SetParent, listTab, parent) end
+	listTab:ClearAllPoints()
+	if above then
+		listTab:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -SIDE_TAB_GAP)
+	else
+		listTab:SetPoint("TOPLEFT", parent, "TOPRIGHT", SIDE_TAB_X, SIDE_TAB_Y)
+	end
+	listTab.sideParent, listTab.before = parent, above
+end
+
 -- Shows the tab with the profession's own tabs, selected while the window is open,
 -- and the panel's Ledger button on the crafting page and your crafting orders.
 function BestCraftsList.UpdateTab()
@@ -1710,11 +1753,18 @@ function BestCraftsList.UpdateTab()
 	ledgerButton:SetShown((page == "craft" and canShow()) or (page == "order" and own))
 	if updateItemButton then updateItemButton() end
 	local open = list ~= nil and list:IsShown()
+	if listTab.retailSide then
+		listTab:SetShown(own)
+		if listTab.checked ~= open then listTab.checked = open end
+		lightSideTab(listTab, open)
+		placeRetailSideTab()
+		return
+	end
 	if listTab.side then
 		listTab:SetShown(canShow())
 		if listTab.checked ~= open then
 			listTab.checked = open
-			listTab:SetChecked(open)
+			lightSideTab(listTab, open)
 		end
 		local above = ns.Blizzard.LastSideTab(listTab)
 		if listTab.before ~= above and above then
@@ -1729,14 +1779,6 @@ function BestCraftsList.UpdateTab()
 			end
 		end
 		return
-	end
-	listTab:SetShown(own and ns.Blizzard.TabsShown())
-	if listTab.isSelected ~= open then listTab:SetTabSelected(open) end
-	local before = ns.Blizzard.LastTab(listTab)
-	if listTab.before ~= before then
-		listTab.before = before
-		listTab:ClearAllPoints()
-		listTab:SetPoint("TOPLEFT", before, "TOPRIGHT", TAB_GAP, 0)
 	end
 end
 
@@ -1861,38 +1903,51 @@ local function showTabTooltip(self)
 	GameTooltip:Show()
 end
 
--- Forever's profession window has no tab bar: a side tab under its profession
--- tabs instead. A click opens the window, or closes it when it's open.
-local function createSideTab()
-	listTab = CreateFrame("Frame", nil, ProfessionsFrame, "LargeSideTabButtonTemplate")
+-- Side button on the profession window's right edge (Retail joins All The Things'
+-- ProfessionsFrameTabSideBar when present; WoW Forever stacks under its profession tabs).
+-- A click opens the Best crafts window, or closes it when it's open.
+local function createSideTab(retail)
+	listTab = CreateFrame("Frame", "CraftonomicsBestCraftsSideTab", ProfessionsFrame, "LargeSideTabButtonTemplate")
 	listTab.side = true
-	listTab.Icon:SetTexture(SIDE_TAB_ICON)
-	listTab:SetFillToInterior(true)
+	listTab.retailSide = retail == true
+	listTab.tooltipText = "Best crafts"
 	listTab.checked = false
-	listTab:SetChecked(false)
+	lightSideTab(listTab, false)
 	listTab:Hide()
-	listTab:SetCustomOnMouseUpHandler(function(_, button, upInside)
+	local function onMouseUp(_, button, upInside)
 		if button ~= "LeftButton" or upInside == false then return end
 		if list and list:IsShown() then BestCraftsList.Hide() else openFromTab() end
-	end)
+		if retail then
+			lightSideTab(listTab, list ~= nil and list:IsShown())
+			C_Timer.After(0, function()
+				lightSideTab(listTab, list ~= nil and list:IsShown())
+			end)
+		end
+	end
+	if listTab.SetCustomOnMouseUpHandler then
+		listTab:SetCustomOnMouseUpHandler(onMouseUp)
+	else
+		listTab:SetScript("OnMouseUp", onMouseUp)
+	end
 	listTab:SetScript("OnEnter", showTabTooltip)
 	listTab:SetScript("OnLeave", GameTooltip_Hide)
-	ns.Blizzard.WatchSideTabs(rescanSoon, BestCraftsList.UpdateTab)
+	if retail then
+		if ns.Blizzard.WatchTabs then ns.Blizzard.WatchTabs(BestCraftsList.UpdateTab, BestCraftsList.UpdateTab) end
+		if ProfessionsFrame and ProfessionsFrame.HookScript then
+			ProfessionsFrame:HookScript("OnShow", function()
+				BestCraftsList.UpdateTab()
+				C_Timer.After(SIDE_TAB_RECHECK, BestCraftsList.UpdateTab)
+			end)
+		end
+		C_Timer.After(SIDE_TAB_RECHECK, BestCraftsList.UpdateTab)
+	else
+		ns.Blizzard.WatchSideTabs(rescanSoon, BestCraftsList.UpdateTab)
+	end
 end
 
--- The tab after the profession window's own.
+-- The tab on the profession window's right side.
 local function createTab()
-	if not ns.Blizzard.HasTabBar() then return createSideTab() end
-	listTab = CreateFrame("Button", nil, ProfessionsFrame, "TabSystemButtonArtTemplate")
-	listTab.selectedFontObject, listTab.unselectedFontObject = GameFontHighlight, GameFontNormal
-	listTab:SetText("Best crafts")
-	listTab:SetTabSelected(false)
-	listTab:SetSize(listTab.Text:GetStringWidth() + TAB_TEXT_ROOM, ns.Blizzard.RecipesTab():GetHeight())
-	listTab:Hide()
-	listTab:SetScript("OnClick", openFromTab)
-	listTab:SetScript("OnEnter", showTabTooltip)
-	listTab:SetScript("OnLeave", GameTooltip_Hide)
-	ns.Blizzard.WatchTabs(BestCraftsList.UpdateTab, BestCraftsList.UpdateTab)
+	createSideTab(ns.Blizzard.HasTabBar())
 end
 
 -- The button at the top of the panel, left of its gear.
@@ -1952,6 +2007,7 @@ function BestCraftsList.Init()
 	createTab()
 	createLedgerButton()
 	createItemBestButton()
+	BestCraftsList.UpdateTab()
 	updateItemButton()
 	ns.Blizzard.WatchCraftingPage(onSelectRecipe, onLayout)
 	ns.Panel.Refresh()

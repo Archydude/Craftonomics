@@ -68,17 +68,23 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.32.0.zip` (Retail `12.1.5`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.33.0.zip` (Retail `12.1.5` / `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.32.0
+Craftonomics 5.33.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.33.0
+- **Best crafts side button on Retail:** replaced the bottom **Best crafts** tab on Retail's profession window with a right-side Craftonomics icon button matching WoW Forever and All The Things (stacking under All The Things' `ProfessionsFrameTabSideBar` when present), avoiding bottom-tab collisions with TSM and staying accessible on **Recipes**, **Specializations**, and **Crafting Orders**.
+- **Fixed recipe & Back navigation when filtered:** clicking a crafted material in the Craftonomics panel (or clicking **Back**) now opens the target recipe even when it is hidden by active list filters, inside a collapsed category, in minimized view, or still loading after switching professions — without clearing your filters.
+- **Fixed `ADDON_ACTION_FORBIDDEN` when clicking Treatises in bags (Retail):** removed the `C_Container.UseContainerItem` hook in `Gone.lua` that tainted protected bag clicks; patron and Moxie bag opens continue to be tracked taint-free via `ITEM_LOCK_CHANGED`, loot events, `CHAT_MSG_LOOT`, and inventory deltas.
+- **Interface update:** added Retail `12.1.7` (`120107`) alongside `12.1.5` and WoW Forever `1.60.1`.
+
 5.32.0
 - **Neutral AH protection & separate price storage (WoW Forever / Classic):** visiting, browsing, or scanning Goblin Neutral Auction Houses (Booty Bay, Gadgetzan, Everlook — detected reputation-safely by zone/subzone) now saves into a separate `<Realm>-Neutral` bucket instead of overwriting your faction AH prices and 60-day history, and skips auto-scan on open.
 - **Neutral AH 15% cut & UI indicators:** the **Sell** tab now calculates net proceeds using the **15% Neutral AH cut** (`5%` at faction AH), the Craftonomics AH window title shows `Neutral AH (15% cut)`, and the **Prices** tab displays Neutral AH scan status (accepting small Neutral AH scan counts without rejecting them as incomplete).

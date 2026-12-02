@@ -868,18 +868,87 @@ function Blizzard.WatchWindowClosed(onClosed)
 	end)
 end
 
--- Shows a recipe on the crafting page, as a recipe link does.
+local function hasShownCheck(page)
+	local form = page and page.SchematicForm
+	return form ~= nil and form.GetRecipeInfo ~= nil
+end
+
+local function isShownRecipe(page, recipeID)
+	local form = page and page.SchematicForm
+	local current = form and form.GetRecipeInfo and form:GetRecipeInfo()
+	return current ~= nil and current.recipeID == recipeID
+end
+
+-- When opening a recipe that is hidden by filters or a collapsed category, clear any
+-- stale row highlight in the list so the previous recipe isn't left selected.
+local function clearListSelection(list)
+	if not list then return end
+	if list.ClearSelectedRecipe then pcall(list.ClearSelectedRecipe, list) end
+	if list.selectionBehavior and list.selectionBehavior.ClearSelections then
+		pcall(list.selectionBehavior.ClearSelections, list.selectionBehavior)
+	end
+end
+
+local function selectDirect(page, list, info, keepSelection)
+	if not (page and info) then return false end
+	if not keepSelection then clearListSelection(list) end
+	if page.SelectRecipe then
+		pcall(page.SelectRecipe, page, info, true)
+		if isShownRecipe(page, info.recipeID) then return true end
+	end
+	if EventRegistry and EventRegistry.TriggerEvent then
+		pcall(EventRegistry.TriggerEvent, EventRegistry, "ProfessionsRecipeListMixin.Event.OnRecipeSelected", info, list)
+		if isShownRecipe(page, info.recipeID) then return true end
+	end
+	if page.SchematicForm and page.SchematicForm.Init then
+		pcall(page.SchematicForm.Init, page.SchematicForm, info)
+		if isShownRecipe(page, info.recipeID) then
+			if page.ValidateControls then pcall(page.ValidateControls, page) end
+			return true
+		end
+	end
+	return false
+end
+
+local function sameExpansion(recipeID)
+	local part = C_TradeSkillUI.GetProfessionInfoByRecipeID and C_TradeSkillUI.GetProfessionInfoByRecipeID(recipeID)
+	local child = C_TradeSkillUI.GetChildProfessionInfo and C_TradeSkillUI.GetChildProfessionInfo()
+	return part ~= nil and child ~= nil and part.professionID ~= nil and part.professionID > 0
+		and part.professionID == child.professionID
+end
+
+-- Shows a recipe on the crafting page, as a recipe link does. Returns false if the
+-- profession window isn't ready with that recipe yet (so OpenRecipe can retry).
 function Blizzard.ShowRecipe(recipeID)
+	local page = ProfessionsFrame and ProfessionsFrame.CraftingPage
+	local list = page and page.RecipeList
+	local info = C_TradeSkillUI.GetRecipeInfo and C_TradeSkillUI.GetRecipeInfo(recipeID)
 	-- WoW Forever's window takes a recipe of the profession it shows for one of
 	-- another profession (its recipes belong to a part of it with an ID of its own)
-	-- and waits for a switch that never comes. So there it's picked in the recipe
-	-- list, as a click on it does, and scrolled to.
+	-- and waits for a switch that never comes. Pick it in the recipe list when
+	-- visible, verify SchematicForm actually switched (RecipeList:SelectRecipe is a
+	-- no-op when going Back to a still-selected row), and otherwise select it directly.
 	if not Blizzard.HasTabBar() then
-		local info = C_TradeSkillUI.GetRecipeInfo(recipeID)
-		local list = ProfessionsFrame.CraftingPage.RecipeList
-		if info and list:IsShown() and list.SelectRecipe and list:SelectRecipe(info, true) then return end
+		if not info then return false end
+		local listed = false
+		if list and list:IsShown() and list.SelectRecipe then
+			local ok, picked = pcall(list.SelectRecipe, list, info, true)
+			listed = ok and picked and true or false
+			if ok and (hasShownCheck(page) and isShownRecipe(page, info.recipeID)
+				or (not hasShownCheck(page) and picked)) then
+				return true
+			end
+		end
+		if selectDirect(page, list, info, listed) then return true end
+		C_TradeSkillUI.OpenRecipe(recipeID)
+		return true
 	end
+	local activeExpansion = sameExpansion(recipeID)
 	C_TradeSkillUI.OpenRecipe(recipeID)
+	if activeExpansion and info and not isShownRecipe(page, info.recipeID) then
+		selectDirect(page, list, info)
+	end
+	return true
 end
 
 -- How often, and how many times, a profession that was just opened is looked at
@@ -904,19 +973,22 @@ function Blizzard.OpenRecipe(recipeID, professionID)
 	local windowShown = Blizzard.IsLoaded() and ProfessionsFrame:IsShown() and Blizzard.IsOwnProfession()
 	if windowShown and (not professionID or Blizzard.ShownBaseProfession() == professionID) then
 		if not Blizzard.ShowsRecipeList() then Blizzard.ShowRecipesTab() end
-		Blizzard.ShowRecipe(recipeID)
-		return true
+		return Blizzard.ShowRecipe(recipeID)
 	end
 	if professionID then
 		if not C_TradeSkillUI.OpenTradeSkill(professionID) then return false end
 		local tries = 0
 		local function try()
 			tries = tries + 1
+			local page = ProfessionsFrame and ProfessionsFrame.CraftingPage
 			local ready = Blizzard.IsLoaded() and ProfessionsFrame:IsShown()
 				and Blizzard.ShownBaseProfession() == professionID
 			if ready and not Blizzard.ShowsRecipeList() then Blizzard.ShowRecipesTab() end
-			if ready and Blizzard.ShowsRecipeList() then
-				Blizzard.ShowRecipe(recipeID)
+			local pageReady = ready and (Blizzard.ShowsRecipeList()
+				or (page and page:IsVisible() and (not Blizzard.HasTabBar()
+					or (ProfessionsUtil and ProfessionsUtil.IsCraftingMinimized and ProfessionsUtil.IsCraftingMinimized()))))
+			if pageReady and Blizzard.ShowRecipe(recipeID) then
+				return
 			elseif tries < RECIPE_TRIES then
 				C_Timer.After(RECIPE_RETRY, try)
 			end

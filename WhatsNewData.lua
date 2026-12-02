@@ -2,10 +2,16 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.32.0",
+	version = "5.33.0",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.33.0",
+			"|cffffd100Best crafts side button on Retail:|r replaced the bottom |cffffd100Best crafts|r tab on Retail's profession window with a right-side Craftonomics icon button matching WoW Forever and All The Things (stacking under All The Things' |cffffd100ProfessionsFrameTabSideBar|r when present), avoiding bottom-tab collisions with TSM and staying accessible on |cffffd100Recipes|r, |cffffd100Specializations|r, and |cffffd100Crafting Orders|r.",
+			"|cffffd100Fixed recipe & Back navigation when filtered:|r clicking a crafted material in the Craftonomics panel (or clicking |cffffd100Back|r) now opens the target recipe even when it is hidden by active list filters, inside a collapsed category, in minimized view, or still loading after switching professions — without clearing your filters.",
+			"|cffffd100Fixed |cffffd100ADDON_ACTION_FORBIDDEN|r when clicking Treatises in bags (Retail):|r removed the |cffffd100C_Container.UseContainerItem|r hook in |cffffd100Gone.lua|r that tainted protected bag clicks; patron and Moxie bag opens continue to be tracked taint-free via |cffffd100ITEM_LOCK_CHANGED|r, loot events, |cffffd100CHAT_MSG_LOOT|r, and inventory deltas.",
+			"|cffffd100Interface update:|r added Retail |cffffd10012.1.7|r (|cffffd100120107|r) alongside |cffffd10012.1.5|r and WoW Forever |cffffd1001.60.1|r.",
+		},
 		{ "5.32.0",
 			"|cffffd100Neutral AH protection & separate price storage (WoW Forever / Classic):|r visiting, browsing, or scanning Goblin Neutral Auction Houses (Booty Bay, Gadgetzan, Everlook — detected reputation-safely by zone/subzone) now saves into a separate |cffffd100<Realm>-Neutral|r bucket instead of overwriting your faction AH prices and 60-day history, and skips auto-scan on open.",
 			"|cffffd100Neutral AH 15% cut & UI indicators:|r the |cffffd100Sell|r tab now calculates net proceeds using the |cffffd10015% Neutral AH cut|r (|cffffd1005%|r at faction AH), the Craftonomics AH window title shows |cffffd100Neutral AH (15% cut)|r, and the |cffffd100Prices|r tab displays Neutral AH scan status (accepting small Neutral AH scan counts without rejecting them as incomplete).",
@@ -47,9 +53,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 			"|cffffd100Minimum sale rate for Best Craft tooltip:|r added a |cffffd100Minimum sale rate for best craft|r (|cffffd100Off|r / |cffffd1001%–100%|r) slider under |cffffd100Options > Tooltips|r so |cffffd100Best Craft|r skips unrated or slow-selling recipes below your threshold.",
 			"|cffffd100Fixed Market Value tooltip with non-market TSM prices:|r |cffffd100Show market value|r now displays |cffffd100TSM Market Value|r alongside |cffffd100TSM Lowest Auction|r (or any non-market TSM auction price) instead of hiding it whenever TSM is active.",
 			"|cffffd100Fixed OneForAll title-bar button conflict:|r raised the |cffffd100Craftonomics|r and |cffffd100List: Profit|r title-bar buttons above |cffffd100ProfessionsFrame.TitleContainer|r so movable-window addons like |cffffd100OneForAll|r no longer swallow clicks and hovers on them.",
-		},
-		{ "5.25.1",
-			"|cffffd100Fixed session craft counting and panel craft count while switching recipes:|r starting a multi-craft batch (such as |cffffd100Create All|r) and clicking another recipe while crafting now continues counting every completed craft and its profit in your |cffffd100Session|r total and |cffffd100Ledger|r, updates the panel's |cffffd100Crafts|r box to the running batch count, and restores the remaining count as it counts down if you switch back to the recipe while it is still crafting.",
 		},
 	},
 })

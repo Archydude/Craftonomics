@@ -33,8 +33,8 @@ local disenchantedAt = -math.huge
 -- recorded, and the disenchant that was read for.
 local loot, lootReadFor
 -- Dual-path tracking for patron & 600-Moxie containers:
--- Path 1 catches containers that open a loot window (even when Baganator/BetterBags
--- bypasses C_Container.UseContainerItem or GetLootSourceInfo returns empty).
+-- Path 1 catches containers that open a loot window via ITEM_LOCK_CHANGED, locked-bag
+-- scans, and GetLootSourceInfo without hooking protected C_Container.UseContainerItem.
 -- Path 2 catches push-loot/instant bags (like Surplus Reagents or Payouts) that push items via
 -- CHAT_MSG_LOOT without opening a loot window, deduplicating against Path 1 credits.
 -- Path 3 falls back to positive inventory item deltas when a tracked bag opens silently
@@ -686,9 +686,8 @@ function Gone.Init()
 	end
 	events:SetScript("OnEvent", function(_, event, ...) HANDLERS[event](...) end)
 	hooksecurefunc("DeleteCursorItem", function() destroyedAt = GetTime() end)
-	if ns.QUALITY_CRAFTING and C_Container and C_Container.UseContainerItem then
-		hooksecurefunc(C_Container, "UseContainerItem", function(bag, slot)
-			noteBagInteraction(bag, slot, "use")
-		end)
-	end
+	-- Never hook C_Container.UseContainerItem on Retail: doing so taints protected
+	-- bag clicks (such as Profession Treatises) with ADDON_ACTION_FORBIDDEN. Tracked
+	-- container opens are captured taint-free via ITEM_LOCK_CHANGED, loot events,
+	-- CHAT_MSG_LOOT, and inventory diffs.
 end
