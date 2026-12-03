@@ -573,8 +573,11 @@ local function rowTooltip(tip, row)
 	tip:AddLine(" ")
 	tip:AddLine("Materials", 1, 0.82, 0)
 	for _, material in ipairs(ns.BestCrafts.Materials(row)) do
+		local bound = not material.price and ns.Prices and ns.Prices.IsBoundMaterial
+			and ns.Prices.IsBoundMaterial(material.itemID)
 		addPair(tip, Item(material.itemID, material.qty),
-			material.price and Money(material.price * material.qty) or Color("warning", "no price"))
+			material.price and Money(material.price * material.qty)
+			or (bound and Color("muted", "BoP") or Color("warning", "no price")))
 	end
 	addPair(tip, "Materials cost", Money(-row.cost))
 	if row.profit then

@@ -298,7 +298,11 @@ local function priceMaterials(row, buy)
 		-- Asked for now, so the window's search has it by the time you type.
 		if materialNames then materialName(material.itemID) end
 		local price = buy(material.itemID)
-		if price then cost = cost + price * material.qty else unpriced = unpriced + 1 end
+		if price then
+			cost = cost + price * material.qty
+		elseif not (ns.Prices and ns.Prices.IsBoundMaterial and ns.Prices.IsBoundMaterial(material.itemID)) then
+			unpriced = unpriced + 1
+		end
 	end
 	row.unpriced = unpriced
 	row.cost = unpriced == 0 and cost or nil

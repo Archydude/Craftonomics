@@ -467,8 +467,11 @@ local function showRowTooltip(button)
 	GameTooltip:AddLine("Materials for one craft")
 	for _, material in ipairs(row.materials) do
 		local price = ns.Prices.Buy(material.itemID)
+		local bound = not price and ns.Prices and ns.Prices.IsBoundMaterial
+			and ns.Prices.IsBoundMaterial(material.itemID)
 		addPair(ns.Format.Item(material.itemID, material.qty),
-			price and Money(price * material.qty) or Color("warning", "no price"))
+			price and Money(price * material.qty)
+			or (bound and Color("muted", "BoP") or Color("warning", "no price")))
 	end
 	GameTooltip:AddLine(" ")
 	addPair("Materials", row.cost and costText(row) or Color("warning", "not all priced"))

@@ -262,6 +262,15 @@ local function clearRow(frame)
 	end
 end
 
+local function rowFor(info)
+	if not (info and info.recipeID) then return nil end
+	local row = ns.BestCrafts and ns.BestCrafts.RowOf and ns.BestCrafts.RowOf(info.recipeID)
+	if not row and info.craftonomicsUnlearned and ns.Unlearned and ns.Unlearned.PriceRow then
+		row = ns.Unlearned.PriceRow(info.recipeID)
+	end
+	return row
+end
+
 -- Draws one row of the recipe list: its profit at the right, the name cut short
 -- before it.
 local function drawRow(frame)
@@ -269,9 +278,9 @@ local function drawRow(frame)
 	if not (type(frame) == "table" and frame.Label and frame.Count and frame.LockedIcon and frame.SkillUps) then return end
 	local info = recipeOf(frame)
 	if not (info and wanted()) then return clearRow(frame) end
-	local row = ns.BestCrafts.RowOf(info.recipeID)
+	local row = rowFor(info)
 	if not row then
-		scanSoon(info.recipeID)
+		if not info.craftonomicsUnlearned then scanSoon(info.recipeID) end
 		return clearRow(frame)
 	end
 	local shown = rowText(row)
@@ -432,7 +441,12 @@ end
 local function onRowFilled(...)
 	for i = 1, select("#", ...) do
 		local arg = select(i, ...)
-		if type(arg) == "table" and arg.GetElementData and arg.GetObjectType then return drawRow(arg) end
+		if type(arg) == "table" and arg.GetElementData and arg.GetObjectType then
+			if ns.Unlearned and ns.Unlearned.BindRow then
+				ns.Unlearned.BindRow(arg, arg:GetElementData())
+			end
+			return drawRow(arg)
+		end
 	end
 end
 
@@ -525,6 +539,7 @@ end
 
 local function anyFilterActive()
 	return rateFilterActive() or returnFilterActive() or vendorFilterActive()
+		or (ns.Unlearned and ns.Unlearned.IsShown and ns.Unlearned.IsShown() or false)
 end
 
 local function rateSourceLabel()
@@ -562,18 +577,18 @@ local function vendorMenuLabel()
 	return "Sell to"
 end
 
-local function recipeSaleRate(recipeID)
+local function recipeSaleRate(recipeID, info)
 	if not (recipeID and ns.Prices and ns.Prices.SaleRate) then return nil end
 	local itemID, link
-	local row = ns.BestCrafts and ns.BestCrafts.RowOf and ns.BestCrafts.RowOf(recipeID)
+	local row = rowFor(info or { recipeID = recipeID })
 	if row and row.output then
 		itemID, link = row.output.itemID, row.output.link
 	end
-	if not itemID and C_TradeSkillUI and C_TradeSkillUI.GetRecipeOutputItemData then
+	if not itemID and not (info and info.craftonomicsUnlearned) and C_TradeSkillUI and C_TradeSkillUI.GetRecipeOutputItemData then
 		local ok, out = pcall(C_TradeSkillUI.GetRecipeOutputItemData, recipeID)
 		if ok and out then itemID, link = out.itemID, out.hyperlink end
 	end
-	if not itemID and C_TradeSkillUI and C_TradeSkillUI.GetRecipeSchematic then
+	if not itemID and not (info and info.craftonomicsUnlearned) and C_TradeSkillUI and C_TradeSkillUI.GetRecipeSchematic then
 		local ok, schem = pcall(C_TradeSkillUI.GetRecipeSchematic, recipeID, false)
 		if ok and schem then itemID = schem.outputItemID end
 	end
@@ -588,7 +603,7 @@ local function resolvedRecipeInfo(recipeInfo)
 end
 
 local function passesRateFilter(info, lo, hi)
-	local rate = info and recipeSaleRate(info.recipeID)
+	local rate = info and recipeSaleRate(info.recipeID, info)
 	if not rate then return false end
 	local percent = math.floor(rate * 100 + 0.5)
 	if lo and percent < lo then return false end
@@ -596,8 +611,8 @@ local function passesRateFilter(info, lo, hi)
 	return true
 end
 
-local function recipeReturnPercent(recipeID)
-	local row = recipeID and ns.BestCrafts and ns.BestCrafts.RowOf and ns.BestCrafts.RowOf(recipeID)
+local function recipeReturnPercent(recipeID, info)
+	local row = rowFor(info or { recipeID = recipeID })
 	if not row then return nil, true end
 	local profit = (ns.db and ns.db.countProcs) and row.expected or row.profit
 	local cost = row.cost
@@ -609,7 +624,7 @@ local function recipeReturnPercent(recipeID)
 end
 
 local function passesReturnFilter(info, lo, hi)
-	local pct, missing = recipeReturnPercent(info and info.recipeID)
+	local pct, missing = recipeReturnPercent(info and info.recipeID, info)
 	if missing and info and info.learned ~= false then scanSoon(info.recipeID) end
 	if not pct then return false end
 	if lo and pct < lo then return false end
@@ -618,7 +633,7 @@ local function passesReturnFilter(info, lo, hi)
 end
 
 local function passesVendorFilter(info, mode)
-	local row = info and info.recipeID and ns.BestCrafts and ns.BestCrafts.RowOf and ns.BestCrafts.RowOf(info.recipeID)
+	local row = rowFor(info)
 	if not row then
 		if info and info.learned ~= false then scanSoon(info.recipeID) end
 		return false
@@ -693,19 +708,34 @@ local function pruneNode(node, rateLo, rateHi, retLo, retHi, sellTo, isRoot)
 	return hasDirectRecipe or hasSubcategory, removed
 end
 
-local function filterDataProvider(dataProvider, list)
+local function filterDataProvider(dataProvider, list, retainScrollPosition)
 	local dropdown = filterDropdown or (ns.Blizzard.FilterDropdown and ns.Blizzard.FilterDropdown())
 	if dropdown and dropdown.ValidateResetState then dropdown:ValidateResetState() end
 	if not (dataProvider and dataProvider.GetRootNode) then return end
+	local injected = ns.Unlearned and ns.Unlearned.Inject and ns.Unlearned.Inject(dataProvider, list) or false
 	local rateLo, rateHi = saleRateBounds()
 	local retLo, retHi = returnBounds()
 	local sellTo = vendorMode()
-	if not (rateLo or rateHi or retLo or retHi or sellTo) then return end
+	if not (rateLo or rateHi or retLo or retHi or sellTo) then
+		if injected then
+			if dataProvider.Invalidate then dataProvider:Invalidate() end
+			if list and list.NoResultsText and dataProvider.IsEmpty then
+				list.NoResultsText:SetShown(dataProvider:IsEmpty())
+			end
+			if ns.Unlearned and ns.Unlearned.RestoreScroll then
+				ns.Unlearned.RestoreScroll(list, retainScrollPosition)
+			end
+		end
+		return
+	end
 	local root = dataProvider:GetRootNode()
 	local _, removed = pruneNode(root, rateLo, rateHi, retLo, retHi, sellTo, true)
-	if removed and dataProvider.Invalidate then dataProvider:Invalidate() end
+	if (injected or removed) and dataProvider.Invalidate then dataProvider:Invalidate() end
 	if list and list.NoResultsText and dataProvider.IsEmpty then
 		list.NoResultsText:SetShown(dataProvider:IsEmpty())
+	end
+	if injected and ns.Unlearned and ns.Unlearned.RestoreScroll then
+		ns.Unlearned.RestoreScroll(list, retainScrollPosition)
 	end
 end
 
@@ -771,6 +801,11 @@ local function clearAllFilters()
 	end
 	if vendorFilterActive() then
 		saveProfVendor(profID, nil)
+		changed = true
+	end
+	if ns.Unlearned and ns.Unlearned.IsShown and ns.Unlearned.IsShown() then
+		if ns.db then ns.db.showUnlearned = false end
+		if ns.Unlearned.ClearSelection then ns.Unlearned.ClearSelection() end
 		changed = true
 	end
 	if changed then refreshFilterState() end
@@ -887,6 +922,19 @@ local function hookFilterMenu()
 		local dropdown = filterDropdown or (ns.Blizzard.FilterDropdown and ns.Blizzard.FilterDropdown())
 		if not dropdown or ownerRegion ~= dropdown then return end
 		rootDescription:CreateDivider()
+		if ns.Unlearned and ns.Unlearned.IsEnabled and ns.Unlearned.IsEnabled() and rootDescription.CreateCheckbox then
+			local chk = rootDescription:CreateCheckbox("Unlearned", function()
+				return ns.Unlearned.IsShown()
+			end, function()
+				ns.Unlearned.SetShown(not ns.Unlearned.IsShown())
+			end)
+			if chk and chk.SetTooltip then
+				chk:SetTooltip(function(tooltip)
+					GameTooltip_SetTitle(tooltip, "Unlearned")
+					GameTooltip_AddNormalLine(tooltip, "Show unlearned recipes with where to get them, required skill, and live Craftonomics profit details.")
+				end)
+			end
+		end
 		if ns.Prices and ns.Prices.HasSaleRate and ns.Prices.HasSaleRate() then
 			local sub = rootDescription:CreateButton(rateMenuLabel())
 			sub:CreateTitle(rateSourceLabel() .. " (%)")

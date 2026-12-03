@@ -179,6 +179,7 @@ ns.DEFAULTS = {
 	bestProfitableOnly = false, -- the Best crafts list hides recipes that don't make a profit
 	bestCanCraft = false, -- the Best crafts list hides recipes you're short of materials for
 	bestShowIgnored = false, -- the Best crafts list shows the recipes you ignored, in grey
+	showUnlearned = false, -- WoW Forever: show unlearned recipes in the profession list
 	ledgerRange = 30,     -- the Ledger window's days
 }
 

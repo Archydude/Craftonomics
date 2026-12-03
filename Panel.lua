@@ -992,6 +992,12 @@ local function materialTooltip(model, material, canCycle)
 				tip:AddLine(prefix .. Color("muted", "Price from " .. sourceLabel))
 			end
 		end
+		local isBound = not material.price and ns.Prices and ns.Prices.IsBoundMaterial
+			and ns.Prices.IsBoundMaterial(material.itemID)
+		if isBound then
+			tip:AddLine(" ")
+			tip:AddLine(Color("muted", "Bind on Pickup — cannot be bought on the auction house."))
+		end
 		local missing = missingOf(model, material)
 		if material.estimated then
 			tip:AddLine(" ")
@@ -1007,7 +1013,7 @@ local function materialTooltip(model, material, canCycle)
 					0.53, 0.53, 0.53, true)
 			end
 		end
-		local canShop = missing > 0 and ns.Shopping.ListTarget()
+		local canShop = missing > 0 and not isBound and ns.Shopping.ListTarget()
 		-- What a click does, when it does something.
 		if canCycle or canShop or isCrafted(material) then tip:AddLine(" ") end
 		if canCycle then
@@ -1087,6 +1093,10 @@ end
 -- The cart button on a material you're short of: adds what's missing of it for
 -- the crafts shown to the shopping list (or a TSM search).
 local function materialCart(model, material)
+	if not material.price and ns.Prices and ns.Prices.IsBoundMaterial
+		and ns.Prices.IsBoundMaterial(material.itemID) then
+		return
+	end
 	local missing = missingOf(model, material)
 	local target = ns.Shopping.ListTarget()
 	if missing == 0 or not target then return end
@@ -1124,10 +1134,12 @@ local function drawMaterials(model)
 	local shownCheaper = {}
 	local fetch = false -- whether a material has to come out of the bank first
 	for index, material in ipairs(model.materials) do
+		local isBound = not material.price and ns.Prices and ns.Prices.IsBoundMaterial
+			and ns.Prices.IsBoundMaterial(material.itemID)
 		local cart = materialCart(model, material)
 		-- Short of it, with shopping turned off in the options: the word instead.
 		local tag = (material.simulated and ("  " .. Color("simulated", "simulated")))
-			or (not cart and missingOf(model, material) > 0 and ("  " .. Color("missing", "missing")))
+			or (not cart and not isBound and missingOf(model, material) > 0 and ("  " .. Color("missing", "missing")))
 			or ""
 		-- Craft myself: priced at what crafting it costs. For vendor-purchasable
 		-- materials, show whether they're bought from a vendor or on the AH.
@@ -1147,7 +1159,7 @@ local function drawMaterials(model)
 		-- yourself; Shift-click shops for just this material.
 		local onClick, tooltip
 		local canCycle = model.canSimulate and ns.Simulation.CanChange(material)
-		local canShop = ns.Shopping.ListTarget() and missingOf(model, material) > 0
+		local canShop = not isBound and ns.Shopping.ListTarget() and missingOf(model, material) > 0
 		-- In front, how many you have of how many the crafts shown take ("2/5"), as
 		-- the crafting window has it: green when that's enough, and red, on a row
 		-- tinted red, when you're short. Where crafting doesn't take from your bank,
@@ -1168,7 +1180,8 @@ local function drawMaterials(model)
 			end
 		end
 		tooltip = materialTooltip(model, material, canCycle)
-		local amount = material.price and Money(material.price * material.qty * count) or Color("warning", "no price")
+		local amount = material.price and Money(material.price * material.qty * count)
+			or (isBound and Color("muted", "BoP") or Color("warning", "no price"))
 		local top = contentHeight
 		local short = owned < need
 		local countText = Color(short and "loss" or have < need and "missing" or "good", format("%d/%d", have, need))

@@ -310,7 +310,7 @@ local function costOf(materials, notes)
 	for _, material in ipairs(materials) do
 		if material.price then
 			cost = cost + material.price * material.qty
-		elseif notes then
+		elseif notes and not (ns.Prices and ns.Prices.IsBoundMaterial and ns.Prices.IsBoundMaterial(material.itemID)) then
 			notes.missing = (notes.missing or 0) + 1
 		end
 		if notes and material.estimated then notes.estimated = true end
@@ -615,6 +615,9 @@ function Model.Craft(ctx)
 		notes[#notes + 1] = "Recraft: the loss is what the materials cost."
 	else
 		notes[#notes + 1] = "Nothing to sell from this recipe: the loss is what the materials cost."
+	end
+	if recipeInfo and recipeInfo.bopOutput then
+		notes[#notes + 1] = "Crafted item is Bind on Pickup."
 	end
 
 	model.materials = craftMaterials(scroll, schematic, transaction, {}, picks, filled)

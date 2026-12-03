@@ -34,10 +34,10 @@ Profit or loss on every craft, which recipes are worth making, and its own aucti
 Craftonomics answers in gold: **profit or loss?** A panel next to your profession window prices every craft and crafting order on **Retail** and **WoW Forever**.
 
 - **Expected profit** with procs, **return** on materials, and **break-even price**
-- **Best crafts**: movable, resizable standalone window (`12pt`–`20pt` text) with a **Profession** switcher (including **All my professions** and a **Best crafts** button on the crafting form), full item + **Materials** tooltips, and **All recipes** button, ranking every recipe across your characters
-- **Profit, crafting cost, or skill-up cost on every recipe** with AH/Vendor/Disenchant icons and per-profession **Sale Rate**, **Return**, and **Sell to** filters in Blizzard's title bar and filter menu
+- **Best crafts**: resizable standalone window (`12pt`–`20pt`) with a **Profession** switcher (including **All my professions**), **Best crafts** button, full item + **Materials** tooltips, and **All recipes** button
+- **Profit, crafting cost, or skill-up cost on every recipe** with AH/Vendor/Disenchant icons and per-profession **Sale Rate**, **Return**, and **Sell to** filters in Blizzard's filter menu
 - **All recipes**: every profession's recipes as a customizable list or **trend heatmap**
-- **Ledger**: crafted profit, posted auctions, where crafts went, and a **Sales** tab tracking all auctions with **strongest & weakest posting hours** charts
+- **Ledger**: crafted profit, posted auctions, where crafts went, and a **Sales** tab with **strongest & weakest posting hours** charts
 - **Auction house window**: shopping list, selling, and undercut cancelling
 - **Works alone or with addons**: own 60-day scan & mailbox sale rate, **TradeSkillMaster**, **Auctionator**, or **freshest** prices
 - **Patron orders**: order profits, knowledge & learned bag values, and missing reagents crafted straight from Blizzard's tab
@@ -49,7 +49,7 @@ Sale price minus the 5% cut, optional **expected AH deposit**, and materials —
 **All recipes** offers up to 6 optional columns (**Sale Each**, **Return**, **Gold/day**, **Exp. Deposit**, **Trend**, **Listed**, and more) plus a **trend heatmap**. **Shopping list** adds missing reagents; **Sell** shows prices and sale rates; **My auctions** cancels undercuts.
 
 ### WoW Forever
-Best crafts tracks **skill-up** cost (including Legacy Tree **Working Overtime**); materials in your **bank** show on the panel; **Craft myself** and **Cheapest way** craft or buy intermediates; Neutral AHs isolate scans and use 15% cut.
+Filter **Unlearned** recipes inside Blizzard's profession window (where to get them, skill/level, reagents, and profit); Best crafts tracks **skill-up** cost (with **Working Overtime**); **bank** materials show on the panel; **Craft myself** and **Cheapest way** craft or buy intermediates; Neutral AHs isolate scans with 15% cut.
 
 ### Item tooltips
 Vendor, auction, **disenchant value** (including soulbound gear), **market value**, **craft cost** (even without the profession), **Craft vs AH** (**Craft**/**Buy**/% profit), **AH deposit** (plus optional **Expected Deposit**), **sale rate**, **trend**, **cheap**/**expensive**, **best craft** (with minimum sale rate filter), and **recipe profit**.
@@ -68,17 +68,21 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.33.0.zip` (Retail `12.1.5` / `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.34.0.zip` (Retail `12.1.5` / `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.33.0
+Craftonomics 5.34.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.34.0
+- **Unlearned recipes browser (WoW Forever):** added an **Unlearned** checkbox to Blizzard's profession **Filter** menu (WoW Forever only) that injects unlearned tradeable and Bind-on-Pickup recipes into Blizzard's recipe list with inline profits, costs, skill-ups, and full Search, filter, and red `X` reset support. Clicking an unlearned recipe opens a detail view showing required skill and character level, skill-up breakpoints, faction reputation, **Where to get** (teaching recipe link with live AH/vendor price, BoP/tradeable status, and All The Things source paths when loaded), interactive reagents, and the full Craftonomics profit panel.
+- **Bind-on-Pickup (BoP) material handling:** BoP reagents (such as Demonic Rune) now display muted **`BoP`** instead of `no price`, hide the auction shopping cart button on unbuyable BoP rows, and no longer count as unpriced — keeping recipe list profits colored without `?` and removing false `"material(s) have no price"` warnings across the panel, **Best crafts**, and **All recipes**.
+
 5.33.0
 - **Best crafts side button on Retail:** replaced the bottom **Best crafts** tab on Retail's profession window with a right-side Craftonomics icon button matching WoW Forever and All The Things (stacking under All The Things' `ProfessionsFrameTabSideBar` when present), avoiding bottom-tab collisions with TSM and staying accessible on **Recipes**, **Specializations**, and **Crafting Orders**.
 - **Fixed recipe & Back navigation when filtered:** clicking a crafted material in the Craftonomics panel (or clicking **Back**) now opens the target recipe even when it is hidden by active list filters, inside a collapsed category, in minimized view, or still loading after switching professions — without clearing your filters.

@@ -422,6 +422,23 @@ function Prices.Buy(itemID)
 	return auction or vendor
 end
 
+-- Bind types that can be traded on the auction house (None, BoE, BoU).
+local TRADEABLE_BINDS = { [0] = true, [2] = true, [3] = true }
+
+-- Whether a reagent item is bound (BoP, quest, warbound) and therefore cannot
+-- be bought on the auction house. Checks the Forever static set first so rows
+-- price immediately before C_Item.GetItemInfo caches the item.
+function Prices.IsBoundMaterial(itemID)
+	if not itemID then return false end
+	if ns.BOP_MATERIALS and ns.BOP_MATERIALS[itemID] then return true end
+	if C_Item and C_Item.GetItemInfo then
+		local bindType = select(14, C_Item.GetItemInfo(itemID))
+		if bindType ~= nil then return not TRADEABLE_BINDS[bindType] end
+		if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(itemID) end
+	end
+	return false
+end
+
 -- With "Buy from AH" on: when the auction house asks more for a material than a
 -- vendor does, both prices. Nil otherwise.
 function Prices.VendorCheaper(itemID)

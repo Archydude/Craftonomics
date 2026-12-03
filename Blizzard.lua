@@ -69,13 +69,18 @@ function Blizzard.ActivePage()
 		return "order"
 	end
 	local craftPage = ProfessionsFrame.CraftingPage
-	if craftPage:IsVisible() and craftPage.SchematicForm:IsVisible() then
+	if craftPage:IsVisible() and (craftPage.SchematicForm:IsVisible()
+		or (ns.Unlearned and ns.Unlearned.IsSelected and ns.Unlearned.IsSelected())) then
 		return "craft"
 	end
 end
 
 -- The recipe on the crafting page: { recipeInfo, schematic, transaction, isRecraft }.
 function Blizzard.CraftContext()
+	if ns.Unlearned and ns.Unlearned.CraftContext then
+		local uctx = ns.Unlearned.CraftContext()
+		if uctx then return uctx end
+	end
 	local form = ProfessionsFrame.CraftingPage.SchematicForm
 	local recipeInfo, schematic, transaction = form:GetRecipeInfo(), form.recipeSchematic, form.transaction
 	if not (recipeInfo and schematic and transaction) then return end
@@ -397,6 +402,7 @@ end
 -- The game's answer about the recipe on the crafting page ("operation info"), with
 -- `overrides` (slotIndex -> itemID) swapped into the form's materials, or nil.
 function Blizzard.CraftInfo(ctx, overrides)
+	if ctx and ctx.unlearned then return nil end
 	local reagents = reagentsForPrediction(ctx.schematic, ctx.transaction, overrides or {})
 	return (operationInfo(ctx.recipeInfo.recipeID, reagents, ctx.transaction))
 end
@@ -446,6 +452,13 @@ end
 -- game could predict the quality for the picked qualities (if not, the form's own
 -- materials are used), and that quality tier (nil for items without ranks).
 function Blizzard.ExpectedOutput(ctx, overrides)
+	if ctx and ctx.unlearned then
+		local id = ctx.schematic and ctx.schematic.outputItemID
+		if not id then return nil, nil, true, nil end
+		local link = select(2, C_Item.GetItemInfo(id))
+		if not link and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+		return link or ("item:" .. id), id, true, nil
+	end
 	local recipeInfo, schematic, transaction = ctx.recipeInfo, ctx.schematic, ctx.transaction
 	local recipeID = recipeInfo.recipeID
 	local reagents = reagentsForPrediction(schematic, transaction, overrides)
@@ -563,8 +576,8 @@ function Blizzard.WatchRecipeFilter(onDataProvider, onReset, isActive)
 	local list = Blizzard.RecipeList()
 	if not list then return nil end
 	if list.ScrollBox and hooksecurefunc then
-		hooksecurefunc(list.ScrollBox, "SetDataProvider", function(_, dataProvider)
-			onDataProvider(dataProvider, list)
+		hooksecurefunc(list.ScrollBox, "SetDataProvider", function(_, dataProvider, retainScrollPosition)
+			onDataProvider(dataProvider, list, retainScrollPosition)
 		end)
 	end
 	local dropdown = list.FilterDropdown
@@ -816,6 +829,9 @@ end
 -- Whether that button can be clicked right now, and when it can't, the game's own
 -- reason (in red), if it gives one.
 function Blizzard.CanCreate()
+	if ns.Unlearned and ns.Unlearned.IsSelected and ns.Unlearned.IsSelected() then
+		return false, "You haven't learned this recipe yet."
+	end
 	local button = ProfessionsFrame.CraftingPage.CreateButton
 	if not Blizzard.ShowsCreate() then return false end
 	return button:IsEnabled(), button.tooltipText
@@ -838,6 +854,7 @@ end
 -- materials make. Nil when it can't be clicked right now (a recipe made one at a
 -- time, or nothing you can make), with the game's own reason, if it gives one.
 function Blizzard.CreateAllCount()
+	if ns.Unlearned and ns.Unlearned.IsSelected and ns.Unlearned.IsSelected() then return end
 	local page = ProfessionsFrame.CraftingPage
 	local button = page.CreateAllButton
 	if not (Blizzard.ShowsCreate() and button and page.CreateAll and page.GetCraftableCount) then return end

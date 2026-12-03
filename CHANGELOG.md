@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.34.0
+- **Unlearned recipes browser (WoW Forever):** added an **Unlearned** checkbox to Blizzard's profession **Filter** menu (WoW Forever only) that injects unlearned tradeable and Bind-on-Pickup recipes into Blizzard's recipe list with inline profits, costs, skill-ups, and full Search, filter, and red `X` reset support. Clicking an unlearned recipe opens a detail view showing required skill and character level, skill-up breakpoints, faction reputation, **Where to get** (teaching recipe link with live AH/vendor price, BoP/tradeable status, and All The Things source paths when loaded), interactive reagents, and the full Craftonomics profit panel.
+- **Bind-on-Pickup (BoP) material handling:** BoP reagents (such as Demonic Rune) now display muted **`BoP`** instead of `no price`, hide the auction shopping cart button on unbuyable BoP rows, and no longer count as unpriced — keeping recipe list profits colored without `?` and removing false `"material(s) have no price"` warnings across the panel, **Best crafts**, and **All recipes**.
+
 ## 5.33.0
 - **Best crafts side button on Retail:** replaced the bottom **Best crafts** tab on Retail's profession window with a right-side Craftonomics icon button matching WoW Forever and All The Things (stacking under All The Things' `ProfessionsFrameTabSideBar` when present), avoiding bottom-tab collisions with TSM and staying accessible on **Recipes**, **Specializations**, and **Crafting Orders**.
 - **Fixed recipe & Back navigation when filtered:** clicking a crafted material in the Craftonomics panel (or clicking **Back**) now opens the target recipe even when it is hidden by active list filters, inside a collapsed category, in minimized view, or still loading after switching professions — without clearing your filters.

@@ -716,6 +716,15 @@ local function ownsOther(other)
 	return false
 end
 
+local function otherIsBound(other)
+	local ids = other and other.itemIDs
+	if not (ids and #ids > 0 and ns.Prices and ns.Prices.IsBoundMaterial) then return false end
+	for _, itemID in ipairs(ids) do
+		if not ns.Prices.IsBoundMaterial(itemID) then return false end
+	end
+	return true
+end
+
 -- What an option's materials cost: at full price, and what they really cost you
 -- (what you own counts at what it would sell for, as the planner counts it).
 -- Also how many materials have no price, what the basic ones cost (the ones
@@ -733,7 +742,7 @@ local function costOf(entry, option)
 			basic = basic + price * slot.qty
 			effective = effective + (effectiveCost(itemID, slot.qty) or price * slot.qty)
 			buy = buy + (buyCost(itemID, slot.qty) or price * slot.qty)
-		else
+		elseif not (ns.Prices and ns.Prices.IsBoundMaterial and ns.Prices.IsBoundMaterial(itemID)) then
 			unpriced = unpriced + 1
 		end
 	end
@@ -745,7 +754,7 @@ local function costOf(entry, option)
 			if other.basic then basic = basic + price * other.qty end
 			effective = effective + (effectiveCost(itemID, other.qty) or price * other.qty)
 			buy = buy + (buyCost(itemID, other.qty) or price * other.qty)
-		else
+		elseif not otherIsBound(other) then
 			unpriced = unpriced + 1
 		end
 	end
