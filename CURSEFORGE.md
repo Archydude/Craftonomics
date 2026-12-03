@@ -68,17 +68,20 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.34.0.zip` (Retail `12.1.5` / `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.34.1.zip` (Retail `12.1.5` / `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.34.0
+Craftonomics 5.34.1
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.34.1
+- **Trainer recipe required skills in All recipes (WoW Forever, with All The Things):** the **All recipes** window's **Skill** column now shows trainer recipes' orange required skill level (and sorts by it) when **All The Things** is installed, falling back to yellow otherwise.
+
 5.34.0
 - **Unlearned recipes browser (WoW Forever):** added an **Unlearned** checkbox to Blizzard's profession **Filter** menu (WoW Forever only) that injects unlearned tradeable and Bind-on-Pickup recipes into Blizzard's recipe list with inline profits, costs, skill-ups, and full Search, filter, and red `X` reset support. Clicking an unlearned recipe opens a detail view showing required skill and character level, skill-up breakpoints, faction reputation, **Where to get** (teaching recipe link with live AH/vendor price, BoP/tradeable status, and All The Things source paths when loaded), interactive reagents, and the full Craftonomics profit panel.
 - **Bind-on-Pickup (BoP) material handling:** BoP reagents (such as Demonic Rune) now display muted **`BoP`** instead of `no price`, hide the auction shopping cart button on unbuyable BoP rows, and no longer count as unpriced — keeping recipe list profits colored without `?` and removing false `"material(s) have no price"` warnings across the panel, **Best crafts**, and **All recipes**.

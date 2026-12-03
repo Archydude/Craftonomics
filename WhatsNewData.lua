@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.34.0",
+	version = "5.34.1",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.34.1",
+			"|cffffd100Trainer recipe required skills in All recipes (WoW Forever, with All The Things):|r the |cffffd100All recipes|r window's |cffffd100Skill|r column now shows trainer recipes' orange required skill level (and sorts by it) when |cffffd100All The Things|r is installed, falling back to yellow otherwise.",
+		},
 		{ "5.34.0",
 			"|cffffd100Unlearned recipes browser (WoW Forever):|r added an |cffffd100Unlearned|r checkbox to Blizzard's profession |cffffd100Filter|r menu (WoW Forever only) that injects unlearned tradeable and Bind-on-Pickup recipes into Blizzard's recipe list with inline profits, costs, skill-ups, and full Search, filter, and red |cffffd100X|r reset support. Clicking an unlearned recipe opens a detail view showing required skill and character level, skill-up breakpoints, faction reputation, |cffffd100Where to get|r (teaching recipe link with live AH/vendor price, BoP/tradeable status, and All The Things source paths when loaded), interactive reagents, and the full Craftonomics profit panel.",
 			"|cffffd100Bind-on-Pickup (BoP) material handling:|r BoP reagents (such as Demonic Rune) now display muted |cffffd100|cffffd100BoP|r|r instead of |cffffd100no price|r, hide the auction shopping cart button on unbuyable BoP rows, and no longer count as unpriced — keeping recipe list profits colored without |cffffd100?|r and removing false |cffffd100\"material(s) have no price\"|r warnings across the panel, |cffffd100Best crafts|r, and |cffffd100All recipes|r.",
@@ -42,11 +45,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		{ "5.28.0",
 			"|cffffd100Return (%) filter in Blizzard's Filter menu:|r added a per-profession |cffffd100Return|r Min/Max % filter submenu alongside |cffffd100TSM Sale Rate|r inside Blizzard's native profession |cffffd100Filter|r dropdown (available even without sale rate data), supporting negative and |cffffd100>100%|r bounds, quick presets (|cffffd1000%+ (Profitable)|r, |cffffd10025%+|r, |cffffd10050%+|r, |cffffd100100%+|r), |cffffd100Clear|r, combined filtering with |cffffd100TSM Sale Rate|r, automatic re-filtering when scanning finishes, and Blizzard's red |cffffd100X|r reset integration.",
 			"|cffffd100Craft Queue — Shop for queue deduplication & live delta:|r |cffffd100Shop for queue|r now reconciles missing materials against items already on your shopping list (sharing bag/bank stock across queued recipes and using stable per-profession lists) instead of adding duplicates on repeat clicks; the button shows |cffffd100Shop for queue (N)|r, |cffffd100Shop for queue (+N)|r when craft quantities increase, or disabled |cffffd100On shopping list|r when all needed materials are already listed.",
-		},
-		{ "5.27.0",
-			"|cffffd100Ledger — Sales tab (all auction sales):|r added a |cffffd100Sales|r tab between |cffffd100Crafting|r and |cffffd100Purchases|r tracking all of your auction house sales — crafted, resold purchases, and non-crafted items (loot, drops, gathered materials, etc.) — with |cffffd100Sold for|r, |cffffd100From crafts|r, and |cffffd100Other auctions|r summary tiles, click-to-expand individual auction history, automatic item icon and tooltip resolution for historical sales, bank-alt character filtering, and CSV export.",
-			"|cffffd100Ledger Sales — Strongest & weakest hours to post:|r added a 24-hour |cffffd100Sales by hour|r bar chart (toggleable between |cffffd100Gold|r and |cffffd100Sales|r with per-hour tooltips) and three standout cards (|cffffd100Strongest hours to post|r, |cffffd100Weakest hours to post|r, and |cffffd100Best day of the week|r) estimated from your local buyout times.",
-			"|cffffd100Per-profession TSM Sale Rate filter:|r the |cffffd100TSM Sale Rate|r (or |cffffd100Your Sale Rate|r) Min/Max % filter in Blizzard's native profession |cffffd100Filter|r dropdown is now saved per profession instead of globally, immediately updating both the recipe list and Blizzard's red |cffffd100X|r reset button when switching professions.",
 		},
 	},
 })
