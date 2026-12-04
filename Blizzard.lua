@@ -558,6 +558,8 @@ function Blizzard.FilterDropdown()
 end
 
 -- Rebuilds Blizzard's CraftingPage recipe list cleanly when visible.
+-- Never falls back to ProfessionsFrame:Refresh(), which calls UpdateTabs ->
+-- SetTab -> UpdateUIPanelPositions and taints FramePositionDelegate.updatingPanels.
 function Blizzard.RefreshRecipeList()
 	local page = ProfessionsFrame and ProfessionsFrame.CraftingPage
 	if not (page and page:IsVisible()) then return end
@@ -565,8 +567,6 @@ function Blizzard.RefreshRecipeList()
 		page:Init(page.professionInfo)
 	elseif page.Refresh and page.professionInfo then
 		page:Refresh(page.professionInfo)
-	elseif ProfessionsFrame.Refresh then
-		ProfessionsFrame:Refresh()
 	end
 end
 
@@ -623,7 +623,11 @@ function Blizzard.ShownBaseProfession()
 end
 
 -- Switches the profession window to its recipes, as clicking its Recipes tab does.
+-- Skips when there is no tab bar or already on the Recipes tab to avoid
+-- unnecessary UpdateUIPanelPositions calls from addon code.
 function Blizzard.ShowRecipesTab()
+	if not Blizzard.HasTabBar() then return end
+	if ProfessionsFrame.GetTab and ProfessionsFrame:GetTab() == ProfessionsFrame.recipesTabID then return end
 	if ProfessionsFrame.SetTab and ProfessionsFrame.recipesTabID then
 		ProfessionsFrame:SetTab(ProfessionsFrame.recipesTabID)
 	end

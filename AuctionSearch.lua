@@ -266,6 +266,23 @@ function Search.GameWindow()
 	if window and window:IsVisible() and window:GetScale() > SEEN_SCALE then return window end
 end
 
+-- Clears insecure taint left on AuctionHouseFrame.displayMode (and optionally
+-- selectedTab on AH close) after Craftonomics drives Blizzard's AH tabs.
+-- Leaving displayMode tainted causes Blizzard's AuctionHouseFrame:OnShow ->
+-- OpenAllBags() to taint FRAME_THAT_OPENED_BAGS, which later breaks protected
+-- bag clicks (UseContainerItem) and BankFrame:OnShow -> PurchaseBankTab().
+function Search.ClearDisplayModeTaint(window, includeTab)
+	window = window or AuctionHouseFrame
+	if not window then return end
+	local isSecure = _G.issecurevariable
+	if not isSecure or not isSecure(window, "displayMode") then
+		window.displayMode = nil
+	end
+	if includeTab and (not isSecure or not isSecure(window, "selectedTab")) then
+		window.selectedTab = nil
+	end
+end
+
 local events = CreateFrame("Frame")
 events:RegisterEvent("AUCTION_HOUSE_SHOW")
 events:RegisterEvent("AUCTION_HOUSE_CLOSED")
@@ -283,6 +300,7 @@ events:SetScript("OnEvent", function(_, event, arg)
 	elseif event == "AUCTION_HOUSE_CLOSED" then
 		open, neutral, queue, active = false, false, {}, nil
 		Search.onBrowseAdded, Search.onBrowseReplaced = nil, nil
+		Search.ClearDisplayModeTaint(AuctionHouseFrame, true)
 	elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
 		pump()
 	elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then

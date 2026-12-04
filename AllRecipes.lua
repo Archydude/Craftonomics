@@ -114,27 +114,6 @@ function AllRecipes.Highest()
 	return ns.db.recipesRank ~= "lowest"
 end
 
--- Optional AllTheThings lookup for trainer recipes' required skill (learnedAt),
--- cached per recipeID. The game data leaves required = 0 for trainer recipes.
-local attSkillCache = {}
-
-local function attRequiredSkill(recipeID)
-	local cached = attSkillCache[recipeID]
-	if cached ~= nil then return cached or 0 end
-	local att = _G.AllTheThings
-	if not (att and type(att.SearchForField) == "function") then return 0 end
-	local ok, groups = pcall(att.SearchForField, "recipeID", recipeID)
-	if not ok or type(groups) ~= "table" then return 0 end
-	local best
-	for _, g in ipairs(groups) do
-		if type(g) == "table" and type(g.learnedAt) == "number" and g.learnedAt > 0 then
-			if not best or g.learnedAt < best then best = g.learnedAt end
-		end
-	end
-	attSkillCache[recipeID] = best or false
-	return best or 0
-end
-
 -- One line of the data ("recipe:item:made:skill needed:material.count,...") as a row, or nil.
 local function unpackRecipe(text, professionID, profession)
 	local recipeID, itemID, made, required, packed = text:match("^(%d+):(%d+):([%d.]+):(%d+):(.+)$")
@@ -153,10 +132,6 @@ local function unpackRecipe(text, professionID, profession)
 	local yellow, grey = colors and colors[1], colors and colors[2]
 	if yellow == 0 then yellow = nil end
 	if grey == 0 then grey = nil end
-	if not required then
-		local attReq = attRequiredSkill(recipeID)
-		if attReq > 0 and (not grey or attReq <= grey) then required = attReq end
-	end
 	local recipeName = C_Spell.GetSpellName(recipeID)
 	return { recipeID = recipeID, itemID = itemID, link = itemID and "item:" .. itemID, enchant = enchant,
 		made = tonumber(made),

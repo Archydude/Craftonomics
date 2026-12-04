@@ -386,6 +386,7 @@ local function showNative()
 	local auctionHouse = Search.GameWindow()
 	if auctionHouse and auctionHouse.SetDisplayMode and AuctionHouseFrameDisplayMode.Auctions then
 		pcall(auctionHouse.SetDisplayMode, auctionHouse, AuctionHouseFrameDisplayMode.Auctions)
+		if Search.ClearDisplayModeTaint then Search.ClearDisplayModeTaint(auctionHouse) end
 	end
 end
 

@@ -144,8 +144,7 @@ local function netText(row)
 	return Color(ns.AmountColor(net), Money(net))
 end
 
--- The skill the recipe needs, in orange. For a recipe a trainer teaches the game
--- data doesn't have it: then the skill where it turns yellow, in yellow.
+-- The skill the recipe needs, in orange, or the skill where it turns yellow if no required skill is known.
 local function skillText(row)
 	if row.required then return ns.Skillups.Colored("orange", tostring(row.required)) end
 	if row.yellow then return ns.Skillups.Colored("yellow", tostring(row.yellow)) end
@@ -210,10 +209,9 @@ local COLUMNS = {
 		sort = "profession", left = true, ascending = true, text = function(row) return row.profession end },
 	{ key = "skill", header = "Skill", width = 48, sort = "skill", ascending = true, text = skillText,
 		shown = function() return not ns.QUALITY_CRAFTING end, -- Retail's recipes don't go by a skill number
-		tip = "The profession skill the recipe needs, in orange. Shown for recipes learned from a recipe item "
-			.. "(a pattern, plans, a schematic...), and for trainer recipes too when All The Things is installed.\n\n"
-			.. "Otherwise, for a trainer recipe it shows the skill where it turns yellow, in yellow: you can learn "
-			.. "it by then, often a little sooner." },
+		tip = "The profession skill the recipe needs, in orange.\n\n"
+			.. "When a recipe has no required skill in the data, it shows the skill where it turns yellow, "
+			.. "in yellow: you can learn it by then, often a little sooner." },
 	{ key = "each", header = "Sale Each", width = 96, sort = "each", offByDefault = true,
 		tip = "What one of the item sells for on the auction house, before fees. Useful for recipes that make more than one item per craft.",
 		text = function(row) return moneyOrDash(row.each) end },

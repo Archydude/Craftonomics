@@ -2,10 +2,14 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.34.1",
+	version = "5.34.2",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.34.2",
+			"|cffffd100Built-in trainer recipe required skills (WoW Forever):|r baked 504 trainer recipe required skills directly into Craftonomics' built-in WoW Forever data so |cffffd100All recipes|r and |cffffd100Unlearned|r show orange required skill levels without needing |cffffd100All The Things|r installed, and removed the runtime All The Things skill lookup.",
+			"|cffffd100Fixed |cffffd100ADDON_ACTION_FORBIDDEN|r on Bank open (|cffffd100PurchaseBankTab|r) after using the AH:|r cleared insecure |cffffd100AuctionHouseFrame.displayMode|r (and |cffffd100selectedTab|r on AH close) taint after Craftonomics drives Blizzard's Auction House tabs, and removed unnecessary |cffffd100ProfessionsFrame:Refresh()|r / |cffffd100SetTab()|r calls that could trigger protected UIPanel positioning from addon code.",
+		},
 		{ "5.34.1",
 			"|cffffd100Trainer recipe required skills in All recipes (WoW Forever, with All The Things):|r the |cffffd100All recipes|r window's |cffffd100Skill|r column now shows trainer recipes' orange required skill level (and sorts by it) when |cffffd100All The Things|r is installed, falling back to yellow otherwise.",
 		},
@@ -41,10 +45,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "5.28.1",
 			"|cffffd100Fixed missing Per skill-up (% chance) on WoW Forever enchanting recipes:|r enchanting recipes (which produce no item/scroll on WoW Forever) now show the |cffffd100Per skill-up|r row with their skill-up color, percentage chance, and average cost per skill point on the crafting panel.",
-		},
-		{ "5.28.0",
-			"|cffffd100Return (%) filter in Blizzard's Filter menu:|r added a per-profession |cffffd100Return|r Min/Max % filter submenu alongside |cffffd100TSM Sale Rate|r inside Blizzard's native profession |cffffd100Filter|r dropdown (available even without sale rate data), supporting negative and |cffffd100>100%|r bounds, quick presets (|cffffd1000%+ (Profitable)|r, |cffffd10025%+|r, |cffffd10050%+|r, |cffffd100100%+|r), |cffffd100Clear|r, combined filtering with |cffffd100TSM Sale Rate|r, automatic re-filtering when scanning finishes, and Blizzard's red |cffffd100X|r reset integration.",
-			"|cffffd100Craft Queue — Shop for queue deduplication & live delta:|r |cffffd100Shop for queue|r now reconciles missing materials against items already on your shopping list (sharing bag/bank stock across queued recipes and using stable per-profession lists) instead of adding duplicates on repeat clicks; the button shows |cffffd100Shop for queue (N)|r, |cffffd100Shop for queue (+N)|r when craft quantities increase, or disabled |cffffd100On shopping list|r when all needed materials are already listed.",
 		},
 	},
 })

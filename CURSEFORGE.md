@@ -68,17 +68,21 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.34.1.zip` (Retail `12.1.5` / `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.34.2.zip` (Retail `12.1.5` / `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.34.1
+Craftonomics 5.34.2
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.34.2
+- **Built-in trainer recipe required skills (WoW Forever):** baked 504 trainer recipe required skills directly into Craftonomics' built-in WoW Forever data so **All recipes** and **Unlearned** show orange required skill levels without needing **All The Things** installed, and removed the runtime All The Things skill lookup.
+- **Fixed `ADDON_ACTION_FORBIDDEN` on Bank open (`PurchaseBankTab`) after using the AH:** cleared insecure `AuctionHouseFrame.displayMode` (and `selectedTab` on AH close) taint after Craftonomics drives Blizzard's Auction House tabs, and removed unnecessary `ProfessionsFrame:Refresh()` / `SetTab()` calls that could trigger protected UIPanel positioning from addon code.
+
 5.34.1
 - **Trainer recipe required skills in All recipes (WoW Forever, with All The Things):** the **All recipes** window's **Skill** column now shows trainer recipes' orange required skill level (and sorts by it) when **All The Things** is installed, falling back to yellow otherwise.
 

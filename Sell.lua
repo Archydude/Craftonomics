@@ -297,6 +297,9 @@ local function putNative(entry)
 	if not holds(page, entry) then
 		pushing = true
 		auctionHouse:SetPostItem(locationOf(entry))
+		if ns.AuctionSearch and ns.AuctionSearch.ClearDisplayModeTaint then
+			ns.AuctionSearch.ClearDisplayModeTaint(auctionHouse)
+		end
 		pushing = false
 	end
 	if holds(page, entry) then nativeKey, seenKey = entry.key, entry.key end
@@ -349,6 +352,9 @@ local function showPicked()
 	if holds(page, selected) then
 		auctionHouse:SetDisplayMode(selected.commodity and AuctionHouseFrameDisplayMode.CommoditiesSell
 			or AuctionHouseFrameDisplayMode.ItemSell)
+		if ns.AuctionSearch and ns.AuctionSearch.ClearDisplayModeTaint then
+			ns.AuctionSearch.ClearDisplayModeTaint(auctionHouse)
+		end
 	elseif not page:GetItem() then
 		putNative(selected)
 		fillNative()
