@@ -300,6 +300,17 @@ function SavedPrices.Age()
 	return age, name, source.saved.matSource or "dbmarket"
 end
 
+-- How many seconds ago the newest save this character prices from was made, or nil.
+function SavedPrices.Seconds()
+	local list = usable()
+	local source = list[1]
+	for _, candidate in ipairs(list) do
+		if candidate.home then source = candidate break end
+	end
+	if not (source and source.saved and source.saved.time) then return end
+	return math.max(time() - source.saved.time, 0)
+end
+
 ---------------------------------------------------------------------------
 -- Item tooltips, on characters without TSM
 ---------------------------------------------------------------------------

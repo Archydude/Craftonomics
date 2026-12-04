@@ -121,6 +121,7 @@ events:SetScript("OnEvent", function(self, event, ...)
 		ns.BestCraftsList.Init()
 		if ns.Unlearned then ns.Unlearned.Init() end -- a new file: only there after a restart
 		if ns.RecipeProfit then ns.RecipeProfit.Init() end -- a new file: only there after a restart
+		if ns.Skillups and ns.Skillups.Init then ns.Skillups.Init() end
 	end
 	if ns.Panel.Frame() then self:UnregisterEvent("ADDON_LOADED") end
 end)

@@ -1158,6 +1158,70 @@ function Prices.AgoText(seconds)
 	return days == 1 and "1 day ago" or string.format("%d days ago", days)
 end
 
+-- How many seconds ago `source` ("tsm" | "auctionator" | "own" | "saved") last
+-- scanned/downloaded prices (preferring a live per-item check when fresher).
+local function scanSecondsFor(source, link, itemID)
+	if source == "own" then
+		local checked = ns.PriceScan and ns.PriceScan.SaleChecked and ns.PriceScan.SaleChecked(link, itemID)
+		local full = ns.PriceScan and ns.PriceScan.Seconds and ns.PriceScan.Seconds()
+		if checked and (not full or checked < full) then return checked end
+		return full
+	elseif source == "auctionator" then
+		local id = itemID or (type(link) == "string" and tonumber(link:match("item:(%d+)")))
+		local checked = auctionatorCheckedSeconds(id)
+		local scanAt = auctionatorScanned()
+		local full = scanAt and math.max(time() - scanAt, 0) or nil
+		if checked and (not full or checked < full) then return checked end
+		return full
+	elseif source == "tsm" then
+		local downloaded = ns.SavedPrices and ns.SavedPrices.TSMDownloaded and ns.SavedPrices.TSMDownloaded()
+		if downloaded then return math.max(time() - downloaded, 0) end
+	elseif source == "saved" then
+		local sec = ns.SavedPrices and ns.SavedPrices.Seconds and ns.SavedPrices.Seconds()
+		if sec then return sec end
+		local age = ns.SavedPrices and ns.SavedPrices.Age and ns.SavedPrices.Age()
+		if age then return math.max(age, 0) * 86400 end
+	end
+end
+
+-- Short scan-age text for the Craftonomics item tooltip header (e.g. "TSM, 12 min ago",
+-- "Auctionator, 4 min ago", "Scanned 2 min ago"), plus seconds and whether it is stale.
+-- Follows `preferredFrom` (which already reflects Freshest prices when enabled), or
+-- falls back to the active price source when no item-specific source was used.
+function Prices.TooltipScanInfo(link, itemID, preferredFrom)
+	local source, seconds = preferredFrom, nil
+	if source then
+		seconds = scanSecondsFor(source, link, itemID)
+	else
+		local first = (freshFor(ns.db.saleSource) or freshFor(ns.db.matSource) or freshest() or {})[1]
+		if first then
+			source, seconds = first.name, first.seconds
+		elseif tsmAvailable() then
+			source, seconds = "tsm", scanSecondsFor("tsm", link, itemID)
+		elseif savedPrices() then
+			source, seconds = "saved", scanSecondsFor("saved", link, itemID)
+		elseif auctionatorAPI() then
+			source, seconds = "auctionator", scanSecondsFor("auctionator", link, itemID)
+		elseif ownScan() then
+			source, seconds = "own", scanSecondsFor("own", link, itemID)
+		end
+	end
+	if not (source and seconds) then return end
+	local ago = Prices.AgoText(seconds)
+	local label
+	if source == "tsm" then
+		label = "TSM, " .. ago
+	elseif source == "auctionator" then
+		label = "Auctionator, " .. ago
+	elseif source == "saved" then
+		label = "Saved TSM, " .. ago
+	else
+		label = "Scanned " .. ago
+	end
+	local oldDays = ns.Reminder and ns.Reminder.OLD_DAYS or 3
+	return label, seconds, seconds >= oldDays * 86400
+end
+
 -- Where prices currently come from, for the panel's footer. Saved TSM prices say
 -- whose they are, and how old while that's recent (old ones say it in red after
 -- this, see Reminder.FooterText).

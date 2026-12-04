@@ -2,10 +2,15 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.34.3",
+	version = "5.35.0",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.35.0",
+			"|cffffd100Craftonomics tooltip header, indentation, and scan time:|r item tooltips now open with a |cffffd100|cffffd100Craftonomics|r|r title row showing the active price source's scan age on the right (turning red when stale) and indent all Craftonomics lines underneath. Works with |cffffd100Craftonomics' own scan|r, |cffffd100Auctionator|r (including live single-item updates), |cffffd100TSM|r (Desktop App download time), |cffffd100Saved TSM|r, and |cffffd100Freshest prices|r (matching whichever source won for that item).",
+			"|cffffd100Skill-up breakpoints on learned recipes (WoW Forever):|r Blizzard's profession window now shows the |cffffd100Skill-ups: yellow / green / grey|r line (with a hover breakdown tooltip and live skill-up chance) for learned recipes too, matching the |cffffd100Unlearned|r view.",
+			"|cffffd100Fixed WoW Forever smelting & trainer required skills:|r corrected 10 recipes whose required skill came from Retail/Cataclysm instead of WoW Forever (Smelt Tin |cffffd10065|r, Smelt Bronze |cffffd10065|r, Smelt Iron |cffffd100125|r, Smelt Gold |cffffd100155|r, Smelt Steel |cffffd100165|r, Smelt Mithril |cffffd100175|r, Smelt Truesilver |cffffd100230|r, Smelt Thorium |cffffd100250|r, Inlaid Mithril Cylinder Plans |cffffd100205|r, Gnomish Rocket Boots |cffffd100225|r) and added |cffffd100Smelt Azerothium|r (|cffffd100275|r).",
+		},
 		{ "5.34.3",
 			"|cffffd100Fixed WoW Forever starter recipe required skill levels:|r auto-learned starter recipes (like Linen Bandage, Rough Dynamite, Bolt of Linen Cloth, Rough Sharpening Stone, and Novice's Practice Wand) now correctly show skill |cffffd1001|r instead of their yellow threshold in |cffffd100All recipes|r and |cffffd100Unlearned|r.",
 		},
@@ -42,9 +47,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "5.29.1",
 			"|cffffd100|cffffd100/crafto|r shorthand command:|r added |cffffd100/crafto|r as a unique shorthand slash command alongside |cffffd100/craftonomics|r and |cffffd100/cn|r (supporting all subcommands such as |cffffd100/crafto queue|r, |cffffd100/crafto best|r, |cffffd100/crafto ledger|r, |cffffd100/crafto shop|r, and |cffffd100/crafto recipes|r) and surfaced it across tooltips, chat hints, addon notes, and docs.",
-		},
-		{ "5.29.0",
-			"|cffffd100Craft Queue on Retail:|r the movable, resizable |cffffd100Craft Queue|r window (|cffffd100/craftonomics queue|r, minimap right-click menu, the crafting panel's |cffffd100Queue|r button, or right-clicking a row in |cffffd100Best crafts|r) is now available on |cffffd100Retail|r as well as WoW Forever — preserving picked reagent qualities and output ranks, counting bags, reagent bank, and warband bank directly toward |cffffd100Ready|r status, shopping for the exact queued reagent qualities with |cffffd100Shop for queue|r, grouping expansion recipes under their base profession, and keeping personal queue counts untouched when fulfilling Patron or customer crafting orders.",
 		},
 	},
 })

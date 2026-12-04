@@ -283,41 +283,53 @@ local function onItem(tooltip, data)
 	end
 
 	tooltip:AddLine(" ")
-	if vendorBuy then tooltip:AddDoubleLine("Vendor Buy", money(vendorBuy), 1, 0.82, 0, 1, 1, 1) end
+	local scanFrom = from or marketFrom or lowestFrom or trendFrom
+	local scanText, _, scanStale
+	if ns.Prices and ns.Prices.TooltipScanInfo then
+		scanText, _, scanStale = ns.Prices.TooltipScanInfo(itemKey, itemID, scanFrom)
+	end
+	if scanText then
+		local r, g, b = 0.6, 0.6, 0.6
+		if scanStale then r, g, b = 1, 0.4, 0.4 end
+		tooltip:AddDoubleLine("Craftonomics", scanText, 0.4, 0.8, 1, r, g, b)
+	else
+		tooltip:AddLine("Craftonomics", 0.4, 0.8, 1)
+	end
+	if vendorBuy then tooltip:AddDoubleLine("  Vendor Buy", money(vendorBuy), 1, 0.82, 0, 1, 1, 1) end
 	if vendorSell then
-		tooltip:AddDoubleLine("Vendor Sell", money(vendorSell), 1, 0.82, 0, 1, 1, 1)
-		if qty > 1 then tooltip:AddDoubleLine("  For" .. stack, money(vendorSell * qty), 0.53, 0.53, 0.53, 1, 1, 1) end
+		tooltip:AddDoubleLine("  Vendor Sell", money(vendorSell), 1, 0.82, 0, 1, 1, 1)
+		if qty > 1 then tooltip:AddDoubleLine("    For" .. stack, money(vendorSell * qty), 0.53, 0.53, 0.53, 1, 1, 1) end
 	end
 	if disenchant then
-		tooltip:AddDoubleLine(disenchantFrom == "tsm" and "TSM Disenchant Value" or "Disenchant Value",
+		tooltip:AddDoubleLine(disenchantFrom == "tsm" and "  TSM Disenchant Value" or "  Disenchant Value",
 			money(disenchant), 1, 0.82, 0, 1, 1, 1)
 		if IsShiftKeyDown() and ns.Prices.DisenchantsInto then
 			local into = ns.Prices.DisenchantsInto(itemKey)
 			if into then
 				for _, line in ipairs(into) do
-					tooltip:AddLine("  " .. line, 0.8, 0.8, 0.8)
+					tooltip:AddLine("    " .. line, 0.8, 0.8, 0.8)
 				end
 			end
 		end
 	end
 	if price then
-		tooltip:AddDoubleLine(sourceName(from), money(price), 1, 0.82, 0, 1, 1, 1)
-		if qty > 1 then tooltip:AddDoubleLine("  For" .. stack, money(price * qty), 0.53, 0.53, 0.53, 1, 1, 1) end
+		tooltip:AddDoubleLine("  " .. sourceName(from), money(price), 1, 0.82, 0, 1, 1, 1)
+		if qty > 1 then tooltip:AddDoubleLine("    For" .. stack, money(price * qty), 0.53, 0.53, 0.53, 1, 1, 1) end
 	end
 	if marketValue then
-		tooltip:AddDoubleLine(marketFrom == "tsm" and "TSM Market Value" or "Market Value", money(marketValue), 1, 0.82, 0, 1, 1, 1)
-		if qty > 1 then tooltip:AddDoubleLine("  For" .. stack, money(marketValue * qty), 0.53, 0.53, 0.53, 1, 1, 1) end
+		tooltip:AddDoubleLine(marketFrom == "tsm" and "  TSM Market Value" or "  Market Value", money(marketValue), 1, 0.82, 0, 1, 1, 1)
+		if qty > 1 then tooltip:AddDoubleLine("    For" .. stack, money(marketValue * qty), 0.53, 0.53, 0.53, 1, 1, 1) end
 	end
 	if showCraftCost then
-		tooltip:AddDoubleLine("Craft Cost", money(showCraftCost), 1, 0.82, 0, 1, 1, 1)
-		if qty > 1 then tooltip:AddDoubleLine("  For" .. stack, money(showCraftCost * qty), 0.53, 0.53, 0.53, 1, 1, 1) end
+		tooltip:AddDoubleLine("  Craft Cost", money(showCraftCost), 1, 0.82, 0, 1, 1, 1)
+		if qty > 1 then tooltip:AddDoubleLine("    For" .. stack, money(showCraftCost * qty), 0.53, 0.53, 0.53, 1, 1, 1) end
 	end
 	if craftVsAH then
-		tooltip:AddDoubleLine("Craft vs AH", ns.Format.CraftVsAH(craftVsAH), 1, 0.82, 0, 1, 1, 1)
+		tooltip:AddDoubleLine("  Craft vs AH", ns.Format.CraftVsAH(craftVsAH), 1, 0.82, 0, 1, 1, 1)
 	end
 	if showRate then
 		local tsm = rateFrom == "tsm" or (rateFrom == nil and ns.Prices.SaleRateSource and ns.Prices.SaleRateSource() == "tsm")
-		local label = tsm and "TSM Sale Rate" or "Your Sale Rate"
+		local label = tsm and "  TSM Sale Rate" or "  Your Sale Rate"
 		local value = ns.Format.SaleRate(showRate)
 		if not tsm and rateSold and rateTotal then
 			value = value .. " " .. ns.Color("muted", format("(%d/%d)", rateSold, rateTotal))
@@ -325,28 +337,28 @@ local function onItem(tooltip, data)
 		tooltip:AddDoubleLine(label, value, 1, 0.82, 0, 1, 1, 1)
 	end
 	if trend then
-		tooltip:AddDoubleLine(trendFrom == "tsm" and "TSM Trend" or "Trend", ns.Format.Trend(trend), 1, 0.82, 0, 1, 1, 1)
+		tooltip:AddDoubleLine(trendFrom == "tsm" and "  TSM Trend" or "  Trend", ns.Format.Trend(trend), 1, 0.82, 0, 1, 1, 1)
 	end
 	if lowest then
 		local label
 		if lowestMarketFrom == "tsm" then
-			label = lowestFrom == "tsm" and "TSM Lowest vs Market" or "Lowest vs TSM Market"
+			label = lowestFrom == "tsm" and "  TSM Lowest vs Market" or "  Lowest vs TSM Market"
 		else
-			label = "Lowest vs Market"
+			label = "  Lowest vs Market"
 		end
 		tooltip:AddDoubleLine(label, ns.Format.LowestVsMarket(lowest), 1, 0.82, 0, 1, 1, 1)
 	end
 	if list then
-		tooltip:AddDoubleLine("AH Deposit " .. table.concat(DURATIONS, " / ") .. stack, table.concat(list, " / "),
+		tooltip:AddDoubleLine("  AH Deposit " .. table.concat(DURATIONS, " / ") .. stack, table.concat(list, " / "),
 			1, 0.82, 0, 1, 1, 1)
 	end
 	if expectedDepositText then
-		tooltip:AddDoubleLine("Expected Deposit " .. table.concat(DURATIONS, " / ") .. stack, expectedDepositText,
+		tooltip:AddDoubleLine("  Expected Deposit " .. table.concat(DURATIONS, " / ") .. stack, expectedDepositText,
 			1, 0.82, 0, 1, 1, 1)
 	end
 	if best then
 		-- What one craft of the last recipe in the chain makes.
-		tooltip:AddDoubleLine("Best Craft", ns.Color("profit", "+" .. money(best.profit)), 1, 0.82, 0, 1, 1, 1)
+		tooltip:AddDoubleLine("  Best Craft", ns.Color("profit", "+" .. money(best.profit)), 1, 0.82, 0, 1, 1, 1)
 		-- Under it, the chain of crafts that gets there, each set in further than the
 		-- one before: its profession's icon and what it makes (by the item's own
 		-- name once the game has it).
@@ -354,18 +366,18 @@ local function onItem(tooltip, data)
 			local name = step.itemID and ns.Format.ItemName(step.itemID)
 			name = name and ns.Format.RarityColored(step.itemID, name) or step.name
 			local icon = professionIcon(step.professionID)
-			tooltip:AddLine(string.rep("  ", index) .. (icon and format("|T%s:0|t ", icon) or "") .. name, 1, 1, 1)
+			tooltip:AddLine(string.rep("  ", index + 1) .. (icon and format("|T%s:0|t ", icon) or "") .. name, 1, 1, 1)
 		end
 		-- The craft's return: its profit as a share of what its materials cost.
 		local share = shown(db.tipBestShowReturn) and ns.Format.ReturnShare(best.profit, best.cost)
 		if share then
-			tooltip:AddDoubleLine("  Return", ns.Format.Return(share), 0.53, 0.53, 0.53, 1, 1, 1)
+			tooltip:AddDoubleLine("    Return", ns.Format.Return(share), 0.53, 0.53, 0.53, 1, 1, 1)
 		end
 		-- How well what it makes sells, from TSM or your own auction mail history.
 		if best.saleRate and shown(db.tipBestRate) then
 			local tsm = best.saleRateFrom == "tsm"
 				or (best.saleRateFrom == nil and ns.Prices.SaleRateSource and ns.Prices.SaleRateSource() == "tsm")
-			local label = tsm and "  TSM Sale Rate" or "  Your Sale Rate"
+			local label = tsm and "    TSM Sale Rate" or "    Your Sale Rate"
 			local value = ns.Format.SaleRate(best.saleRate)
 			if not tsm and best.saleRateSold and best.saleRateTotal then
 				value = value .. " " .. ns.Color("muted", format("(%d/%d)", best.saleRateSold, best.saleRateTotal))
@@ -377,17 +389,17 @@ local function onItem(tooltip, data)
 		-- What one craft of it makes or loses, and under it what it makes, as Best Craft
 		-- shows a craft. The return and sale rate follow Best Craft's choices.
 		local net = recipe.net
-		tooltip:AddDoubleLine("Recipe Profit", ns.Color(ns.AmountColor(net), (net > 0 and "+" or "") .. money(net)),
+		tooltip:AddDoubleLine("  Recipe Profit", ns.Color(ns.AmountColor(net), (net > 0 and "+" or "") .. money(net)),
 			1, 0.82, 0, 1, 1, 1)
 		local icon = professionIcon(recipe.professionID)
-		tooltip:AddLine("  " .. (icon and format("|T%s:0|t ", icon) or "")
+		tooltip:AddLine("    " .. (icon and format("|T%s:0|t ", icon) or "")
 			.. ns.Format.RarityColored(recipe.itemID, recipe.name), 1, 1, 1)
 		local share = shown(db.tipBestShowReturn) and ns.Format.ReturnShare(net, recipe.cost)
-		if share then tooltip:AddDoubleLine("  Return", ns.Format.Return(share), 0.53, 0.53, 0.53, 1, 1, 1) end
+		if share then tooltip:AddDoubleLine("    Return", ns.Format.Return(share), 0.53, 0.53, 0.53, 1, 1, 1) end
 		if recipe.saleRate and shown(db.tipBestRate) then
 			local tsm = recipe.saleRateFrom == "tsm"
 				or (recipe.saleRateFrom == nil and ns.Prices.SaleRateSource and ns.Prices.SaleRateSource() == "tsm")
-			local label = tsm and "  TSM Sale Rate" or "  Your Sale Rate"
+			local label = tsm and "    TSM Sale Rate" or "    Your Sale Rate"
 			local value = ns.Format.SaleRate(recipe.saleRate)
 			if not tsm and recipe.saleRateSold and recipe.saleRateTotal then
 				value = value .. " " .. ns.Color("muted", format("(%d/%d)", recipe.saleRateSold, recipe.saleRateTotal))

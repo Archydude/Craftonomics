@@ -1058,18 +1058,18 @@ ns.ALL_RECIPES = {
 	[186] = { -- Mining
 		"2657:2840:1:1:2770.1", -- Smelt Copper (Copper Bar)
 		"2658:2842:1:75:2775.1", -- Smelt Silver (Silver Bar)
-		"2659:2841:2:50:2840.1,3576.1", -- Smelt Bronze (Bronze Bar)
-		"3304:3576:1:40:2771.1", -- Smelt Tin (Tin Bar)
-		"3307:3575:1:100:2772.1", -- Smelt Iron (Iron Bar)
-		"3308:3577:1:150:2776.1", -- Smelt Gold (Gold Bar)
-		"3569:3859:1:125:3575.1,3857.1", -- Smelt Steel (Steel Bar)
-		"10097:3860:1:150:3858.1", -- Smelt Mithril (Mithril Bar)
-		"10098:6037:1:200:7911.1", -- Smelt Truesilver (Truesilver Bar)
+		"2659:2841:2:65:2840.1,3576.1", -- Smelt Bronze (Bronze Bar)
+		"3304:3576:1:65:2771.1", -- Smelt Tin (Tin Bar)
+		"3307:3575:1:125:2772.1", -- Smelt Iron (Iron Bar)
+		"3308:3577:1:155:2776.1", -- Smelt Gold (Gold Bar)
+		"3569:3859:1:165:3575.1,3857.1", -- Smelt Steel (Steel Bar)
+		"10097:3860:1:175:3858.1", -- Smelt Mithril (Mithril Bar)
+		"10098:6037:1:230:7911.1", -- Smelt Truesilver (Truesilver Bar)
 		"14891:11371:1:230:11370.8", -- Smelt Dark Iron (Dark Iron Bar)
-		"16153:12359:1:200:10620.1", -- Smelt Thorium (Thorium Bar)
+		"16153:12359:1:250:10620.1", -- Smelt Thorium (Thorium Bar)
 		"22967:17771:1:300:18562.1,12360.10,17010.1,18567.3", -- Smelt Elementium (Elementium Bar)
 		"1230161:279960:1:20:2835.1,2840.1", -- Lodestone
-		"1249637:249726:1:0:249426.2,3857.1", -- Smelt Azerothium (Azerothium Bar)
+		"1249637:249726:1:275:249426.2,3857.1", -- Smelt Azerothium (Azerothium Bar)
 		"1262975:279948:1:140:2838.2,2772.1,2842.1", -- Rock Garden
 		"1263071:279952:1:300:12359.5,12365.2,6037.1", -- Molten Foundry
 		"1306126:251291:1:0:248815.1", -- Smelt Heavy Thorium (Heavy Thorium Bar)
@@ -1464,12 +1464,12 @@ ns.ALL_RECIPES = {
 		"12754:10586:2:235:10561.1,9061.1,10507.6,10560.1", -- The Big One
 		"12758:10588:1:245:10543.1,9061.4,3860.4,10560.1", -- Goblin Rocket Helmet
 		"12760:10646:1:205:4338.1,10505.3,10560.1", -- Goblin Sapper Charge
-		"12895:10713:1:195:10648.1,10647.1", -- Inlaid Mithril Cylinder Plans (Plans: Inlaid Mithril Cylinder)
+		"12895:10713:1:205:10648.1,10647.1", -- Inlaid Mithril Cylinder Plans (Plans: Inlaid Mithril Cylinder)
 		"12899:10716:1:205:10559.1,10560.1,3860.4,8151.4,1529.2", -- Gnomish Shrink Ray
 		"12900:10719:1:205:10559.1,10560.1,3860.4", -- Mobile Alarm
 		"12902:10720:1:210:10559.1,10285.2,4337.4,10505.2,3860.4", -- Gnomish Net-o-Matic Projector
 		"12903:10721:1:215:7387.1,3860.4,6037.2,10560.1,7909.2", -- Gnomish Harm Prevention Belt
-		"12905:10724:1:210:10026.1,10559.2,4234.4,10505.8,4389.4", -- Gnomish Rocket Boots
+		"12905:10724:1:225:10026.1,10559.2,4234.4,10505.8,4389.4", -- Gnomish Rocket Boots
 		"12907:10726:1:235:3860.10,6037.4,10558.1,7910.2,4338.4", -- Gnomish Mind Control Cap
 		"13240:10577:1:205:10577.1,3860.1,10505.3", -- The Mortar: Reloaded (Goblin Mortar)
 		"15255:11590:1:200:3860.1,4338.1,10505.1", -- Mechanical Repair Kit
@@ -2477,7 +2477,7 @@ ns.RECIPE_META = {
 	[2549] = "2634:2701:100:0:0:0", -- Seasoned Wolf Kabob
 	[2657] = "2575:0:1:0:0:2", -- Smelt Copper
 	[2658] = "2575:0:75:0:0:0", -- Smelt Silver
-	[2659] = "2575:0:50:0:0:0", -- Smelt Bronze
+	[2659] = "2575:0:65:0:0:0", -- Smelt Bronze
 	[2660] = "2460:0:1:0:0:2", -- Rough Sharpening Stone
 	[2661] = "2466:0:30:0:0:0", -- Copper Chain Belt
 	[2662] = "2467:0:15:0:0:0", -- Copper Chain Pants
@@ -2526,9 +2526,9 @@ ns.RECIPE_META = {
 	[3295] = "2482:2883:100:0:0:0", -- Deadly Bronze Poniard
 	[3296] = "2484:0:105:0:0:0", -- Heavy Bronze Mace
 	[3297] = "2484:3608:120:0:0:0", -- Mighty Iron Hammer
-	[3304] = "2575:0:40:0:0:0", -- Smelt Tin
-	[3307] = "2575:0:100:0:0:0", -- Smelt Iron
-	[3308] = "2575:0:150:0:0:0", -- Smelt Gold
+	[3304] = "2575:0:65:0:0:0", -- Smelt Tin
+	[3307] = "2575:0:125:0:0:0", -- Smelt Iron
+	[3308] = "2575:0:155:0:0:0", -- Smelt Gold
 	[3319] = "2468:0:20:0:0:0", -- Copper Chain Boots
 	[3320] = "2459:0:25:0:0:0", -- Rough Grinding Stone
 	[3321] = "2463:3609:30:0:0:0", -- Copper Chain Vest
@@ -2580,7 +2580,7 @@ ns.RECIPE_META = {
 	[3511] = "2463:3873:170:0:0:0", -- Golden Scale Cuirass
 	[3513] = "2468:3874:160:0:0:0", -- Polished Steel Boots
 	[3515] = "2468:3875:175:0:0:0", -- Golden Scale Boots
-	[3569] = "2575:0:125:0:0:0", -- Smelt Steel
+	[3569] = "2575:0:165:0:0:0", -- Smelt Steel
 	[3753] = "2558:0:25:0:0:0", -- Handstitched Leather Belt
 	[3755] = "2578:0:1:0:0:2", -- Linen Bag
 	[3756] = "2557:0:40:0:0:0", -- Embossed Leather Gloves
@@ -2925,8 +2925,8 @@ ns.RECIPE_META = {
 	[10011] = "2479:0:250:0:0:0", -- Blight
 	[10013] = "2482:8030:230:0:0:1", -- Ebon Shiv
 	[10015] = "2480:0:260:0:0:0", -- Truesilver Champion
-	[10097] = "2575:0:150:0:0:0", -- Smelt Mithril
-	[10098] = "2575:0:200:0:0:0", -- Smelt Truesilver
+	[10097] = "2575:0:175:0:0:0", -- Smelt Mithril
+	[10098] = "2575:0:230:0:0:0", -- Smelt Truesilver
 	[10482] = "2550:0:175:0:0:0", -- Cured Thick Hide
 	[10487] = "2569:0:175:0:0:0", -- Thick Armor Kit
 	[10490] = "2553:8384:175:0:0:0", -- Comfortable Leather Hat
@@ -3073,13 +3073,13 @@ ns.RECIPE_META = {
 	[12758] = "2522:0:245:0:0:0", -- Goblin Rocket Helmet
 	[12759] = "2520:0:240:0:0:4", -- Gnomish Death Ray
 	[12760] = "2516:0:205:0:0:0", -- Goblin Sapper Charge
-	[12895] = "2515:0:195:0:0:0", -- Inlaid Mithril Cylinder Plans
+	[12895] = "2515:0:205:0:0:0", -- Inlaid Mithril Cylinder Plans
 	[12897] = "2522:0:210:0:0:4", -- Gnomish Goggles
 	[12899] = "2520:0:205:0:0:0", -- Gnomish Shrink Ray
 	[12900] = "2521:0:205:0:0:0", -- Mobile Alarm
 	[12902] = "2520:0:210:0:0:0", -- Gnomish Net-o-Matic Projector
 	[12903] = "2520:0:215:0:0:0", -- Gnomish Harm Prevention Belt
-	[12905] = "2520:0:210:0:0:0", -- Gnomish Rocket Boots
+	[12905] = "2520:0:225:0:0:0", -- Gnomish Rocket Boots
 	[12906] = "2520:0:230:0:0:4", -- Gnomish Battle Chicken
 	[12907] = "2522:0:235:0:0:0", -- Gnomish Mind Control Cap
 	[12908] = "2520:0:240:0:0:4", -- Goblin Dragon Gun
@@ -3182,7 +3182,7 @@ ns.RECIPE_META = {
 	[15935] = "2635:12226:1:0:0:0", -- Crispy Bat Wing
 	[15972] = "2482:0:155:0:0:0", -- Glinting Steel Dagger
 	[15973] = "2482:12261:165:0:0:0", -- Searing Golden Blade
-	[16153] = "2575:0:200:0:0:0", -- Smelt Thorium
+	[16153] = "2575:0:250:0:0:0", -- Smelt Thorium
 	[16639] = "2459:0:225:0:0:0", -- Dense Grinding Stone
 	[16640] = "2460:0:225:0:0:0", -- Dense Weightstone
 	[16641] = "2460:0:225:0:0:0", -- Dense Sharpening Stone
@@ -3804,7 +3804,7 @@ ns.RECIPE_META = {
 	[1249632] = "2448:0:215:0:0:0", -- Viridian Dye
 	[1249633] = "2448:0:40:0:0:0", -- Sulfuric Acid
 	[1249634] = "2515:0:120:0:0:0", -- Sandpaper
-	[1249637] = "2575:0:0:0:0:0", -- Smelt Azerothium
+	[1249637] = "2575:0:275:0:0:0", -- Smelt Azerothium
 	[1249957] = "2646:249879:25:0:0:1", -- Peace Tea
 	[1249958] = "2646:249880:100:0:0:1", -- Royal Tea
 	[1249959] = "2646:249881:125:0:0:1", -- Root Tea

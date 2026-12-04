@@ -201,6 +201,113 @@ function Skillups.ChanceText(chance, color)
 	return format("|c%s%s|r, %.0f%% chance", hex, color, chance * 100)
 end
 
+-- "Skill-ups: 50  /  62  /  75" in yellow / green / grey, or nil when the
+-- recipe has no skill-up breakpoints in Data\Forever.lua.
+function Skillups.BreakpointsText(recipeID)
+	local data = ns.SKILLUPS and recipeID and ns.SKILLUPS[recipeID]
+	local yellow, grey = data and data[1], data and data[2]
+	if not (yellow and yellow > 0 and grey and grey > 0) then return nil end
+	local green = math.floor((yellow + grey) / 2)
+	return format("Skill-ups: %s  /  %s  /  %s",
+		Skillups.Colored("yellow", tostring(yellow)),
+		Skillups.Colored("green", tostring(green)),
+		Skillups.Colored("grey", tostring(grey)))
+end
+
+-- Learned recipe detail pane (WoW Forever): shows the same yellow / green / grey
+-- skill-up breakpoints line on Blizzard's SchematicForm that Unlearned shows.
+local schematicInit, schematicRow, schematicText, schematicRecipeID
+
+local function updateSchematicSkillups(form)
+	if ns.QUALITY_CRAFTING or not (form and schematicRow and schematicText) then return end
+	local info = form.GetRecipeInfo and form:GetRecipeInfo()
+	local recipeID = info and not info.isRecraft and info.recipeID or nil
+	local text = recipeID and Skillups.BreakpointsText(recipeID) or nil
+	schematicRecipeID = text and recipeID or nil
+	if not text then
+		schematicRow:Hide()
+		return
+	end
+
+	schematicText:SetText(text)
+	local desc = form.Description
+	local hasDesc = desc and desc:IsShown() and (desc:GetText() or "") ~= ""
+	schematicRow:ClearAllPoints()
+	if desc then
+		if hasDesc then
+			schematicRow:SetPoint("TOPLEFT", desc, "BOTTOMLEFT", 0, -6)
+		else
+			schematicRow:SetPoint("TOPLEFT", desc, "TOPLEFT", 0, 0)
+		end
+	elseif form.OutputIcon then
+		schematicRow:SetPoint("TOPLEFT", form.OutputIcon, "BOTTOMLEFT", -1, -12)
+	else
+		schematicRow:SetPoint("TOPLEFT", form, "TOPLEFT", 28, -98)
+	end
+	local w = schematicText.GetStringWidth and schematicText:GetStringWidth() or 0
+	schematicRow:SetSize(math.max(w + 4, 140), 16)
+	schematicRow:Show()
+
+	-- Give Reagents clean breathing room below the Skill-ups line without
+	-- double-shifting if UpdateRecipeDescription fires after Init.
+	local reagents = form.Reagents
+	if reagents and desc and reagents.GetPoint and reagents.ClearAllPoints and reagents.SetPoint then
+		local point, rel, relPoint, x, y = reagents:GetPoint(1)
+		local targetY = hasDesc and -34 or -28
+		if point == "TOPLEFT" and rel == desc and relPoint == "BOTTOMLEFT" and (tonumber(y) or 0) > targetY then
+			reagents:ClearAllPoints()
+			reagents:SetPoint(point, rel, relPoint, x or 0, targetY)
+		end
+	end
+end
+
+function Skillups.Init()
+	if schematicInit or ns.QUALITY_CRAFTING then return end
+	local page = ProfessionsFrame and ProfessionsFrame.CraftingPage
+	local form = page and page.SchematicForm
+	if not form then return end
+	schematicInit = true
+
+	local row = CreateFrame("Frame", nil, form)
+	row:SetSize(180, 16)
+	row:EnableMouse(true)
+	local label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	label:SetPoint("LEFT", row, "LEFT", 0, 0)
+	label:SetJustifyH("LEFT")
+	row:SetScript("OnEnter", function(self)
+		local data = schematicRecipeID and ns.SKILLUPS and ns.SKILLUPS[schematicRecipeID]
+		if not (data and GameTooltip) then return end
+		local yellow, grey = data[1], data[2]
+		local green = math.floor((yellow + grey) / 2)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine("Skill-up breakpoints", 1, 0.82, 0)
+		GameTooltip:AddLine(format("%s at %d  |  %s at %d  |  %s at %d",
+			Skillups.Colored("yellow", "Yellow"), yellow,
+			Skillups.Colored("green", "Green"), green,
+			Skillups.Colored("grey", "Grey"), grey), 1, 1, 1)
+		local chance, color = Skillups.Chance(schematicRecipeID)
+		if color then
+			GameTooltip:AddLine("Now: " .. Skillups.ChanceText(chance, color), 0.9, 0.9, 0.9)
+		end
+		GameTooltip:Show()
+	end)
+	row:SetScript("OnLeave", GameTooltip_Hide)
+	row:Hide()
+
+	schematicRow = row
+	schematicText = label
+
+	if hooksecurefunc then
+		if form.Init then
+			hooksecurefunc(form, "Init", updateSchematicSkillups)
+		end
+		if form.UpdateRecipeDescription then
+			hooksecurefunc(form, "UpdateRecipeDescription", updateSchematicSkillups)
+		end
+	end
+	updateSchematicSkillups(form)
+end
+
 if not ns.QUALITY_CRAFTING and CreateFrame then
 	local events = CreateFrame("Frame")
 	events:RegisterEvent("TRAIT_CONFIG_UPDATED")

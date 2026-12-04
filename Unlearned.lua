@@ -942,12 +942,9 @@ local function renderDetail(entry)
 	w.reqText:SetText(table.concat(reqParts, Color("muted", "  |  ")))
 
 	-- Skill-ups
-	if entry.yellow and entry.grey and ns.Skillups and ns.Skillups.Colored then
-		local green = math.floor((entry.yellow + entry.grey) / 2)
-		w.skillupText:SetText(format("Skill-ups: %s  /  %s  /  %s",
-			ns.Skillups.Colored("yellow", tostring(entry.yellow)),
-			ns.Skillups.Colored("green", tostring(green)),
-			ns.Skillups.Colored("grey", tostring(entry.grey))))
+	local skillupLine = ns.Skillups and ns.Skillups.BreakpointsText and ns.Skillups.BreakpointsText(entry.recipeID)
+	if skillupLine then
+		w.skillupText:SetText(skillupLine)
 		w.skillupText:Show()
 	else
 		w.skillupText:SetText("")

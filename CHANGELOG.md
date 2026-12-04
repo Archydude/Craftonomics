@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.35.0
+- **Craftonomics tooltip header, indentation, and scan time:** item tooltips now open with a **`Craftonomics`** title row showing the active price source's scan age on the right (turning red when stale) and indent all Craftonomics lines underneath. Works with **Craftonomics' own scan**, **Auctionator** (including live single-item updates), **TSM** (Desktop App download time), **Saved TSM**, and **Freshest prices** (matching whichever source won for that item).
+- **Skill-up breakpoints on learned recipes (WoW Forever):** Blizzard's profession window now shows the `Skill-ups: yellow / green / grey` line (with a hover breakdown tooltip and live skill-up chance) for learned recipes too, matching the **Unlearned** view.
+- **Fixed WoW Forever smelting & trainer required skills:** corrected 10 recipes whose required skill came from Retail/Cataclysm instead of WoW Forever (Smelt Tin `65`, Smelt Bronze `65`, Smelt Iron `125`, Smelt Gold `155`, Smelt Steel `165`, Smelt Mithril `175`, Smelt Truesilver `230`, Smelt Thorium `250`, Inlaid Mithril Cylinder Plans `205`, Gnomish Rocket Boots `225`) and added **Smelt Azerothium** (`275`).
+
 ## 5.34.3
 - **Fixed WoW Forever starter recipe required skill levels:** auto-learned starter recipes (like Linen Bandage, Rough Dynamite, Bolt of Linen Cloth, Rough Sharpening Stone, and Novice's Practice Wand) now correctly show skill **1** instead of their yellow threshold in **All recipes** and **Unlearned**.
 
