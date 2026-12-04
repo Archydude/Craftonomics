@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.34.2",
+	version = "5.34.3",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.34.3",
+			"|cffffd100Fixed WoW Forever starter recipe required skill levels:|r auto-learned starter recipes (like Linen Bandage, Rough Dynamite, Bolt of Linen Cloth, Rough Sharpening Stone, and Novice's Practice Wand) now correctly show skill |cffffd1001|r instead of their yellow threshold in |cffffd100All recipes|r and |cffffd100Unlearned|r.",
+		},
 		{ "5.34.2",
 			"|cffffd100Built-in trainer recipe required skills (WoW Forever):|r baked 504 trainer recipe required skills directly into Craftonomics' built-in WoW Forever data so |cffffd100All recipes|r and |cffffd100Unlearned|r show orange required skill levels without needing |cffffd100All The Things|r installed, and removed the runtime All The Things skill lookup.",
 			"|cffffd100Fixed |cffffd100ADDON_ACTION_FORBIDDEN|r on Bank open (|cffffd100PurchaseBankTab|r) after using the AH:|r cleared insecure |cffffd100AuctionHouseFrame.displayMode|r (and |cffffd100selectedTab|r on AH close) taint after Craftonomics drives Blizzard's Auction House tabs, and removed unnecessary |cffffd100ProfessionsFrame:Refresh()|r / |cffffd100SetTab()|r calls that could trigger protected UIPanel positioning from addon code.",
@@ -42,9 +45,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "5.29.0",
 			"|cffffd100Craft Queue on Retail:|r the movable, resizable |cffffd100Craft Queue|r window (|cffffd100/craftonomics queue|r, minimap right-click menu, the crafting panel's |cffffd100Queue|r button, or right-clicking a row in |cffffd100Best crafts|r) is now available on |cffffd100Retail|r as well as WoW Forever — preserving picked reagent qualities and output ranks, counting bags, reagent bank, and warband bank directly toward |cffffd100Ready|r status, shopping for the exact queued reagent qualities with |cffffd100Shop for queue|r, grouping expansion recipes under their base profession, and keeping personal queue counts untouched when fulfilling Patron or customer crafting orders.",
-		},
-		{ "5.28.1",
-			"|cffffd100Fixed missing Per skill-up (% chance) on WoW Forever enchanting recipes:|r enchanting recipes (which produce no item/scroll on WoW Forever) now show the |cffffd100Per skill-up|r row with their skill-up color, percentage chance, and average cost per skill point on the crafting panel.",
 		},
 	},
 })

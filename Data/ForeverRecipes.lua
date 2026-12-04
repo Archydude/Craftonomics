@@ -34,7 +34,7 @@ ns.RECIPE_PROFESSION_NAMES = {
 -- (recipes a trainer teaches). Enchanting also has its enchants, which make no item: item 0.
 ns.ALL_RECIPES = {
 	[129] = { -- First Aid
-		"3275:1251:1:30:2589.1", -- Linen Bandage
+		"3275:1251:1:1:2589.1", -- Linen Bandage
 		"3276:2581:1:40:2589.2", -- Heavy Linen Bandage
 		"3277:3530:1:80:2592.1", -- Wool Bandage
 		"3278:3531:1:115:2592.2", -- Heavy Wool Bandage
@@ -68,10 +68,10 @@ ns.ALL_RECIPES = {
 		"1263001:279951:1:300:4470.2,6453.2,14530.5", -- Plague Doctor's Laboratory
 	},
 	[164] = { -- Blacksmithing
-		"2660:2862:1:15:2835.1", -- Rough Sharpening Stone
+		"2660:2862:1:1:2835.1", -- Rough Sharpening Stone
 		"2661:2851:1:30:2840.6", -- Copper Chain Belt
 		"2662:2852:1:15:2840.4", -- Copper Chain Pants
-		"2663:2853:1:20:2840.2", -- Copper Bracers
+		"2663:2853:1:1:2840.2", -- Copper Bracers
 		"2664:2854:1:65:2840.10,3470.3", -- Runed Copper Bracers
 		"2665:2863:1:40:2836.1", -- Coarse Sharpening Stone
 		"2666:2857:1:45:2840.10", -- Runed Copper Belt
@@ -89,7 +89,7 @@ ns.ALL_RECIPES = {
 		"2740:2848:1:85:2841.6,2880.4,2319.1", -- Bronze Mace
 		"2741:2849:1:90:2841.7,2880.4,2319.1", -- Bronze Axe
 		"2742:2850:1:95:2841.5,2880.4,2319.2", -- Bronze Shortsword
-		"3115:3239:1:15:2835.1", -- Rough Weightstone
+		"3115:3239:1:1:2835.1", -- Rough Weightstone
 		"3116:3240:1:40:2836.1", -- Coarse Weightstone
 		"3117:3241:1:100:2838.1", -- Heavy Weightstone
 		"3292:3487:1:70:2840.14,2880.2,818.2,2319.2", -- Heavy Copper Broadsword
@@ -195,7 +195,7 @@ ns.ALL_RECIPES = {
 		"10015:7960:1:260:3860.30,6037.16,7910.6,7081.4,7966.8,4304.6", -- Truesilver Champion
 		"11454:9060:1:200:3860.5,3577.1,6037.1", -- Inlaid Mithril Cylinder
 		"12259:10423:1:130:2841.12,2842.4,3478.2", -- Silvered Bronze Leggings
-		"12260:10421:1:15:2840.4", -- Rough Copper Vest
+		"12260:10421:1:1:2840.4", -- Rough Copper Vest
 		"14379:11128:1:125:3577.1,3478.2", -- Golden Rod
 		"14380:11144:1:175:6037.1,3486.1", -- Truesilver Rod
 		"15292:11608:1:240:11371.18,7077.4", -- Dark Iron Pulverizer
@@ -306,7 +306,7 @@ ns.ALL_RECIPES = {
 		"435910:213376:1:200:6037.1,213373.5", -- Low-Background Truesilver Plates
 		"439120:217273:1:205:3859.10,3577.4,3486.4,3864.1", -- Golden Scale Gauntlets
 		"1230171:279944:1:20:2835.1,2840.1", -- Sharpening Wheel
-		"1245287:6217:1:10:2840.1", -- Copper Rod
+		"1245287:6217:1:1:2840.1", -- Copper Rod
 		"1252232:250483:1:100:2842.6,2840.2,3478.2,2319.2", -- Sterling Silver Boots
 		"1252233:250484:1:105:2842.10,2840.3,3478.3", -- Sterling Silver Leggings
 		"1252234:250485:1:105:2842.6,2840.2,3478.2", -- Sterling Silver Gauntlet
@@ -387,8 +387,8 @@ ns.ALL_RECIPES = {
 		"1306539:279265:1:300:274030.3,251290.1,251291.18", -- Azerothium Legplates
 	},
 	[165] = { -- Leatherworking
-		"2149:2302:1:40:2318.2,2320.1", -- Handstitched Leather Boots
-		"2152:2304:1:30:2318.1", -- Light Armor Kit
+		"2149:2302:1:1:2318.2,2320.1", -- Handstitched Leather Boots
+		"2152:2304:1:1:2318.1", -- Light Armor Kit
 		"2153:2303:1:15:2318.4,2320.1", -- Handstitched Leather Pants
 		"2158:2307:1:65:2318.7,2320.2", -- Fine Leather Boots
 		"2159:2308:1:50:2318.10,2321.2", -- Fine Leather Cloak
@@ -402,7 +402,7 @@ ns.ALL_RECIPES = {
 		"2167:2315:1:75:2319.4,2321.2,4340.1", -- Gray Leather Boots
 		"2168:2316:1:85:2319.8,2321.1,4340.1", -- Dark Leather Cloak
 		"2169:2317:1:75:2319.6,2321.1,4340.1", -- Dark Leather Tunic
-		"2881:2318:1:20:2934.3", -- Light Leather
+		"2881:2318:1:1:2934.3", -- Light Leather
 		"3753:4237:1:25:2318.6,2320.1", -- Handstitched Leather Belt
 		"3756:4239:1:40:2318.3,2320.2", -- Embossed Leather Gloves
 		"3759:4242:1:50:4231.1,2318.6,2320.2", -- Embossed Leather Pants
@@ -438,7 +438,7 @@ ns.ALL_RECIPES = {
 		"6703:5781:1:70:5784.12,4231.1,2318.8,2321.1", -- Murloc Scale Breastplate
 		"6704:5782:1:145:5785.12,4236.1,4234.10,2321.3", -- Thick Murloc Armor
 		"6705:5783:1:165:5785.16,4236.1,4234.14,4291.1", -- Murloc Scale Bracers
-		"7126:5957:1:40:2318.3,2320.1", -- Handstitched Leather Vest
+		"7126:5957:1:1:2318.3,2320.1", -- Handstitched Leather Vest
 		"7133:5958:1:80:2319.8,2997.1,2321.1", -- Fine Leather Pants
 		"7135:5961:1:90:2319.12,4340.1,2321.1", -- Dark Leather Pants
 		"7147:5962:1:135:4234.12,4305.2,2321.2", -- Guardian Pants
@@ -450,8 +450,8 @@ ns.ALL_RECIPES = {
 		"7954:6467:1:80:6471.2,6470.6,2321.2", -- Deviate Scale Gloves
 		"7955:6468:1:90:6471.10,6470.10,2321.2", -- Deviate Scale Belt
 		"8322:6709:1:65:2318.6,4231.1,2320.4,5498.1", -- Moonglow Vest
-		"9058:7276:1:40:2318.2,2320.1", -- Handstitched Leather Cloak
-		"9059:7277:1:40:2318.2,2320.3", -- Handstitched Leather Bracers
+		"9058:7276:1:1:2318.2,2320.1", -- Handstitched Leather Cloak
+		"9059:7277:1:1:2318.2,2320.3", -- Handstitched Leather Bracers
 		"9060:7278:1:25:2318.4,2320.2", -- Light Leather Quiver
 		"9062:7279:1:25:2318.3,2320.4", -- Small Leather Ammo Pouch
 		"9064:7280:1:30:2318.5,2320.5", -- Rugged Leather Pants
@@ -773,7 +773,7 @@ ns.ALL_RECIPES = {
 		"6618:5633:1:175:5637.1,3356.1,3372.1", -- Great Rage Potion
 		"6624:5634:1:150:6370.2,3820.1,3372.1", -- Free Action Potion
 		"7179:5996:1:90:3820.1,6370.2,3371.1", -- Draught of Water Breathing
-		"7183:5997:1:55:765.1,2447.1,3371.1", -- Elixir of Minor Defense
+		"7183:5997:1:1:765.1,2447.1,3371.1", -- Elixir of Minor Defense
 		"7255:6051:1:100:2453.1,2452.1,3371.1", -- Holy Protection Potion
 		"7256:6048:1:135:3369.1,3356.1,3372.1", -- Shadow Protection Potion
 		"7257:6049:1:165:4402.1,6371.1,3372.1", -- Fire Protection Potion
@@ -859,8 +859,8 @@ ns.ALL_RECIPES = {
 		"1244646:247240:1:135:3372.1,2453.1,730.1", -- Discolored Healing Potion
 		"1244647:247241:1:175:3372.1,3356.1,730.1", -- Greater Discolored Healing Potion
 		"1244648:247242:1:230:8925.1,8838.1,730.1", -- Superior Discolored Healing Potion
-		"1245246:247754:1:10:2447.1,3371.1", -- Minor Arcane Elixir
-		"1245250:247755:1:10:765.1,3371.1", -- Elixir of Minor Force
+		"1245246:247754:1:1:2447.1,3371.1", -- Minor Arcane Elixir
+		"1245250:247755:1:1:765.1,3371.1", -- Elixir of Minor Force
 		"1249630:249409:1:40:249399.2,3371.1", -- Cerulean Dye
 		"1249631:249430:1:120:249424.2,3372.1", -- Magenta Dye
 		"1249632:249431:1:215:249274.2,8925.1", -- Viridian Dye
@@ -924,9 +924,9 @@ ns.ALL_RECIPES = {
 		"1317279:251290:1:275:251291.1,248819.1", -- Transmute: Legionite (Legionite Bar)
 	},
 	[185] = { -- Cooking
-		"2538:2679:1:45:2672.1", -- Charred Wolf Meat
+		"2538:2679:1:1:2672.1", -- Charred Wolf Meat
 		"2539:2680:1:10:2672.1,2678.1", -- Spiced Wolf Meat
-		"2540:2681:1:45:769.1", -- Roasted Boar Meat
+		"2540:2681:1:1:769.1", -- Roasted Boar Meat
 		"2541:2684:1:50:2673.1", -- Coyote Steak
 		"2542:724:1:50:723.1,2678.1", -- Goretusk Liver Pie
 		"2543:733:1:75:729.1,730.1,731.1", -- Westfall Stew
@@ -968,7 +968,7 @@ ns.ALL_RECIPES = {
 		"7827:5095:1:50:6361.1", -- Rainbow Fin Albacore
 		"7828:4594:1:175:6362.1", -- Rockscale Cod
 		"8238:6657:1:85:6522.1,2678.1", -- Savory Deviate Delight
-		"8604:6888:1:45:6889.1,2678.1", -- Herb Baked Egg
+		"8604:6888:1:1:6889.1,2678.1", -- Herb Baked Egg
 		"8607:6890:1:40:3173.1", -- Smoked Bear Meat
 		"9513:7676:1:60:2452.1,159.1", -- Thistle Tea
 		"13028:10841:4:175:3821.1,159.1", -- Goldthorn Tea
@@ -1012,7 +1012,7 @@ ns.ALL_RECIPES = {
 		"1225760:238639:2:250:12207.2,239016.1", -- Sunrise Omelette
 		"1225762:238641:1:280:4603.12,12184.4,6362.3,239017.1", -- Specklefin Feast
 		"1225763:238642:1:280:13888.12,3712.4,3404.3,239017.1", -- Grand Lobster Banquet
-		"1229737:279981:1:0:4470.1", -- Basic Campfire (Basic Campfire Kit)
+		"1229737:279981:1:1:4470.1", -- Basic Campfire (Basic Campfire Kit)
 		"1247741:8957:1:0:8959.1", -- Spinefin Halibut
 		"1249957:249865:1:25:159.1,2447.2", -- Peace Tea
 		"1249958:249866:1:100:1179.1,785.2", -- Royal Tea
@@ -1056,7 +1056,7 @@ ns.ALL_RECIPES = {
 		"1319313:286152:1:225:13890.1,3713.1", -- Plated Armorfish
 	},
 	[186] = { -- Mining
-		"2657:2840:1:20:2770.1", -- Smelt Copper (Copper Bar)
+		"2657:2840:1:1:2770.1", -- Smelt Copper (Copper Bar)
 		"2658:2842:1:75:2775.1", -- Smelt Silver (Silver Bar)
 		"2659:2841:2:50:2840.1,3576.1", -- Smelt Bronze (Bronze Bar)
 		"3304:3576:1:40:2771.1", -- Smelt Tin (Tin Bar)
@@ -1077,7 +1077,7 @@ ns.ALL_RECIPES = {
 	[197] = { -- Tailoring
 		"2385:2568:1:10:2996.1,2320.1", -- Brown Linen Vest
 		"2386:2569:1:40:2996.3,2320.1,2318.1", -- Linen Boots
-		"2387:2570:1:35:2996.1,2320.1", -- Linen Cloak
+		"2387:2570:1:1:2996.1,2320.1", -- Linen Cloak
 		"2389:2572:1:25:2996.3,2320.2,2604.2", -- Red Linen Robe
 		"2392:2575:1:25:2996.2,2320.1,2604.1", -- Red Linen Shirt
 		"2393:2576:1:35:2996.1,2320.1,2324.1", -- White Linen Shirt
@@ -1090,9 +1090,9 @@ ns.ALL_RECIPES = {
 		"2402:2584:1:55:2997.1,2321.1", -- Woolen Cape
 		"2403:2585:1:80:2997.4,2321.3,4340.1", -- Gray Woolen Robe
 		"2406:2587:1:80:2997.2,2321.1,4340.1", -- Gray Woolen Shirt
-		"2963:2996:1:25:2589.2", -- Bolt of Linen Cloth
+		"2963:2996:1:1:2589.2", -- Bolt of Linen Cloth
 		"2964:2997:1:55:2592.3", -- Bolt of Woolen Cloth
-		"3755:4238:1:5:2996.3,2320.3", -- Linen Bag
+		"3755:4238:1:1:2996.3,2320.3", -- Linen Bag
 		"3757:4240:1:50:2997.3,2321.1", -- Woolen Bag
 		"3758:4241:1:75:2997.4,2605.1,2321.1", -- Green Woolen Bag
 		"3813:4245:1:125:4305.3,4234.2,2321.3", -- Small Silk Pack
@@ -1129,7 +1129,7 @@ ns.ALL_RECIPES = {
 		"3872:4335:1:150:4305.4,4342.1,4291.1", -- Rich Purple Silk Shirt
 		"3873:4336:1:165:4305.5,2325.1,4291.1", -- Black Swashbuckler's Shirt
 		"3914:4343:1:25:2996.2,2320.1", -- Brown Linen Pants
-		"3915:4344:1:35:2996.1,2320.1", -- Brown Linen Shirt
+		"3915:4344:1:1:2996.1,2320.1", -- Brown Linen Shirt
 		"6521:5542:1:70:2997.3,2321.2,5498.1", -- Pearl-clasped Cloak
 		"6686:5762:1:50:2996.4,2321.1,2604.1", -- Red Linen Bag
 		"6688:5763:1:90:2997.4,2604.1,2321.1", -- Red Woolen Bag
@@ -1172,7 +1172,7 @@ ns.ALL_RECIPES = {
 		"8799:7062:1:160:4305.4,2604.2,4291.2", -- Crimson Silk Pantaloons
 		"8802:7063:1:170:4305.8,7068.4,3827.2,2604.4,4291.1", -- Crimson Silk Robe
 		"8804:7064:1:175:4305.6,7068.2,6371.2,4304.2,2604.4,4291.2", -- Crimson Silk Gloves
-		"12044:10045:1:35:2996.1,2320.1", -- Simple Linen Pants
+		"12044:10045:1:1:2996.1,2320.1", -- Simple Linen Pants
 		"12045:10046:1:20:2996.2,2318.1,2320.1", -- Simple Linen Boots
 		"12046:10047:1:50:2996.4,2321.1", -- Simple Kilt
 		"12047:10048:1:70:2997.5,2604.3,2321.1", -- Colorful Kilt
@@ -1374,9 +1374,9 @@ ns.ALL_RECIPES = {
 		"1306545:279271:1:300:14256.8,14048.6", -- Felblood Soul Bag
 	},
 	[202] = { -- Engineering
-		"3918:4357:1:20:2835.1", -- Rough Blasting Powder
-		"3919:4358:2:30:4357.1,2589.1", -- Rough Dynamite
-		"3920:8067:200:30:4357.1,2840.1", -- Crafted Light Shot
+		"3918:4357:1:1:2835.1", -- Rough Blasting Powder
+		"3919:4358:2:1:4357.1,2589.1", -- Rough Dynamite
+		"3920:8067:200:1:4357.1,2840.1", -- Crafted Light Shot
 		"3922:4359:1:30:2840.1", -- Handful of Copper Bolts
 		"3923:4360:2:30:2840.1,4359.1,4357.2,2589.1", -- Rough Copper Bomb
 		"3924:4361:1:50:2840.2,2880.1", -- Copper Tube
@@ -1598,10 +1598,10 @@ ns.ALL_RECIPES = {
 		"1319165:21720:5:275:15992.1,8170.1", -- Large Yellow Rocket Cluster
 	},
 	[333] = { -- Enchanting
-		"7418:0:1:20:247786.1", -- Enchant Bracer - Inferior Stamina
+		"7418:0:1:1:247786.1", -- Enchant Bracer - Inferior Stamina
 		"7420:0:1:15:10940.1", -- Enchant Chest - Inferior Stamina
 		"7426:0:1:40:10938.1", -- Enchant Chest - Minor Absorption
-		"7428:0:1:80:10938.1", -- Enchant Bracer - Minor Deflect
+		"7428:0:1:1:10938.1", -- Enchant Bracer - Minor Deflect
 		"7443:0:1:20:10938.1", -- Enchant Chest - Minor Intellect
 		"7454:0:1:45:10940.1,10938.1", -- Enchant Cloak - Minor Resistance
 		"7457:0:1:50:10940.2", -- Enchant Bracer - Minor Stamina
@@ -1765,8 +1765,8 @@ ns.ALL_RECIPES = {
 		"1231139:0:1:280:14344.10,12811.4,20725.4,12938.1", -- Enchant 2H Weapon - Grand Arcanist
 		"1231164:0:1:280:14344.6,12811.3,20725.2,12938.1", -- Enchant Weapon - Grand Sorcerer
 		"1232172:0:1:280:14344.10,12811.6,20725.4,12938.1", -- Enchant 2H Weapon - Grand Inquisitor
-		"1245320:247786:3:10:10940.1", -- Dust to Motes (Mote of Magic)
-		"1245321:247789:1:10:4470.1,247786.1", -- Novice's Practice Wand
+		"1245320:247786:3:1:10940.1", -- Dust to Motes (Mote of Magic)
+		"1245321:247789:1:1:4470.1,247786.1", -- Novice's Practice Wand
 		"1248458:0:1:70:10938.1", -- Enchant Bracer - Minor Intellect
 		"1248459:0:1:90:10938.2", -- Enchant Bracer - Minor Healing Power
 		"1248460:0:1:140:11134.1", -- Enchant Bracer - Lesser Agility
@@ -2231,7 +2231,7 @@ ns.BOP_RECIPES = {
 		"1317961:285278:1:285:16005.20,8170.6,10560.1", -- Satchel of Dark Iron Bombs
 	},
 	[333] = { -- Enchanting
-		"7421:6218:1:5:6217.1,247786.1", -- Runed Copper Rod
+		"7421:6218:1:1:6217.1,247786.1", -- Runed Copper Rod
 		"7795:6339:1:100:6338.1,10940.3,10938.4,1210.1", -- Runed Silver Rod
 		"13628:11130:1:150:11128.1,5500.1,11082.1,11083.1", -- Runed Golden Rod
 		"13702:11145:1:200:11144.1,7971.1,11135.1,11137.1", -- Runed Truesilver Rod
@@ -2427,8 +2427,8 @@ ns.RECIPE_FACTIONS = {
 -- Metadata per recipe spell: "catID:recipeItemID:reqSkill:factionID:minRep:flags"
 -- flags bits: 1 = BoP recipe item, 2 = baseline/auto-learned, 4 = BoP crafted output.
 ns.RECIPE_META = {
-	[2149] = "2560:0:40:0:0:2", -- Handstitched Leather Boots
-	[2152] = "2569:0:30:0:0:2", -- Light Armor Kit
+	[2149] = "2560:0:1:0:0:2", -- Handstitched Leather Boots
+	[2152] = "2569:0:1:0:0:2", -- Light Armor Kit
 	[2153] = "2559:0:15:0:0:0", -- Handstitched Leather Pants
 	[2158] = "2560:2406:65:0:0:0", -- Fine Leather Boots
 	[2159] = "2552:0:50:0:0:0", -- Fine Leather Cloak
@@ -2450,7 +2450,7 @@ ns.RECIPE_META = {
 	[2335] = "2449:2555:60:0:0:0", -- Swiftness Potion
 	[2385] = "2583:0:10:0:0:0", -- Brown Linen Vest
 	[2386] = "2588:0:40:0:0:0", -- Linen Boots
-	[2387] = "2580:0:35:0:0:2", -- Linen Cloak
+	[2387] = "2580:0:1:0:0:2", -- Linen Cloak
 	[2389] = "2583:2598:25:0:0:0", -- Red Linen Robe
 	[2392] = "2589:0:25:0:0:0", -- Red Linen Shirt
 	[2393] = "2589:0:35:0:0:0", -- White Linen Shirt
@@ -2463,9 +2463,9 @@ ns.RECIPE_META = {
 	[2402] = "2580:0:55:0:0:0", -- Woolen Cape
 	[2403] = "2583:2601:80:0:0:0", -- Gray Woolen Robe
 	[2406] = "2589:0:80:0:0:0", -- Gray Woolen Shirt
-	[2538] = "2632:0:45:0:0:2", -- Charred Wolf Meat
+	[2538] = "2632:0:1:0:0:2", -- Charred Wolf Meat
 	[2539] = "2634:0:10:0:0:0", -- Spiced Wolf Meat
-	[2540] = "2633:0:45:0:0:2", -- Roasted Boar Meat
+	[2540] = "2633:0:1:0:0:2", -- Roasted Boar Meat
 	[2541] = "2634:0:50:0:0:0", -- Coyote Steak
 	[2542] = "2633:2697:50:0:0:0", -- Goretusk Liver Pie
 	[2543] = "2636:728:75:0:0:0", -- Westfall Stew
@@ -2475,13 +2475,13 @@ ns.RECIPE_META = {
 	[2547] = "2635:2699:100:0:0:0", -- Redridge Goulash
 	[2548] = "2633:2700:110:0:0:0", -- Succulent Pork Ribs
 	[2549] = "2634:2701:100:0:0:0", -- Seasoned Wolf Kabob
-	[2657] = "2575:0:20:0:0:2", -- Smelt Copper
+	[2657] = "2575:0:1:0:0:2", -- Smelt Copper
 	[2658] = "2575:0:75:0:0:0", -- Smelt Silver
 	[2659] = "2575:0:50:0:0:0", -- Smelt Bronze
-	[2660] = "2460:0:15:0:0:2", -- Rough Sharpening Stone
+	[2660] = "2460:0:1:0:0:2", -- Rough Sharpening Stone
 	[2661] = "2466:0:30:0:0:0", -- Copper Chain Belt
 	[2662] = "2467:0:15:0:0:0", -- Copper Chain Pants
-	[2663] = "2464:0:20:0:0:2", -- Copper Bracers
+	[2663] = "2464:0:1:0:0:2", -- Copper Bracers
 	[2664] = "2464:0:65:0:0:0", -- Runed Copper Bracers
 	[2665] = "2460:0:40:0:0:0", -- Coarse Sharpening Stone
 	[2666] = "2466:0:45:0:0:0", -- Runed Copper Belt
@@ -2500,10 +2500,10 @@ ns.RECIPE_META = {
 	[2741] = "2481:0:90:0:0:0", -- Bronze Axe
 	[2742] = "2485:0:95:0:0:0", -- Bronze Shortsword
 	[2795] = "2633:2889:25:0:0:0", -- Beer Basted Boar Ribs
-	[2881] = "2550:0:20:0:0:2", -- Light Leather
-	[2963] = "2576:0:25:0:0:2", -- Bolt of Linen Cloth
+	[2881] = "2550:0:1:0:0:2", -- Light Leather
+	[2963] = "2576:0:1:0:0:2", -- Bolt of Linen Cloth
 	[2964] = "2576:0:55:0:0:0", -- Bolt of Woolen Cloth
-	[3115] = "2460:0:15:0:0:2", -- Rough Weightstone
+	[3115] = "2460:0:1:0:0:2", -- Rough Weightstone
 	[3116] = "2460:0:40:0:0:0", -- Coarse Weightstone
 	[3117] = "2460:0:100:0:0:0", -- Heavy Weightstone
 	[3170] = "2450:0:15:0:0:0", -- Minor Troll's Blood Elixir
@@ -2516,7 +2516,7 @@ ns.RECIPE_META = {
 	[3177] = "2450:0:130:0:0:0", -- Elixir of Lesser Defense
 	[3188] = "2450:6211:150:0:0:0", -- Elixir of Ogre Strength
 	[3230] = "2450:2553:50:0:0:0", -- Elixir of Minor Agility
-	[3275] = "2530:0:30:0:0:2", -- Linen Bandage
+	[3275] = "2530:0:1:0:0:2", -- Linen Bandage
 	[3276] = "2530:0:40:0:0:0", -- Heavy Linen Bandage
 	[3277] = "2530:0:80:0:0:0", -- Wool Bandage
 	[3278] = "2530:0:115:0:0:0", -- Heavy Wool Bandage
@@ -2582,7 +2582,7 @@ ns.RECIPE_META = {
 	[3515] = "2468:3875:175:0:0:0", -- Golden Scale Boots
 	[3569] = "2575:0:125:0:0:0", -- Smelt Steel
 	[3753] = "2558:0:25:0:0:0", -- Handstitched Leather Belt
-	[3755] = "2578:0:5:0:0:2", -- Linen Bag
+	[3755] = "2578:0:1:0:0:2", -- Linen Bag
 	[3756] = "2557:0:40:0:0:0", -- Embossed Leather Gloves
 	[3757] = "2578:0:50:0:0:0", -- Woolen Bag
 	[3758] = "2578:4292:75:0:0:0", -- Green Woolen Bag
@@ -2645,10 +2645,10 @@ ns.RECIPE_META = {
 	[3872] = "2589:4354:150:0:0:0", -- Rich Purple Silk Shirt
 	[3873] = "2589:10728:165:0:0:1", -- Black Swashbuckler's Shirt
 	[3914] = "2587:0:25:0:0:0", -- Brown Linen Pants
-	[3915] = "2589:0:35:0:0:2", -- Brown Linen Shirt
-	[3918] = "2515:0:20:0:0:2", -- Rough Blasting Powder
-	[3919] = "2516:0:30:0:0:2", -- Rough Dynamite
-	[3920] = "2528:0:30:0:0:2", -- Crafted Light Shot
+	[3915] = "2589:0:1:0:0:2", -- Brown Linen Shirt
+	[3918] = "2515:0:1:0:0:2", -- Rough Blasting Powder
+	[3919] = "2516:0:1:0:0:2", -- Rough Dynamite
+	[3920] = "2528:0:1:0:0:2", -- Crafted Light Shot
 	[3922] = "2515:0:30:0:0:0", -- Handful of Copper Bolts
 	[3923] = "2516:0:30:0:0:0", -- Rough Copper Bomb
 	[3924] = "2515:0:50:0:0:0", -- Copper Tube
@@ -2732,7 +2732,7 @@ ns.RECIPE_META = {
 	[6703] = "2555:5787:70:0:0:1", -- Murloc Scale Breastplate
 	[6704] = "2555:5788:145:0:0:1", -- Thick Murloc Armor
 	[6705] = "2556:5789:165:0:0:1", -- Murloc Scale Bracers
-	[7126] = "2555:0:40:0:0:2", -- Handstitched Leather Vest
+	[7126] = "2555:0:1:0:0:2", -- Handstitched Leather Vest
 	[7133] = "2559:5972:80:0:0:0", -- Fine Leather Pants
 	[7135] = "2559:0:90:0:0:0", -- Dark Leather Pants
 	[7147] = "2559:0:135:0:0:0", -- Guardian Pants
@@ -2741,7 +2741,7 @@ ns.RECIPE_META = {
 	[7153] = "2552:4295:125:0:0:0", -- Guardian Cloak
 	[7156] = "2557:0:165:0:0:0", -- Guardian Gloves
 	[7179] = "2651:0:90:0:0:0", -- Draught of Water Breathing
-	[7183] = "2450:0:55:0:0:2", -- Elixir of Minor Defense
+	[7183] = "2450:0:1:0:0:2", -- Elixir of Minor Defense
 	[7213] = "2632:6039:175:0:0:0", -- Giant Clam Scorcho
 	[7221] = "2487:6044:125:0:0:0", -- Iron Shield Spike
 	[7222] = "2487:6045:140:0:0:0", -- Iron Counterweight
@@ -2753,11 +2753,11 @@ ns.RECIPE_META = {
 	[7258] = "2449:6056:190:0:0:1", -- Frost Protection Potion
 	[7259] = "2449:6057:190:0:0:1", -- Nature Protection Potion
 	[7408] = "2478:0:40:0:0:0", -- Heavy Copper Maul
-	[7418] = "2496:0:20:0:0:2", -- Enchant Bracer - Inferior Stamina
+	[7418] = "2496:0:1:0:0:2", -- Enchant Bracer - Inferior Stamina
 	[7420] = "2495:0:15:0:0:0", -- Enchant Chest - Inferior Stamina
-	[7421] = "2491:0:5:0:0:6", -- Runed Copper Rod
+	[7421] = "2491:0:1:0:0:6", -- Runed Copper Rod
 	[7426] = "2495:0:40:0:0:0", -- Enchant Chest - Minor Absorption
-	[7428] = "2496:0:80:0:0:2", -- Enchant Bracer - Minor Deflect
+	[7428] = "2496:0:1:0:0:2", -- Enchant Bracer - Minor Deflect
 	[7430] = "2515:0:50:0:0:0", -- Arclight Spanner
 	[7443] = "2495:6342:20:0:0:0", -- Enchant Chest - Minor Intellect
 	[7454] = "2506:0:45:0:0:0", -- Enchant Cloak - Minor Resistance
@@ -2821,7 +2821,7 @@ ns.RECIPE_META = {
 	[8467] = "2590:0:85:0:0:0", -- White Woolen Dress
 	[8483] = "2589:0:125:0:0:0", -- White Swashbuckler's Shirt
 	[8489] = "2589:0:140:0:0:0", -- Red Swashbuckler's Shirt
-	[8604] = "2640:0:45:0:0:2", -- Herb Baked Egg
+	[8604] = "2640:0:1:0:0:2", -- Herb Baked Egg
 	[8607] = "2633:6892:40:0:0:0", -- Smoked Bear Meat
 	[8758] = "2587:0:115:0:0:0", -- Azure Silk Pants
 	[8760] = "2581:0:120:0:0:0", -- Azure Silk Hood
@@ -2848,8 +2848,8 @@ ns.RECIPE_META = {
 	[8804] = "2585:0:175:0:0:0", -- Crimson Silk Gloves
 	[8880] = "2482:0:25:0:0:0", -- Copper Dagger
 	[8895] = "2520:7192:130:0:0:0", -- Goblin Rocket Boots
-	[9058] = "2552:0:40:0:0:2", -- Handstitched Leather Cloak
-	[9059] = "2556:0:40:0:0:2", -- Handstitched Leather Bracers
+	[9058] = "2552:0:1:0:0:2", -- Handstitched Leather Cloak
+	[9059] = "2556:0:1:0:0:2", -- Handstitched Leather Bracers
 	[9060] = "2570:0:25:0:0:0", -- Light Leather Quiver
 	[9062] = "2571:0:25:0:0:0", -- Small Leather Ammo Pouch
 	[9064] = "2559:7288:30:0:0:0", -- Rugged Leather Pants
@@ -2990,7 +2990,7 @@ ns.RECIPE_META = {
 	[11478] = "2651:0:250:0:0:0", -- Draught of Detect Demon
 	[11479] = "2452:9304:225:0:0:0", -- Transmute: Iron to Gold
 	[11480] = "2452:9305:225:0:0:1", -- Transmute: Mithril to Truesilver
-	[12044] = "2587:0:35:0:0:2", -- Simple Linen Pants
+	[12044] = "2587:0:1:0:0:2", -- Simple Linen Pants
 	[12045] = "2588:0:20:0:0:0", -- Simple Linen Boots
 	[12046] = "2587:0:50:0:0:0", -- Simple Kilt
 	[12047] = "2587:10316:70:0:0:0", -- Colorful Kilt
@@ -3037,7 +3037,7 @@ ns.RECIPE_META = {
 	[12092] = "2581:0:220:0:0:0", -- Dreamweave Circlet
 	[12093] = "2590:10326:140:0:0:0", -- Tuxedo Jacket
 	[12259] = "2467:10424:130:0:0:0", -- Silvered Bronze Leggings
-	[12260] = "2463:0:15:0:0:2", -- Rough Copper Vest
+	[12260] = "2463:0:1:0:0:2", -- Rough Copper Vest
 	[12584] = "2515:0:150:0:0:0", -- Gold Power Core
 	[12585] = "2515:0:175:0:0:0", -- Solid Blasting Powder
 	[12586] = "2516:0:175:0:0:0", -- Solid Dynamite
@@ -3719,7 +3719,7 @@ ns.RECIPE_META = {
 	[1227724] = "2598:239150:290:0:0:1", -- Crimson Dawnwoven Bag
 	[1228088] = "2596:239222:250:0:0:1", -- Pop-Up Shrub
 	[1229432] = "2574:0:20:0:0:0", -- Camp Tent
-	[1229737] = "2714:0:0:0:0:2", -- Basic Campfire
+	[1229737] = "2714:0:1:0:0:2", -- Basic Campfire
 	[1230117] = "2535:0:20:0:0:0", -- First Aid Kit
 	[1230161] = "2717:0:20:0:0:0", -- Lodestone
 	[1230171] = "2489:0:20:0:0:0", -- Sharpening Wheel
@@ -3742,11 +3742,11 @@ ns.RECIPE_META = {
 	[1244646] = "2621:0:135:0:0:0", -- Discolored Healing Potion
 	[1244647] = "2621:0:175:0:0:0", -- Greater Discolored Healing Potion
 	[1244648] = "2621:0:230:0:0:0", -- Superior Discolored Healing Potion
-	[1245246] = "2450:0:10:0:0:2", -- Minor Arcane Elixir
-	[1245250] = "2450:0:10:0:0:2", -- Elixir of Minor Force
-	[1245287] = "2488:0:10:0:0:2", -- Copper Rod
-	[1245320] = "2490:0:10:0:0:2", -- Dust to Motes
-	[1245321] = "2512:0:10:0:0:2", -- Novice's Practice Wand
+	[1245246] = "2450:0:1:0:0:2", -- Minor Arcane Elixir
+	[1245250] = "2450:0:1:0:0:2", -- Elixir of Minor Force
+	[1245287] = "2488:0:1:0:0:2", -- Copper Rod
+	[1245320] = "2490:0:1:0:0:2", -- Dust to Motes
+	[1245321] = "2512:0:1:0:0:2", -- Novice's Practice Wand
 	[1247741] = "2644:0:0:0:0:0", -- Spinefin Halibut
 	[1248458] = "2496:249474:70:0:0:1", -- Enchant Bracer - Minor Intellect
 	[1248459] = "2496:249475:90:0:0:1", -- Enchant Bracer - Minor Healing Power

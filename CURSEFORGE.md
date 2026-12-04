@@ -68,17 +68,20 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.34.2.zip` (Retail `12.1.5` / `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.34.3.zip` (Retail `12.1.5` / `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.34.2
+Craftonomics 5.34.3
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.34.3
+- **Fixed WoW Forever starter recipe required skill levels:** auto-learned starter recipes (like Linen Bandage, Rough Dynamite, Bolt of Linen Cloth, Rough Sharpening Stone, and Novice's Practice Wand) now correctly show skill **1** instead of their yellow threshold in **All recipes** and **Unlearned**.
+
 5.34.2
 - **Built-in trainer recipe required skills (WoW Forever):** baked 504 trainer recipe required skills directly into Craftonomics' built-in WoW Forever data so **All recipes** and **Unlearned** show orange required skill levels without needing **All The Things** installed, and removed the runtime All The Things skill lookup.
 - **Fixed `ADDON_ACTION_FORBIDDEN` on Bank open (`PurchaseBankTab`) after using the AH:** cleared insecure `AuctionHouseFrame.displayMode` (and `selectedTab` on AH close) taint after Craftonomics drives Blizzard's Auction House tabs, and removed unnecessary `ProfessionsFrame:Refresh()` / `SetTab()` calls that could trigger protected UIPanel positioning from addon code.
