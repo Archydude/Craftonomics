@@ -509,16 +509,16 @@ events:SetScript("OnEvent", function(_, event, auctionID)
 	end
 	if not panel then return end
 	if event == "AUCTION_CANCELED" then
-		-- It's down: off the list at once when the game says which one it was. It
-		-- doesn't always, so your auctions are read again too.
-		if auctionID then
+		-- AUCTION_CANCELED also fires on partial/full commodity buyouts; only hide
+		-- the row immediately when we initiated a cancel, otherwise refresh from AH.
+		if auctionID and cancelling[auctionID] then
 			cancelling[auctionID] = nil
 			gone[auctionID] = true
-		end
-		for index, auction in ipairs(auctions) do
-			if auction.id == auctionID then
-				table.remove(auctions, index)
-				break
+			for index, auction in ipairs(auctions) do
+				if auction.id == auctionID then
+					table.remove(auctions, index)
+					break
+				end
 			end
 		end
 		if panel:IsVisible() then

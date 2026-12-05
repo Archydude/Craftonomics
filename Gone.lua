@@ -19,6 +19,7 @@ local BAG_SETTLE = 0.5  -- seconds after a tracked bag leaves inventory to gathe
 local BAG_TRACE_MAX = 14
 local CRAFT_WINDOW = 2  -- seconds around a craft in which what goes is its materials
 local AFTER = 3         -- seconds after a trade, a destroy or a disenchant in which what goes is its doing
+local CLOSE_GRACE = 2   -- seconds after closing AH/bank/vendor/mail before delayed bag updates fall back to "used"
 local DISENCHANT = 13262 -- the Disenchant spell
 
 local counts            -- itemID -> how many you had at the last count; nil until the first one
@@ -27,6 +28,8 @@ local reason            -- what the items going would be down to, noted when the
 local loading = true    -- a loading screen is up: what the game says you have can't be trusted
 local bagLoading = false
 local atMerchant, atMail, atAuction, atGuildBank, atBank = false, false, false, false, false
+local merchantClosedAt, mailClosedAt, auctionClosedAt, guildBankClosedAt, bankClosedAt =
+	-math.huge, -math.huge, -math.huge, -math.huge, -math.huge
 local craftedAt, tradedAt, destroyedAt = -math.huge, -math.huge, -math.huge
 local disenchantedAt = -math.huge
 -- What the last disenchant gave ({ { itemID, link, qty } ... }), until it's
@@ -549,10 +552,18 @@ end
 local function reasonNow()
 	local now = GetTime()
 	if now - disenchantedAt <= AFTER then return "disenchanted" end
-	if atAuction or crafting() then return false end
-	if atMerchant then return "vendor" end
+	if atAuction or now - auctionClosedAt <= CLOSE_GRACE
+		or atBank or now - bankClosedAt <= CLOSE_GRACE
+		or crafting() then
+		return false
+	end
+	if atMerchant or now - merchantClosedAt <= CLOSE_GRACE then return "vendor" end
 	if now - destroyedAt <= AFTER then return "destroyed" end
-	if atMail or atGuildBank or now - tradedAt <= AFTER then return "given" end
+	if atMail or now - mailClosedAt <= CLOSE_GRACE
+		or atGuildBank or now - guildBankClosedAt <= CLOSE_GRACE
+		or now - tradedAt <= AFTER then
+		return "given"
+	end
 	return "used"
 end
 
@@ -627,15 +638,15 @@ end
 local HANDLERS = {
 	BAG_UPDATE_DELAYED = onBagsChanged,
 	MERCHANT_SHOW = function() atMerchant = true end,
-	MERCHANT_CLOSED = function() atMerchant = false end,
+	MERCHANT_CLOSED = function() atMerchant = false; merchantClosedAt = GetTime() end,
 	MAIL_SHOW = function() atMail = true end,
-	MAIL_CLOSED = function() atMail = false end,
+	MAIL_CLOSED = function() atMail = false; mailClosedAt = GetTime() end,
 	AUCTION_HOUSE_SHOW = function() atAuction = true end,
-	AUCTION_HOUSE_CLOSED = function() atAuction = false end,
+	AUCTION_HOUSE_CLOSED = function() atAuction = false; auctionClosedAt = GetTime() end,
 	GUILDBANKFRAME_OPENED = function() atGuildBank = true end,
-	GUILDBANKFRAME_CLOSED = function() atGuildBank = false end,
+	GUILDBANKFRAME_CLOSED = function() atGuildBank = false; guildBankClosedAt = GetTime() end,
 	BANKFRAME_OPENED = function() atBank = true end,
-	BANKFRAME_CLOSED = function() atBank = false end,
+	BANKFRAME_CLOSED = function() atBank = false; bankClosedAt = GetTime() end,
 	TRADE_CLOSED = function() tradedAt = GetTime() end,
 	ITEM_LOCK_CHANGED = function(bag, slot) noteBagInteraction(bag, slot, "lock") end,
 	CHAT_MSG_LOOT = onChatLoot,

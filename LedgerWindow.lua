@@ -754,29 +754,38 @@ local function showRowTooltip(button)
 	GameTooltip:Show()
 end
 
--- How many of an item, of its rank and type, are on record as left in all,
--- whatever time the filters show.
+-- How many of an item, of its rank and type, are on record as left in all
+-- (respecting the character filter, across any time range), plus per-character totals.
 local function leftInAll(item)
-	local left = 0
+	local left, byChar = 0, {}
 	for _, craft in ipairs(crafts or {}) do
-		if craft.itemID == item.itemID and craft.rank == item.rank and craft.kind == item.kind then left = left + craft.left end
+		if craft.itemID == item.itemID and craft.rank == item.rank and craft.kind == item.kind
+			and (not characterFilter or craft.character == characterFilter) and craft.left > 0 then
+			left = left + craft.left
+			local ch = craft.character or "?"
+			byChar[ch] = (byChar[ch] or 0) + craft.left
+		end
 	end
-	return left
+	return left, byChar
 end
 
 -- An item's right-click menu: write off what's left of it (you don't have it any
 -- more, and it didn't sell), or take its write-offs back.
 local function showItemMenu(button, item)
-	local left = leftInAll(item)
+	local left, byChar = leftInAll(item)
 	MenuUtil.CreateContextMenu(button, function(_, root)
 		root:CreateTitle(nameOf(item))
 		local writeOff = root:CreateButton(left > 0 and format("Write off the %s left", BreakUpLargeNumbers(left))
 			or "Nothing left to write off", function()
-			ns.Ledger.WriteOff({ { itemID = item.itemID, qty = left, rank = item.rank } })
+			local entries = {}
+			for ch, qty in pairs(byChar) do
+				entries[#entries + 1] = { itemID = item.itemID, qty = qty, rank = item.rank, character = ch }
+			end
+			ns.Ledger.WriteOff(entries, characterFilter)
 		end)
 		writeOff:SetEnabled(left > 0)
 		if item.written > 0 then
-			root:CreateButton("Take its write-offs back", function() ns.Ledger.TakeBack(item.itemID, item.rank) end)
+			root:CreateButton("Take its write-offs back", function() ns.Ledger.TakeBack(item.itemID, item.rank, characterFilter) end)
 		end
 	end)
 end
@@ -1555,19 +1564,58 @@ StaticPopupDialogs.CRAFTONOMICS_CHECK_LEDGER = {
 	hideOnEscape = true,
 }
 
--- The Check what I have button: finds what's on record as left of this
--- character's crafts but isn't with it any more, and offers to write it off.
+StaticPopupDialogs.CRAFTONOMICS_RESTORE_LEDGER = {
+	text = "%s",
+	button1 = "Restore",
+	button2 = CANCEL,
+	OnAccept = function(_, list) ns.Ledger.RestoreWritten(list) end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+}
+
+StaticPopupDialogs.CRAFTONOMICS_SYNC_LEDGER = {
+	text = "%s",
+	button1 = "Update",
+	button2 = CANCEL,
+	OnAccept = function(_, data)
+		if data.missing and #data.missing > 0 then ns.Ledger.WriteOff(data.missing) end
+		if data.restore and #data.restore > 0 then ns.Ledger.RestoreWritten(data.restore) end
+	end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+}
+
+-- The Check what I have button: compares what's on record for this character's
+-- crafts with what it actually has (in bags, bank and on the auction house),
+-- offering to write off missing items and restore written-off ones still on hand.
 local function checkOwned()
-	local list, total = ns.Ledger.Missing()
-	if total == 0 then
+	local list, total, restore, restoreTotal = ns.Ledger.Missing()
+	restore, restoreTotal = restore or {}, restoreTotal or 0
+	if total == 0 and restoreTotal == 0 then
 		ns.Shopping.Say("Ledger: everything on record as left of this character's crafts is still with it.")
 		return
 	end
 	local name = ns.Ranks.CharacterName(select(2, ns.Ranks.Me()) or "?")
-	StaticPopup_Show("CRAFTONOMICS_CHECK_LEDGER", format("%s items of %s kinds are on record as left, but %s doesn't "
-		.. "have them: not in bags or bank, and not put on the auction house these last days.\n\nWrite them off? They "
-		.. "stop counting as left, and no profit or loss is counted for them. An item's right-click menu takes its "
-		.. "write-offs back.", BreakUpLargeNumbers(total), BreakUpLargeNumbers(#list), name), nil, list)
+	if total > 0 and restoreTotal > 0 then
+		StaticPopup_Show("CRAFTONOMICS_SYNC_LEDGER", format(
+			"%s items of %s kinds are on record as left, but %s doesn't have them.\n\n"
+			.. "%s previously written-off items of %s kinds are actually still with %s (in bags, bank or on the auction house).\n\n"
+			.. "Update the Ledger to match what %s has right now?",
+			BreakUpLargeNumbers(total), BreakUpLargeNumbers(#list), name,
+			BreakUpLargeNumbers(restoreTotal), BreakUpLargeNumbers(#restore), name, name),
+			nil, { missing = list, restore = restore })
+	elseif total > 0 then
+		StaticPopup_Show("CRAFTONOMICS_CHECK_LEDGER", format("%s items of %s kinds are on record as left, but %s doesn't "
+			.. "have them: not in bags or bank, and not on the auction house.\n\nWrite them off? They "
+			.. "stop counting as left, and no profit or loss is counted for them. An item's right-click menu takes its "
+			.. "write-offs back.", BreakUpLargeNumbers(total), BreakUpLargeNumbers(#list), name), nil, list)
+	else
+		StaticPopup_Show("CRAFTONOMICS_RESTORE_LEDGER", format("%s previously written-off items of %s kinds are still with %s "
+			.. "(in bags, bank or on the auction house).\n\nRestore them so they count as left again?",
+			BreakUpLargeNumbers(restoreTotal), BreakUpLargeNumbers(#restore), name), nil, restore)
+	end
 end
 
 local function showCheckTip(self)

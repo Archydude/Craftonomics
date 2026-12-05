@@ -2,10 +2,15 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.35.0",
+	version = "5.35.1",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.35.1",
+			"|cffffd100Fixed Ledger auction posting & buyout tracking:|r buyout-triggered |cffffd100AUCTION_CANCELED|r events no longer wipe live |cffffd100Posted|r counts or log false cancellations (only manual cancels do); sold auctions stay tracked in |cffffd100Posted|r during Blizzard's 1-hour mail delay with accurate unit prices until mailbox gold arrives; rapid posts, non-crafted items, confirmation popups, and multi-item stacks stay aligned in the post queue; and owned-auction refreshes retry after a price scan finishes.",
+			"|cffffd100Fixed cross-character Ledger matching & two-way |cffffd100Check what I have|r:|r sales, intermediate material usage, and |cffffd100Gone|r events now match the acting character's own crafts first (still falling back across alts for bank-alt selling), while write-offs and |cffffd100Take its write-offs back|r stay character-scoped; live posted auctions and later sales automatically reclaim stale write-offs; and |cffffd100Check what I have|r now uses live auction counts and also detects and offers to restore written-off crafts you still own in bags, bank, or on the AH.",
+			"|cffffd100Fixed |cffffd100Gone|r bank/window-close tracking, closed-panel crafting mats, and multi-alt mailbox sales:|r bank transfers and delayed bag updates right after closing the AH, bank, guild bank, vendor, or mailbox are no longer misclassified as |cffffd100used|r; crafting with Craftonomics' panel closed still marks crafted intermediates as |cffffd100used|r; and identical auction sales on different alts within 5 minutes are no longer deduplicated away.",
+		},
 		{ "5.35.0",
 			"|cffffd100Craftonomics tooltip header, indentation, and scan time:|r item tooltips now open with a |cffffd100|cffffd100Craftonomics|r|r title row showing the active price source's scan age on the right (turning red when stale) and indent all Craftonomics lines underneath. Works with |cffffd100Craftonomics' own scan|r, |cffffd100Auctionator|r (including live single-item updates), |cffffd100TSM|r (Desktop App download time), |cffffd100Saved TSM|r, and |cffffd100Freshest prices|r (matching whichever source won for that item).",
 			"|cffffd100Skill-up breakpoints on learned recipes (WoW Forever):|r Blizzard's profession window now shows the |cffffd100Skill-ups: yellow / green / grey|r line (with a hover breakdown tooltip and live skill-up chance) for learned recipes too, matching the |cffffd100Unlearned|r view.",
@@ -44,9 +49,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 			"|cffffd100Sell to filter in Blizzard's Filter menu:|r added a per-profession |cffffd100Sell to|r (|cffffd100Any|r, |cffffd100Vendor|r, |cffffd100Auction House|r) submenu inside Blizzard's native profession |cffffd100Filter|r dropdown using Craftonomics' sale recommendation (vendor sell price vs. net auction house proceeds), combining with |cffffd100TSM Sale Rate|r and |cffffd100Return|r filters, auto-scanning when needed, and clearing with Blizzard's red |cffffd100X|r reset button.",
 			"|cffffd100WoW Forever Legacy Tree — Working Overtime:|r skill-up chance and |cffffd100Per skill-up|r cost calculations now apply the Professions Legacy Tree |cffffd100Working Overtime|r passive (+4% multiplicative skill-up chance per rank, up to +20% at Rank 5/5), updating live on trait changes with a breakdown tooltip on the crafting panel and |cffffd100Best crafts|r.",
 			"|cffffd100Best crafts — All characters fixes:|r fixed the blank |cffffd100Profession|r dropdown in |cffffd100All characters|r mode by adding |cffffd100All characters|r directly to the dropdown, widened the |cffffd100Crafter|r column so Forever two-part names don't truncate, hid empty |cffffd100Chance|r and |cffffd100Per skill-up|r columns while viewing |cffffd100All characters|r, highlighted the active |cffffd100All characters|r button in green, and matched displayed character names with spaces in Search.",
-		},
-		{ "5.29.1",
-			"|cffffd100|cffffd100/crafto|r shorthand command:|r added |cffffd100/crafto|r as a unique shorthand slash command alongside |cffffd100/craftonomics|r and |cffffd100/cn|r (supporting all subcommands such as |cffffd100/crafto queue|r, |cffffd100/crafto best|r, |cffffd100/crafto ledger|r, |cffffd100/crafto shop|r, and |cffffd100/crafto recipes|r) and surfaced it across tooltips, chat hints, addon notes, and docs.",
 		},
 	},
 })

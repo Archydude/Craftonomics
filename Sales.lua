@@ -111,17 +111,29 @@ local function prune()
 	totals, rateTotals, rateTotalsDay, rateHasAny = nil, nil, nil, nil
 end
 
--- The "Auction successful" mails in the inbox: { { name, qty, money, t } ... }.
+local function currentCharacter()
+	if ns.Ranks and ns.Ranks.Me then
+		local _, key = ns.Ranks.Me()
+		if key then return key end
+	end
+	local name, realm = UnitFullName and UnitFullName("player")
+	if not name or name == "" then name = UnitName and UnitName("player") end
+	if not realm or realm == "" then realm = GetNormalizedRealmName and GetNormalizedRealmName() or nil end
+	if name and name ~= "" and realm and realm ~= "" then return name .. "-" .. realm end
+	return name
+end
+
+-- The "Auction successful" mails in the inbox: { { name, qty, money, t, character } ... }.
 local function inboxSales()
 	local list = {}
-	local now = time()
+	local now, char = time(), currentCharacter()
 	for index = 1, GetInboxNumItems() do
 		local invoiceType, itemName, _, bid, _, _, consignment, _, _, _, count = GetInboxInvoiceInfo(index)
 		if invoiceType == "seller" and itemName then
 			local daysLeft = select(7, GetInboxHeaderInfo(index))
 			if daysLeft then
 				list[#list + 1] = { name = itemName, qty = count or 1, money = bid or 0, net = (bid or 0) - (consignment or 0),
-					t = now + (daysLeft - MAIL_DAYS) * DAY }
+					t = now + (daysLeft - MAIL_DAYS) * DAY, character = char }
 			end
 		end
 	end
@@ -131,7 +143,7 @@ end
 -- The "Auction expired" mails in the inbox (cancelled mails use a different subject and are ignored).
 local function inboxExpired()
 	local list = {}
-	local now = time()
+	local now, char = time(), currentCharacter()
 	for index = 1, GetInboxNumItems() do
 		if not GetInboxInvoiceInfo(index) then
 			local _, _, _, subject, _, _, daysLeft = GetInboxHeaderInfo(index)
@@ -155,6 +167,7 @@ local function inboxExpired()
 					name = itemName,
 					qty = math.max(tonumber(count) or 1, 1),
 					t = now + (daysLeft - MAIL_DAYS) * DAY,
+					character = char,
 				}
 			end
 		end
@@ -164,7 +177,7 @@ end
 
 -- Adds the inbox's sales and expired auctions that aren't saved yet. A mail that's still there from
 -- last time matches the saved record with the same item, amount (and gold for sales) that came
--- at the same time; each saved record matches one mail, so identical mails stay apart.
+-- at the same time on the same character; each saved record matches one mail, so identical mails stay apart.
 local function record()
 	if not saved then return end
 	prune()
@@ -176,6 +189,7 @@ local function record()
 			local found = false
 			for i, old in ipairs(saved.list) do
 				if not matched[i] and old.name == sale.name and old.qty == sale.qty and old.money == sale.money
+					and (not old.character or not sale.character or old.character == sale.character)
 					and math.abs(old.t - sale.t) <= SAME_MAIL then
 					matched[i], found = true, true
 					break
@@ -198,6 +212,7 @@ local function record()
 			local found = false
 			for i, old in ipairs(saved.expired) do
 				if not matchedExp[i] and old.name == exp.name and old.qty == exp.qty
+					and (not old.character or not exp.character or old.character == exp.character)
 					and math.abs(old.t - exp.t) <= SAME_MAIL then
 					matchedExp[i], found = true, true
 					break

@@ -68,17 +68,22 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.35.0.zip` (Retail `12.1.5` / `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.35.1.zip` (Retail `12.1.5` / `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.35.0
+Craftonomics 5.35.1
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.35.1
+- **Fixed Ledger auction posting & buyout tracking:** buyout-triggered `AUCTION_CANCELED` events no longer wipe live **Posted** counts or log false cancellations (only manual cancels do); sold auctions stay tracked in **Posted** during Blizzard's 1-hour mail delay with accurate unit prices until mailbox gold arrives; rapid posts, non-crafted items, confirmation popups, and multi-item stacks stay aligned in the post queue; and owned-auction refreshes retry after a price scan finishes.
+- **Fixed cross-character Ledger matching & two-way `Check what I have`:** sales, intermediate material usage, and `Gone` events now match the acting character's own crafts first (still falling back across alts for bank-alt selling), while write-offs and **Take its write-offs back** stay character-scoped; live posted auctions and later sales automatically reclaim stale write-offs; and **Check what I have** now uses live auction counts and also detects and offers to restore written-off crafts you still own in bags, bank, or on the AH.
+- **Fixed `Gone` bank/window-close tracking, closed-panel crafting mats, and multi-alt mailbox sales:** bank transfers and delayed bag updates right after closing the AH, bank, guild bank, vendor, or mailbox are no longer misclassified as `used`; crafting with Craftonomics' panel closed still marks crafted intermediates as `used`; and identical auction sales on different alts within 5 minutes are no longer deduplicated away.
+
 5.35.0
 - **Craftonomics tooltip header, indentation, and scan time:** item tooltips now open with a **`Craftonomics`** title row showing the active price source's scan age on the right (turning red when stale) and indent all Craftonomics lines underneath. Works with **Craftonomics' own scan**, **Auctionator** (including live single-item updates), **TSM** (Desktop App download time), **Saved TSM**, and **Freshest prices** (matching whichever source won for that item).
 - **Skill-up breakpoints on learned recipes (WoW Forever):** Blizzard's profession window now shows the `Skill-ups: yellow / green / grey` line (with a hover breakdown tooltip and live skill-up chance) for learned recipes too, matching the **Unlearned** view.
