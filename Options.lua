@@ -45,6 +45,9 @@ local STRATEGY_KEYS = {
 -- Any change re-places and redraws the panel. Prices and the concentration
 -- choice change the patron orders' picks too.
 local function onChanged(key)
+	if (not key or STRATEGY_KEYS[key] or key == "saveTSMPrices") and ns.Prices and ns.Prices.ClearCache then
+		ns.Prices.ClearCache()
+	end
 	if (not key or STRATEGY_KEYS[key]) and ns.Best and ns.Best.Forget then ns.Best.Forget() end
 	ns.Planner.Reset()
 	ns.Panel.Place()
@@ -60,6 +63,9 @@ local function onChanged(key)
 	ns.Minimap.Update()
 	ns.ShoppingList.OptionsChanged()
 	if ns.CraftQueueWindow and ns.CraftQueueWindow.Refresh then ns.CraftQueueWindow.Refresh() end
+	if (not key or STRATEGY_KEYS[key] or key == "saveTSMPrices") and ns.API and ns.API.NotifyPricesChanged then
+		ns.API.NotifyPricesChanged()
+	end
 end
 
 -- Settings that change which TSM prices are saved for your alts: a change saves them again.

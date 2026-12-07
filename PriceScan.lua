@@ -78,7 +78,8 @@ end
 -- house (not Retail), the faction or "Neutral" is part of it.
 local function realmName(isNeutral)
 	local here = GetNormalizedRealmName()
-	if not here then return end
+	if not here or here == "" then here = (GetRealmName() or ""):gsub("[%s%-]", "") end
+	if not here or here == "" then return end
 	local first = here
 	for _, name in ipairs(GetAutoCompleteRealms() or {}) do
 		name = name:gsub("[%s%-]", "")
@@ -205,12 +206,14 @@ end
 -- Prices changed: everything that shows one draws again, and the lists that keep
 -- the prices they asked for ask again.
 local function redraw()
+	if ns.Prices and ns.Prices.ClearCache then ns.Prices.ClearCache() end
 	ns.Planner.Reset()
 	ns.Panel.Refresh()
 	ns.BestCrafts.Reprice(true)
 	ns.BestCraftsList.Refresh()
 	if ns.RecipeProfit then ns.RecipeProfit.Refresh() end
 	ns.ShoppingList.Refresh()
+	if ns.API and ns.API.NotifyPricesChanged then ns.API.NotifyPricesChanged() end
 end
 
 ---------------------------------------------------------------------------
@@ -229,11 +232,24 @@ function PriceScan.Material(itemID)
 	return b and b.prices[tostring(itemID)] or nil
 end
 
+-- Key for a sale lookup: uses SaleKey (id or id@ilvl), falling back to base
+-- itemID when gear item level isn't cached yet or on WoW Forever where browse
+-- results can carry itemLevel 0 for non-scaled gear.
+local function saleLookupKey(b, link, itemID)
+	local key = ns.SavedPrices.SaleKey(link, itemID)
+	if key and b.prices[key] ~= nil then return key end
+	local id = itemID or (type(link) == "string" and tonumber(link:match("item:(%d+)")))
+	if not id then return key end
+	local idKey = tostring(id)
+	if (not key or not ns.QUALITY_CRAFTING) and b.prices[idKey] ~= nil then return idKey end
+	return key
+end
+
 -- What a crafted item is listed for, in copper: gear by its item level.
 function PriceScan.Sale(link, itemID)
 	local b = loadBucket(false)
 	if not b then return end
-	local key = ns.SavedPrices.SaleKey(link, itemID)
+	local key = saleLookupKey(b, link, itemID)
 	return key and b.prices[key] or nil
 end
 
@@ -255,7 +271,7 @@ end
 function PriceScan.SaleInLastScan(link, itemID)
 	local b = loadBucket(false)
 	if not b then return false end
-	local key = ns.SavedPrices.SaleKey(link, itemID)
+	local key = saleLookupKey(b, link, itemID)
 	return key ~= nil and (b.counts[key] or 0) > 0
 end
 
@@ -273,7 +289,9 @@ end
 
 -- The same for a crafted item.
 function PriceScan.SaleChecked(link, itemID)
-	return checkedSeconds(ns.SavedPrices.SaleKey(link, itemID))
+	local b = loadBucket(false)
+	if not b then return end
+	return checkedSeconds(saleLookupKey(b, link, itemID))
 end
 
 -- How many seconds ago the last full scan ended, or nil when there never was one.

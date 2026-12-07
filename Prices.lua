@@ -105,8 +105,9 @@ end
 -- The freshest prices
 ---------------------------------------------------------------------------
 
--- What each source is called in the footer.
-local FRESH_NAMES = { tsm = "TSM", own = "Craftonomics' scan", auctionator = "Auctionator's scan" }
+-- What each source is called in the footer (full and compact).
+local FRESH_NAMES = { tsm = "TSM", saved = "Saved TSM", own = "Craftonomics' scan", auctionator = "Auctionator's scan" }
+local FRESH_COMPACT = { tsm = "TSM", saved = "Saved TSM", own = "Scan", auctionator = "Auctionator" }
 -- The sources newest first, and when that was worked out (see freshest).
 local freshList, freshAt
 local historyCache, historyCacheStamp
@@ -135,6 +136,7 @@ local function refreshFromAuctionator()
 	if ns.BestCraftsList and ns.BestCraftsList.Refresh then ns.BestCraftsList.Refresh() end
 	if ns.RecipeProfit and ns.RecipeProfit.Refresh then ns.RecipeProfit.Refresh() end
 	if ns.ShoppingList and ns.ShoppingList.Refresh then ns.ShoppingList.Refresh() end
+	if ns.API and ns.API.NotifyPricesChanged then ns.API.NotifyPricesChanged() end
 end
 
 -- Watches Auctionator's database writes so single-item scans update "Freshest prices"
@@ -169,21 +171,32 @@ hookEvents:SetScript("OnEvent", function(_, event, arg1)
 end)
 
 -- With "Freshest prices" as the Price addon: who has prices, newest first:
--- { { name = "tsm" | "own" | "auctionator", seconds = how old its prices are } ... }.
--- TSM's are as old as its desktop app's last download, a scan's as old as the
--- scan. Worked out again at most once a second. Nil when the choice isn't on, on
--- an alt using saved TSM prices, and when TSM is loaded but doesn't say how old
--- its prices are: prices then come as with Automatic.
+-- { { name = "tsm" | "saved" | "own" | "auctionator", seconds = how old its prices are } ... }.
+-- TSM's are as old as its desktop app's last download, saved TSM's as old as its
+-- download/save, and a scan's as old as the scan. Worked out again at most once
+-- a second. Nil when the choice isn't on. When TSM is loaded without a known
+-- download time, scans still compare against each other and TSM remains fallback.
 local function freshest()
-	if ns.db.provider ~= "fresh" or savedPrices() then return end
+	if ns.db.provider ~= "fresh" then return end
 	local now = GetTime()
 	if freshAt and now - freshAt < 1 then return freshList or nil end
 	freshAt, freshList = now, false
 	local list = {}
 	if TSM_API and TSM_API.GetCustomPriceValue then
-		local downloaded = ns.SavedPrices.TSMDownloaded()
-		if not downloaded then return end
-		list[#list + 1] = { name = "tsm", seconds = math.max(time() - downloaded, 0) }
+		local downloaded = ns.SavedPrices and ns.SavedPrices.TSMDownloaded and ns.SavedPrices.TSMDownloaded()
+		if downloaded then
+			list[#list + 1] = { name = "tsm", seconds = math.max(time() - downloaded, 0) }
+		end
+	elseif savedPrices() then
+		local info = ns.SavedPrices and ns.SavedPrices.FreshInfo and ns.SavedPrices.FreshInfo()
+		if info then
+			list[#list + 1] = {
+				name = "saved",
+				seconds = info.seconds,
+				matSource = info.matSource,
+				saleSource = info.saleSource,
+			}
+		end
 	end
 	local scanned = ns.PriceScan.Seconds()
 	if scanned then list[#list + 1] = { name = "own", seconds = scanned } end
@@ -196,12 +209,28 @@ end
 
 -- That list for a price of TSM's type `source` (the one picked for materials, or
 -- for crafted items). With TSM loaded, only its lowest auction is a price a scan
--- can stand in for; any other type prices as with Automatic.
-local function freshFor(source)
+-- can stand in for; any other type prices as with Automatic. Saved TSM entries
+-- only compete in the list when saved with Lowest auction; otherwise fresh scans
+-- still compare and saved TSM stays as fallback.
+local function freshFor(source, isSale)
 	local list = freshest()
 	if not list or #list == 0 then return end
 	if TSM_API and TSM_API.GetCustomPriceValue and source ~= LOWEST then return end
-	return list
+	local out
+	for i, entry in ipairs(list) do
+		local skip = entry.name == "saved"
+			and (isSale and entry.saleSource or entry.matSource) ~= LOWEST
+		if skip then
+			if not out then
+				out = {}
+				for j = 1, i - 1 do out[j] = list[j] end
+			end
+		elseif out then
+			out[#out + 1] = entry
+		end
+	end
+	local result = out or list
+	return #result > 0 and result or nil
 end
 
 -- Whether Auctionator saw the item in its last scan, going by how many days ago
@@ -248,11 +277,29 @@ local function fresherLiveLookup(itemID, ownChecked, ownFn, auctFn, limit)
 	end
 end
 
+-- Fresh Auctionator price for a link/itemID: checks link age first so gear item
+-- levels match, and falls back to itemID when the link isn't cached or keyed.
+local function auctionatorFreshSale(api, link, id, source)
+	if not api then return end
+	if api.GetAuctionAgeByItemLink then
+		local ok, age = pcall(api.GetAuctionAgeByItemLink, ADDON_NAME, link)
+		if ok and type(age) == "number" then
+			if not auctionatorSaw(api.GetAuctionAgeByItemLink, link, source) then return end
+			return auctionatorValue(api.GetAuctionPriceByItemLink, link)
+				or (id and auctionatorValue(api.GetAuctionPriceByItemID, id))
+		end
+	end
+	if id and auctionatorSaw(api.GetAuctionAgeByItemID, id, source) then
+		return auctionatorValue(api.GetAuctionPriceByItemLink, link)
+			or auctionatorValue(api.GetAuctionPriceByItemID, id)
+	end
+end
+
 -- A material's price from the freshest source that has it, and which that is. A
 -- scan only counts for what it saw up for sale: an item nobody had up keeps an
 -- older price there. Nil when none has it that fresh.
 local function freshMaterial(itemID)
-	local list = freshFor(ns.db.matSource)
+	local list = freshFor(ns.db.matSource, false)
 	if not list then return end
 	-- Single-item lookups since the newest scan: nothing is fresher than those.
 	local api = auctionatorAPI()
@@ -268,6 +315,8 @@ local function freshMaterial(itemID)
 		local value
 		if source.name == "tsm" then
 			value = tsmValue(ns.db.matSource, "i:" .. itemID)
+		elseif source.name == "saved" then
+			value = ns.SavedPrices.Material(itemID)
 		elseif source.name == "own" then
 			value = ns.PriceScan.MaterialInLastScan(itemID) and ns.PriceScan.Material(itemID)
 		else
@@ -282,7 +331,7 @@ end
 -- go by: the one picked for crafted items unless given.
 local function freshSale(link, itemID, tsmSource)
 	tsmSource = tsmSource or ns.db.saleSource
-	local list = freshFor(tsmSource)
+	local list = freshFor(tsmSource, true)
 	if not list then return end
 	local id = itemID or (type(link) == "string" and tonumber(link:match("item:(%d+)")))
 	local api = auctionatorAPI()
@@ -303,11 +352,12 @@ local function freshSale(link, itemID, tsmSource)
 		if source.name == "tsm" then
 			local itemString = tsmItemString(link)
 			value = itemString and tsmValue(tsmSource, itemString)
+		elseif source.name == "saved" then
+			value = ns.SavedPrices.Sale(link, itemID)
 		elseif source.name == "own" then
 			value = ns.PriceScan.SaleInLastScan(link, itemID) and ns.PriceScan.Sale(link, itemID)
 		else
-			value = api and auctionatorSaw(api.GetAuctionAgeByItemLink, link, source)
-				and auctionatorValue(api.GetAuctionPriceByItemLink, link)
+			value = auctionatorFreshSale(api, link, id, source)
 		end
 		if value then return value, source.name end
 	end
@@ -746,7 +796,7 @@ function Prices.ScansItself()
 	-- lowest auction as a price type.
 	if ns.db.provider == "fresh" then
 		local tsm = TSM_API and TSM_API.GetCustomPriceValue
-		return ns.UsesOwn("ahPrice") and not savedPrices()
+		return ns.UsesOwn("ahPrice")
 			and (not tsm or ns.db.matSource == LOWEST or ns.db.saleSource == LOWEST)
 	end
 	if tsmAvailable() or Prices.SavedAge() or not ownScan() then return false end
@@ -1227,7 +1277,7 @@ end
 -- this, see Reminder.FooterText).
 function Prices.SourceLabel()
 	-- Freshest prices: who prices first right now, and how old its prices are.
-	local first = (freshFor(ns.db.matSource) or freshFor(ns.db.saleSource) or {})[1]
+	local first = (freshFor(ns.db.matSource, false) or freshFor(ns.db.saleSource, true) or {})[1]
 	if first then
 		return string.format("Freshest: %s, %s%s", FRESH_NAMES[first.name], first.name == "tsm" and "downloaded " or "",
 			Prices.AgoText(first.seconds))
@@ -1248,4 +1298,16 @@ function Prices.SourceLabel()
 	end
 	if ns.db.provider == "tsm" then return "TSM is not loaded" end
 	return "Auctionator is not loaded"
+end
+
+-- Short source label for external addons (e.g. Hoard Value's footer).
+function Prices.CompactSourceLabel()
+	local first = (freshFor(ns.db.saleSource, true) or freshFor(ns.db.matSource, false) or {})[1]
+	if first then
+		return "Freshest: " .. (FRESH_COMPACT[first.name] or first.name)
+	end
+	if tsmAvailable() then return "TSM" end
+	if savedPrices() and ns.SavedPrices.Age() then return "Saved TSM" end
+	if auctionatorAPI() then return "Auctionator" end
+	if ownScan() and ns.PriceScan.HasPrices() then return "Scan" end
 end

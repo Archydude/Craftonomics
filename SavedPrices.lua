@@ -76,8 +76,12 @@ end
 -- loads it. Kept only to list its items (see tsmItems); TSM keeps the same text.
 local tsmData = {}
 -- TSM's kinds of auction data that list items: the region's commodities and
--- this realm's other items.
-local TSM_ITEM_DATA = { AUCTIONDB_COMMODITY_DATA = "region", AUCTIONDB_NON_COMMODITY_DATA = "realm" }
+-- this realm's other items (Retail), plus AUCTIONDB_MARKET_DATA on Classic / Forever.
+local TSM_ITEM_DATA = {
+	AUCTIONDB_COMMODITY_DATA = "region",
+	AUCTIONDB_NON_COMMODITY_DATA = "realm",
+	AUCTIONDB_MARKET_DATA = "realm",
+}
 -- When TSM's desktop app downloaded the newest of that data, as the data says
 -- itself (seconds since 1970), or nil when none was seen.
 local tsmDownloaded
@@ -108,10 +112,22 @@ local function tsmRealm()
 	return realm .. "-" .. (UnitFactionGroup("player") or "")
 end
 
+local function matchesRealm(realmOrRegion)
+	local target = bareRealm(realmOrRegion)
+	if not target then return false end
+	if target == bareRealm(tsmRealm()) then return true end
+	local raw = GetRealmName()
+	if raw and raw ~= "" then
+		local faction = UnitFactionGroup("player") or ""
+		if target == bareRealm(raw .. "-" .. faction) or target == bareRealm(raw) then return true end
+	end
+	return false
+end
+
 local function onTSMData(tag, realmOrRegion, data)
 	local kind = TSM_ITEM_DATA[tag]
 	if not kind or type(data) ~= "string" then return end
-	if kind == "realm" and bareRealm(realmOrRegion) ~= bareRealm(tsmRealm()) then return end
+	if kind == "realm" and not matchesRealm(realmOrRegion) then return end
 	local downloaded = tonumber(data:match("downloadTime=(%d+)"))
 	if downloaded and (not tsmDownloaded or downloaded > tsmDownloaded) then tsmDownloaded = downloaded end
 	if not ns.db or ns.db.saveTSMPrices then tsmData[#tsmData + 1] = data end
@@ -311,6 +327,23 @@ function SavedPrices.Seconds()
 	return math.max(time() - source.saved.time, 0)
 end
 
+-- Age and TSM price types of the newest usable save, for Freshest prices.
+function SavedPrices.FreshInfo()
+	local list = usable()
+	local source = list[1]
+	for _, candidate in ipairs(list) do
+		if candidate.home then source = candidate break end
+	end
+	local s = source and source.saved
+	local stamp = s and (s.tsmDownloaded or s.time)
+	if not stamp then return end
+	return {
+		seconds = math.max(time() - stamp, 0),
+		matSource = s.matSource or "dbmarket",
+		saleSource = s.saleSource or "dbmarket",
+	}
+end
+
 ---------------------------------------------------------------------------
 -- Item tooltips, on characters without TSM
 ---------------------------------------------------------------------------
@@ -500,6 +533,8 @@ local function finish(items, lines, count, choice, noList)
 		sources = nil
 	end
 	redrawFooters()
+	if ns.Prices and ns.Prices.ClearCache then ns.Prices.ClearCache() end
+	if ns.API and ns.API.NotifyPricesChanged then ns.API.NotifyPricesChanged() end
 	if again then
 		again = false
 		SavedPrices.Save(againAnnounce)
@@ -633,6 +668,8 @@ function SavedPrices.Forget()
 	wantedCount = 0
 	sources = nil
 	redrawFooters()
+	if ns.Prices and ns.Prices.ClearCache then ns.Prices.ClearCache() end
+	if ns.API and ns.API.NotifyPricesChanged then ns.API.NotifyPricesChanged() end
 	if had then ns.Shopping.Say("Deleted the TSM prices saved for your alts.") end
 end
 

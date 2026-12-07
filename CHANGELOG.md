@@ -1,5 +1,8 @@
 # Changelog
 
+## 5.35.2
+- **Fixed Freshest prices on WoW Forever and with Hoard Value:** items priced for **Hoard Value** (including bank items) now reliably pick up Auctionator's newest scan; **Freshest prices** keeps comparing Auctionator and Craftonomics' scan even when **Save TSM prices for alts** is enabled or TSM has no desktop app download time; TSM desktop app download times are now recognized on WoW Forever; and Craftonomics now shares its active price source and live scan updates with **Hoard Value**.
+
 ## 5.35.1
 - **Fixed Ledger auction posting & buyout tracking:** buyout-triggered `AUCTION_CANCELED` events no longer wipe live **Posted** counts or log false cancellations (only manual cancels do); sold auctions stay tracked in **Posted** during Blizzard's 1-hour mail delay with accurate unit prices until mailbox gold arrives; rapid posts, non-crafted items, confirmation popups, and multi-item stacks stay aligned in the post queue; and owned-auction refreshes retry after a price scan finishes.
 - **Fixed cross-character Ledger matching & two-way `Check what I have`:** sales, intermediate material usage, and `Gone` events now match the acting character's own crafts first (still falling back across alts for bank-alt selling), while write-offs and **Take its write-offs back** stay character-scoped; live posted auctions and later sales automatically reclaim stale write-offs; and **Check what I have** now uses live auction counts and also detects and offers to restore written-off crafts you still own in bags, bank, or on the AH.

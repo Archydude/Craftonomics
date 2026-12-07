@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.35.1",
+	version = "5.35.2",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.35.2",
+			"|cffffd100Fixed Freshest prices on WoW Forever and with Hoard Value:|r items priced for |cffffd100Hoard Value|r (including bank items) now reliably pick up Auctionator's newest scan; |cffffd100Freshest prices|r keeps comparing Auctionator and Craftonomics' scan even when |cffffd100Save TSM prices for alts|r is enabled or TSM has no desktop app download time; TSM desktop app download times are now recognized on WoW Forever; and Craftonomics now shares its active price source and live scan updates with |cffffd100Hoard Value|r.",
+		},
 		{ "5.35.1",
 			"|cffffd100Fixed Ledger auction posting & buyout tracking:|r buyout-triggered |cffffd100AUCTION_CANCELED|r events no longer wipe live |cffffd100Posted|r counts or log false cancellations (only manual cancels do); sold auctions stay tracked in |cffffd100Posted|r during Blizzard's 1-hour mail delay with accurate unit prices until mailbox gold arrives; rapid posts, non-crafted items, confirmation popups, and multi-item stacks stay aligned in the post queue; and owned-auction refreshes retry after a price scan finishes.",
 			"|cffffd100Fixed cross-character Ledger matching & two-way |cffffd100Check what I have|r:|r sales, intermediate material usage, and |cffffd100Gone|r events now match the acting character's own crafts first (still falling back across alts for bank-alt selling), while write-offs and |cffffd100Take its write-offs back|r stay character-scoped; live posted auctions and later sales automatically reclaim stale write-offs; and |cffffd100Check what I have|r now uses live auction counts and also detects and offers to restore written-off crafts you still own in bags, bank, or on the AH.",
@@ -44,11 +47,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 			"|cffffd100Recommended disposal on crafting panel:|r added a |cffffd100Recommended|r row comparing |cffffd100Auction House|r, |cffffd100Vendor|r, and |cffffd100Disenchant|r (|cffffd100Disenchant (or AH)|r / |cffffd100Disenchant (or Vendor)|r when disenchanting wins so players without Enchanting immediately see the best selling fallback, with a ranked hover breakdown), and shortened |cffffd100Sale proceeds (after fees)|r so the label no longer truncates when both AH cut and expected deposit are enabled.",
 			"|cffffd100Recipe list disposal icons:|r Blizzard's profession recipe list now shows a small icon beside each recipe's profit/cost/skill-up amount indicating whether to |cffffd100Auction|r, |cffffd100Vendor|r, or |cffffd100Disenchant|r (always shown on BoE gear when Show disenchant value is enabled; gated by knowing Disenchant on BoP items), with an icon legend on the title-bar toggle tooltip and live updates on |cffffd100SPELLS_CHANGED|r.",
 			"|cffffd100Disenchant option in |cffffd100Filter → Sell to|r:|r added |cffffd100Disenchant|r alongside |cffffd100Any|r, |cffffd100Vendor|r, and |cffffd100Auction House|r inside Blizzard's native profession |cffffd100Filter → Sell to|r submenu to filter directly to recipes with a Disenchant advantage.",
-		},
-		{ "5.30.0",
-			"|cffffd100Sell to filter in Blizzard's Filter menu:|r added a per-profession |cffffd100Sell to|r (|cffffd100Any|r, |cffffd100Vendor|r, |cffffd100Auction House|r) submenu inside Blizzard's native profession |cffffd100Filter|r dropdown using Craftonomics' sale recommendation (vendor sell price vs. net auction house proceeds), combining with |cffffd100TSM Sale Rate|r and |cffffd100Return|r filters, auto-scanning when needed, and clearing with Blizzard's red |cffffd100X|r reset button.",
-			"|cffffd100WoW Forever Legacy Tree — Working Overtime:|r skill-up chance and |cffffd100Per skill-up|r cost calculations now apply the Professions Legacy Tree |cffffd100Working Overtime|r passive (+4% multiplicative skill-up chance per rank, up to +20% at Rank 5/5), updating live on trait changes with a breakdown tooltip on the crafting panel and |cffffd100Best crafts|r.",
-			"|cffffd100Best crafts — All characters fixes:|r fixed the blank |cffffd100Profession|r dropdown in |cffffd100All characters|r mode by adding |cffffd100All characters|r directly to the dropdown, widened the |cffffd100Crafter|r column so Forever two-part names don't truncate, hid empty |cffffd100Chance|r and |cffffd100Per skill-up|r columns while viewing |cffffd100All characters|r, highlighted the active |cffffd100All characters|r button in green, and matched displayed character names with spaces in Search.",
 		},
 	},
 })
