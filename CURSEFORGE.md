@@ -68,17 +68,20 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.35.2.zip` (Retail `12.1.5` / `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.35.3.zip` (Retail `12.1.5` / `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.35.2
+Craftonomics 5.35.3
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.35.3
+- **Fixed `ADDON_ACTION_FORBIDDEN` on bag item clicks (`UseContainerItem`) and Bank/Vendor frames after using the Auction House:** removed all writes into Blizzard's native sell/auctions frames (`AuctionHouseFrame:SetPostItem`, `ClearPostItem`, `SetDisplayMode`, and sell-form setters in `Sell.lua` and `Auctions.lua`) that left `CommoditiesSellFrame`/`ItemSellFrame` tainted when `AuctionHouseFrame:OnHide()` ran `ClearPostItem()` before `CloseAllBags()`, and cleared both `displayMode` and `selectedTab` immediately after Shopping List searches on the Buy tab. Craftonomics' **Sell** tab now follows items you right-click onto Blizzard's sell page read-only and displays `Lowest: <price>` directly in its status line.
+
 5.35.2
 - **Fixed Freshest prices on WoW Forever and with Hoard Value:** items priced for **Hoard Value** (including bank items) now reliably pick up Auctionator's newest scan; **Freshest prices** keeps comparing Auctionator and Craftonomics' scan even when **Save TSM prices for alts** is enabled or TSM has no desktop app download time; TSM desktop app download times are now recognized on WoW Forever; and Craftonomics now shares its active price source and live scan updates with **Hoard Value**.
 

@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.35.2",
+	version = "5.35.3",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.35.3",
+			"|cffffd100Fixed |cffffd100ADDON_ACTION_FORBIDDEN|r on bag item clicks (|cffffd100UseContainerItem|r) and Bank/Vendor frames after using the Auction House:|r removed all writes into Blizzard's native sell/auctions frames (|cffffd100AuctionHouseFrame:SetPostItem|r, |cffffd100ClearPostItem|r, |cffffd100SetDisplayMode|r, and sell-form setters in |cffffd100Sell.lua|r and |cffffd100Auctions.lua|r) that left |cffffd100CommoditiesSellFrame|r/|cffffd100ItemSellFrame|r tainted when |cffffd100AuctionHouseFrame:OnHide()|r ran |cffffd100ClearPostItem()|r before |cffffd100CloseAllBags()|r, and cleared both |cffffd100displayMode|r and |cffffd100selectedTab|r immediately after Shopping List searches on the Buy tab. Craftonomics' |cffffd100Sell|r tab now follows items you right-click onto Blizzard's sell page read-only and displays |cffffd100Lowest: <price>|r directly in its status line.",
+		},
 		{ "5.35.2",
 			"|cffffd100Fixed Freshest prices on WoW Forever and with Hoard Value:|r items priced for |cffffd100Hoard Value|r (including bank items) now reliably pick up Auctionator's newest scan; |cffffd100Freshest prices|r keeps comparing Auctionator and Craftonomics' scan even when |cffffd100Save TSM prices for alts|r is enabled or TSM has no desktop app download time; TSM desktop app download times are now recognized on WoW Forever; and Craftonomics now shares its active price source and live scan updates with |cffffd100Hoard Value|r.",
 		},
@@ -42,11 +45,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		{ "5.32.0",
 			"|cffffd100Neutral AH protection & separate price storage (WoW Forever / Classic):|r visiting, browsing, or scanning Goblin Neutral Auction Houses (Booty Bay, Gadgetzan, Everlook — detected reputation-safely by zone/subzone) now saves into a separate |cffffd100<Realm>-Neutral|r bucket instead of overwriting your faction AH prices and 60-day history, and skips auto-scan on open.",
 			"|cffffd100Neutral AH 15% cut & UI indicators:|r the |cffffd100Sell|r tab now calculates net proceeds using the |cffffd10015% Neutral AH cut|r (|cffffd1005%|r at faction AH), the Craftonomics AH window title shows |cffffd100Neutral AH (15% cut)|r, and the |cffffd100Prices|r tab displays Neutral AH scan status (accepting small Neutral AH scan counts without rejecting them as incomplete).",
-		},
-		{ "5.31.0",
-			"|cffffd100Recommended disposal on crafting panel:|r added a |cffffd100Recommended|r row comparing |cffffd100Auction House|r, |cffffd100Vendor|r, and |cffffd100Disenchant|r (|cffffd100Disenchant (or AH)|r / |cffffd100Disenchant (or Vendor)|r when disenchanting wins so players without Enchanting immediately see the best selling fallback, with a ranked hover breakdown), and shortened |cffffd100Sale proceeds (after fees)|r so the label no longer truncates when both AH cut and expected deposit are enabled.",
-			"|cffffd100Recipe list disposal icons:|r Blizzard's profession recipe list now shows a small icon beside each recipe's profit/cost/skill-up amount indicating whether to |cffffd100Auction|r, |cffffd100Vendor|r, or |cffffd100Disenchant|r (always shown on BoE gear when Show disenchant value is enabled; gated by knowing Disenchant on BoP items), with an icon legend on the title-bar toggle tooltip and live updates on |cffffd100SPELLS_CHANGED|r.",
-			"|cffffd100Disenchant option in |cffffd100Filter → Sell to|r:|r added |cffffd100Disenchant|r alongside |cffffd100Any|r, |cffffd100Vendor|r, and |cffffd100Auction House|r inside Blizzard's native profession |cffffd100Filter → Sell to|r submenu to filter directly to recipes with a Disenchant advantage.",
 		},
 	},
 })

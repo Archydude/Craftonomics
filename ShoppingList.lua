@@ -98,7 +98,7 @@ local function showItem(auctionHouse, itemID, qty, isCommodity)
 	auctionHouse:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
 	auctionHouse:SelectBrowseResult({ itemKey = C_AuctionHouse.MakeItemKey(itemID), minPrice = 0 })
 	if ns.AuctionSearch and ns.AuctionSearch.ClearDisplayModeTaint then
-		ns.AuctionSearch.ClearDisplayModeTaint(auctionHouse)
+		ns.AuctionSearch.ClearDisplayModeTaint(auctionHouse, true)
 	end
 	if isCommodity then
 		auctionHouse:TriggerEvent(AuctionHouseFrameMixin.Event.CommoditiesQuantitySelectionChanged, qty)
@@ -113,7 +113,7 @@ local function searchByName(auctionHouse, itemID)
 	auctionHouse.SearchBar:SetSearchText(name)
 	auctionHouse.SearchBar:StartSearch()
 	if ns.AuctionSearch and ns.AuctionSearch.ClearDisplayModeTaint then
-		ns.AuctionSearch.ClearDisplayModeTaint(auctionHouse)
+		ns.AuctionSearch.ClearDisplayModeTaint(auctionHouse, true)
 	end
 	return true
 end

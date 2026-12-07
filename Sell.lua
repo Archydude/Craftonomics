@@ -1,14 +1,12 @@
 -- Craftonomics: the Sell tab of its auction house window (see ShoppingList.lua).
 -- It lists what's in your bags that can be auctioned, your favorites first. A
 -- right-click on an item makes it a favorite or hides it. A click on a column's
--- name sorts the list by that column, and another click reverses it. Pick
--- one to see what it's listed for, set the price, amount and how long it lasts,
--- and post it. Every auction is posted by your own click on Post. The game's own
--- sell page is filled in with the same item, price, amount and duration, so its
--- Create Auction button posts the same auction, and what you change there is
--- changed here. An item you put on that page yourself (a right-click on it in
--- your bags) is picked here too. What the item is listed for only shows on that
--- page: this tab has no list of its own for it.
+-- name sorts the list by that column, and another click reverses it. Pick one
+-- to see what it's listed for, set the price, amount and how long it lasts, and
+-- post it. Every auction is posted by your own click on Post. An item you put
+-- on the game's own sell page yourself (a right-click on it in your bags) is
+-- followed read-only and picked here too, without writing back into Blizzard's
+-- sell frames (which taints AuctionHouseFrame:OnHide -> CloseAllBags -> UseContainerItem).
 local _, ns = ...
 
 local Sell = {}
@@ -91,13 +89,10 @@ local filter = ""
 -- "rate" (only with TSM) and "amount".
 local headers = {}
 local scanTries = 0
--- The key of the item this tab put on the game's own sell page, while it's there.
-local nativeKey
--- Why the game's own sell page couldn't be filled in last, for /craftonomics testsell.
+-- Why following the game's sell page failed last, for /craftonomics testsell.
 local nativeProblem
--- Whether this tab is writing to the game's sell page, or reading from it: one
--- never answers the other.
-local pushing, pulling = false, false
+-- Whether this tab is reading from the game's sell page.
+local pulling = false
 -- The game's sell pages this tab already follows: page -> true.
 local followed = {}
 -- While Post hands the auction to the game, and whether the game refused it. What
@@ -252,9 +247,11 @@ local function shownKey()
 	end
 end
 
--- Whether the game's sell page is showing the picked item.
+-- Whether the game's sell page is showing the picked item (placed there by the
+-- player directly; Craftonomics never writes to Blizzard's sell pages so
+-- AuctionHouseFrame:OnHide -> ClearPostItem -> CloseAllBags stays taint-free).
 local function nativeShows()
-	if not (selected and nativeKey == selected.key) then return false end
+	if not selected then return false end
 	local ok, shows = pcall(function()
 		local page = nativePage(selected)
 		return page ~= nil and page:IsVisible() and holds(page, selected)
@@ -264,113 +261,35 @@ end
 
 local pullNative, syncNative, adopt
 -- The game's sell page changed and hasn't been looked at yet, and whether that
--- change was the page setting itself up again (its item put back on it, which
--- resets its price and amount) and not something you did.
+-- change was the page setting itself up again (a new item put on it).
 local syncDue, nativeReset = false, false
 -- The item last seen on the game's sell page, as its line's key: the same one put
 -- back there isn't something new you're selling.
 local seenKey
 
--- Follows one of the game's sell pages from now on: what changes on it. Hooks, so the game's own code runs untouched. A change
--- is looked at a moment later: the page resets its fields before it says its
--- item was set, and only then is it clear which of the two it was.
+-- Follows one of the game's sell pages read-only via secure post-hooks.
 local function follow(page)
 	if followed[page] then return end
 	followed[page] = true
 	hooksecurefunc(page, "UpdatePostState", function()
-		if pushing or syncDue then return end
+		if syncDue then return end
 		syncDue = true
 		C_Timer.After(0, syncNative)
 	end)
 	hooksecurefunc(page, "SetItem", function()
-		if not pushing then nativeReset = true end
+		nativeReset = true
 	end)
-end
-
--- Puts the item on the game's sell page, as a right-click on it in your bags does.
-local function putNative(entry)
-	nativeKey = nil
-	local page, auctionHouse = nativePage(entry)
-	if not page then return end
-	follow(page)
-	-- Already there (you put it there from your bags): it isn't set up a second time.
-	if not holds(page, entry) then
-		pushing = true
-		auctionHouse:SetPostItem(locationOf(entry))
-		if ns.AuctionSearch and ns.AuctionSearch.ClearDisplayModeTaint then
-			ns.AuctionSearch.ClearDisplayModeTaint(auctionHouse)
-		end
-		pushing = false
-	end
-	if holds(page, entry) then nativeKey, seenKey = entry.key, entry.key end
-end
-
--- Copies this tab's price, amount and duration to the game's sell page, while
--- it still holds the item this tab put there.
-local function fillNative()
-	if not (selected and nativeKey == selected.key) then return end
-	local page = nativePage(selected)
-	if not (page and holds(page, selected)) then return end
-	if pulling then return end
-	pushing = true
-	if page:GetDuration() ~= ns.db.sellDuration then
-		page.Duration:SetDuration(ns.db.sellDuration)
-		page.Duration.Dropdown:GenerateMenu()
-	end
-	page.QuantityInput:SetQuantity(amountBox:GetNumber())
-	local price = getPrice()
-	if price > 0 or priceTouched then page.PriceInput:SetAmount(price) end
-	page:UpdatePostState()
-	pushing = false
-end
-
--- Takes this tab's item off the game's sell page again.
-local function clearNative()
-	if not nativeKey then return end
-	nativeKey = nil
-	local auctionHouse = AuctionHouseFrame
-	if auctionHouse and auctionHouse:IsVisible() and auctionHouse.ClearPostItem then auctionHouse:ClearPostItem() end
-end
-
--- The game's sell page lost the picked item (it empties itself after its own
--- Create Auction): it goes back on while you still have some.
-local function restoreNative()
-	if not (selected and nativeKey == selected.key) then return end
-	local page = nativePage(selected)
-	if page and not page:GetItem() then
-		putNative(selected)
-		fillNative()
-	end
-end
-
--- Back on this tab with something picked: the game's window goes back to its
--- sell page for it, if it was looking at something else.
-local function showPicked()
-	if not (selected and nativeKey == selected.key) then return end
-	local page, auctionHouse = nativePage(selected)
-	if not page or page:IsVisible() then return end
-	if holds(page, selected) then
-		auctionHouse:SetDisplayMode(selected.commodity and AuctionHouseFrameDisplayMode.CommoditiesSell
-			or AuctionHouseFrameDisplayMode.ItemSell)
-		if ns.AuctionSearch and ns.AuctionSearch.ClearDisplayModeTaint then
-			ns.AuctionSearch.ClearDisplayModeTaint(auctionHouse)
-		end
-	elseif not page:GetItem() then
-		putNative(selected)
-		fillNative()
-	end
 end
 
 local function guarded(step, ...)
 	local ok, problem = pcall(step, ...)
-	pushing = false
 	if not ok then nativeProblem = tostring(problem) end
 end
 
--- Testing: why the game's own sell page couldn't be filled in.
+-- Testing: why following the game's sell page failed or Post was refused.
 function Sell.Explain()
-	ns.Shopping.Say(nativeProblem and ("Testing: the game's sell page couldn't be filled in: " .. nativeProblem)
-		or "Testing: filling in the game's sell page hasn't failed.")
+	ns.Shopping.Say(nativeProblem and ("Testing: following the game's sell page failed: " .. nativeProblem)
+		or "Testing: following the game's sell page hasn't failed.")
 	ns.Shopping.Say(lastRefusal and ("Testing: the game refused the last Post click (" .. lastRefusal .. ").")
 		or "Testing: the game hasn't refused a Post click.")
 end
@@ -387,7 +306,7 @@ end
 -- typed): its price, amount and duration become this tab's, so both always post
 -- the same auction.
 pullNative = function(page)
-	if pushing or pulling or not nativeShows() then return end
+	if pulling or not nativeShows() then return end
 	if page ~= nativePage(selected) then return end
 	local price, qty, duration = page.PriceInput:GetAmount(), page.QuantityInput:GetQuantity(), page:GetDuration()
 	pulling = true
@@ -433,8 +352,6 @@ syncNative = function()
 		-- right-click in your bags, or dragged onto the page): this tab picks it too.
 		if key and not posting and not (selected and selected.key == key) then
 			adopt(key)
-		else
-			guarded(fillNative)
 		end
 	elseif selected then
 		local ok, problem = pcall(function() pullNative((nativePage(selected))) end)
@@ -474,6 +391,7 @@ local function onListings(results)
 				searchNote = "The lowest price is under vendor price: none filled in."
 			else
 				setPrice(best.price)
+				searchNote = format("Lowest: %s%s", exact(best.price), best.mine and " (yours)" or "")
 			end
 		end
 	end
@@ -528,7 +446,6 @@ local function choose(entry, said)
 		drawPicked()
 		drawBags()
 		updateTotals()
-		guarded(clearNative)
 		return
 	end
 	local location = locationOf(entry)
@@ -561,8 +478,6 @@ local function choose(entry, said)
 	drawPicked()
 	drawBags()
 	updateTotals()
-	guarded(putNative, entry)
-	guarded(fillNative)
 	scrollToPicked()
 end
 
@@ -977,7 +892,6 @@ local function scan()
 			drawPicked()
 			drawBags()
 			updateTotals()
-			guarded(restoreNative)
 		else
 			local said = posting and posting.key == selected.key and postedText(posting) or nil
 			choose(after and byKey[after.key] or nil, said)
@@ -1043,7 +957,7 @@ local function post()
 	end
 	calling = false
 	if refused then
-		local native = nativeKey == this.key
+		local native = nativeShows()
 		lastRefusal = format("in combat: %s, on the game's sell page: %s", tostring(InCombatLockdown()), tostring(native))
 		searchNote = native and "The game didn't take that click. Use Create Auction instead."
 			or "The game didn't take that click. Try Post again."
@@ -1151,7 +1065,6 @@ local function refresh()
 		end
 		-- A price check that was dropped when the tab was left is asked again.
 		if selected and not listings then choose(selected) end
-		guarded(showPicked)
 	end
 end
 
@@ -1264,7 +1177,6 @@ local function createForm(y)
 	local function changed(_, userInput)
 		if userInput then priceTouched = true end
 		updateTotals()
-		if not pulling then guarded(fillNative) end
 	end
 	label(body, "Price", y)
 	goldBox = numberBox(body, 70, 7)
@@ -1313,7 +1225,6 @@ local function createForm(y)
 			ns.db.sellDuration = index
 			drawDurations()
 			updateTotals()
-			guarded(fillNative)
 		end)
 		durationButtons[index] = button
 	end
@@ -1408,7 +1319,7 @@ events:SetScript("OnEvent", function(_, event, numPosted, total)
 	end
 	if event == "AUCTION_HOUSE_CLOSED" then
 		-- Nothing picked or half posted outlives the auction house.
-		selected, pick, listings, posting, nativeKey, seenKey = nil, nil, nil, nil, nil, nil
+		selected, pick, listings, posting, seenKey = nil, nil, nil, nil, nil
 		-- A search is as old as this visit to the auction house.
 		if searchBox then searchBox:SetText("") end
 		StaticPopup_Hide("CRAFTONOMICS_POST_WARNING")

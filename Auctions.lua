@@ -380,23 +380,12 @@ ask = function()
 	end)
 end
 
--- Shows the game's own Auctions tab beside this one, as the Sell tab shows the
--- game's sell page. Guarded: it drives Blizzard's window, which an update can change.
-local function showNative()
-	local auctionHouse = Search.GameWindow()
-	if auctionHouse and auctionHouse.SetDisplayMode and AuctionHouseFrameDisplayMode.Auctions then
-		pcall(auctionHouse.SetDisplayMode, auctionHouse, AuctionHouseFrameDisplayMode.Auctions)
-		if Search.ClearDisplayModeTaint then Search.ClearDisplayModeTaint(auctionHouse) end
-	end
-end
-
 local function refresh()
 	local open = Search.IsOpen()
 	body:SetShown(open)
 	away:SetShown(not open)
 	if open then
 		note = nil
-		showNative()
 		ask()
 		draw()
 	end
