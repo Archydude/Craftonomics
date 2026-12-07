@@ -1038,12 +1038,49 @@ local function chainStep(entry, row)
 	return { name = entry.name, itemID = row.output and row.output.itemID, professionID = entry.professionID }
 end
 
--- Whether a chain goes through an item that's on the way here already.
-local function comesBack(found, onPath)
-	for _, step in ipairs(found.steps) do
-		if step.itemID and onPath[step.itemID] then return true end
+-- How many units of `itemID` a priced `row` uses, and what `row.cost` paid for
+-- them (plus the basic-reagent portion that resourcefulness applies to).
+local function inputUsage(entry, row, itemID)
+	local qty, pricedCost, basicQty, basicPriced = 0, 0, 0, 0
+	for _, slot in ipairs(entry.slots) do
+		if row.picks and row.picks[slot.slotIndex] == itemID then
+			local cost = (materialPrice(itemID) or 0) * slot.qty
+			qty = qty + slot.qty
+			pricedCost = pricedCost + cost
+			basicQty = basicQty + slot.qty
+			basicPriced = basicPriced + cost
+		end
 	end
-	return false
+	for _, other in ipairs(entry.others) do
+		for _, id in ipairs(other.itemIDs) do
+			if id == itemID then
+				local _, price = cheapestOther(other)
+				local cost = (price or 0) * other.qty
+				qty = qty + other.qty
+				pricedCost = pricedCost + cost
+				if other.basic then
+					basicQty = basicQty + other.qty
+					basicPriced = basicPriced + cost
+				end
+				break
+			end
+		end
+	end
+	return qty, pricedCost, basicQty, basicPriced
+end
+
+-- Average items one craft of `entry` produces, including expected multicraft
+-- extras when "Count procs" is on.
+local function madePerCraft(entry, row)
+	local schematic = entry.schematic
+	local made = schematic and (((schematic.quantityMin or 1) + (schematic.quantityMax or 1)) / 2) or 1
+	if made <= 0 then made = 1 end
+	if ns.db.countProcs and row.procs and row.procs.chances then
+		local mc = row.procs.chances.multicraft or 0
+		local extra = row.procs.extraPerItem or 0
+		if mc > 0 and extra > 0 then made = made * (1 + mc * extra) end
+	end
+	return made
 end
 
 -- With "Weigh best craft by sale rate" on: from this TSM sale rate up, a craft's
@@ -1089,16 +1126,15 @@ local function beats(score, count, found)
 	return score == found.score and count < #found.steps
 end
 
--- The best craft `itemID` leads to (see BestCrafts.BestWith), or false, and
--- whether every way on from it was followed to its end. `onPath` has the items
--- on the way here, so a chain never comes back to one (a recipe can turn what
--- another makes back into its material), and `depth` is how many crafts in this is.
-local function bestFrom(itemID, onPath, depth)
+-- Walks crafting chains starting from `itemID` up to MAX_CHAIN crafts, carrying
+-- the effective unit craft cost (`unitCost`, nil at depth 1) of the intermediate
+-- produced by `pathSteps` so every intermediate step's real cost is folded into
+-- the downstream craft's cost and profit instead of assuming it was bought.
+-- `onPath` prevents cycles back to an item already on the chain.
+local function bestFrom(itemID, unitCost, onPath, pathSteps, found)
 	local entries = recipesUsing(itemID)
-	if not entries then return false, true end
-	local known = bestWith[itemID]
-	if known == false or (known and not comesBack(known, onPath)) then return known, true end
-	local found, whole = false, true
+	if not entries then return found end
+	local depth = #pathSteps + 1
 	onPath[itemID] = true
 	for _, entry in ipairs(entries) do
 		local row = priced[entry]
@@ -1107,48 +1143,63 @@ local function bestFrom(itemID, onPath, depth)
 			priced[entry] = row
 		end
 		local made = row.output and row.output.itemID
-		if made and onPath[made] then
-			-- Back where the chain has been: not a way on.
-			whole = false
-		else
-			-- Crafted and sold.
-			local profit = ns.db.countProcs and row.expected or row.profit
-			local score = profit and scoreOf(profit, row.saleRate, row.cost, row.saleRateFrom, row.saleRateTotal)
-			if score and row.unpriced == 0 and beats(score, 1, found) then
-				found = { profit = profit, cost = row.cost, score = score, saleRate = row.saleRate,
-					saleRateFrom = row.saleRateFrom, saleRateSold = row.saleRateSold, saleRateTotal = row.saleRateTotal,
-					steps = { chainStep(entry, row) } }
-			end
-			-- Or crafted and put into another craft.
-			if made and recipesUsing(made) then
-				if depth >= MAX_CHAIN then
-					whole = false
-				else
-					local further, followed = bestFrom(made, onPath, depth + 1)
-					whole = whole and followed
-					if further and beats(further.score, #further.steps + 1, found) then
-						local steps = { chainStep(entry, row) }
-						for _, step in ipairs(further.steps) do steps[#steps + 1] = step end
-						found = { profit = further.profit, cost = further.cost, score = further.score,
-							saleRate = further.saleRate, saleRateFrom = further.saleRateFrom,
-							saleRateSold = further.saleRateSold, saleRateTotal = further.saleRateTotal, steps = steps }
+		if row.unpriced == 0 and not (made and onPath[made]) then
+			local stepCost, stepProfit, resAdjust, usable = row.cost or 0, nil, 0, true
+			local baseProfit = ns.db.countProcs and row.expected or row.profit
+			if unitCost == nil then
+				stepProfit = baseProfit
+			else
+				local qty, pricedCost, basicQty, basicPriced = inputUsage(entry, row, itemID)
+				if qty > 0 then
+					local delta = qty * unitCost - pricedCost
+					if math.abs(delta) < 1e-9 then delta = 0 end
+					local basicDelta = basicQty * unitCost - basicPriced
+					if math.abs(basicDelta) < 1e-9 then basicDelta = 0 end
+					stepCost = math.max(0, stepCost + delta)
+					if ns.db.countProcs and row.procs and row.procs.chances and (row.procs.chances.resourcefulness or 0) > 0 then
+						resAdjust = row.procs.chances.resourcefulness * (row.procs.savedShare or 0) * basicDelta
 					end
+					stepProfit = baseProfit and (baseProfit - delta + resAdjust) or nil
+				else
+					usable = false
+				end
+			end
+			if usable then
+				-- Crafted and sold.
+				local score = stepProfit and scoreOf(stepProfit, row.saleRate, stepCost, row.saleRateFrom, row.saleRateTotal)
+				if score and beats(score, depth, found) then
+					local steps = {}
+					for i = 1, depth - 1 do steps[i] = pathSteps[i] end
+					steps[depth] = chainStep(entry, row)
+					found = { profit = stepProfit, cost = stepCost, score = score,
+						saleRate = row.saleRate, saleRateFrom = row.saleRateFrom,
+						saleRateSold = row.saleRateSold, saleRateTotal = row.saleRateTotal,
+						steps = steps }
+				end
+				-- Or crafted and put into another craft.
+				if depth < MAX_CHAIN and made and recipesUsing(made) then
+					local netCost = stepCost
+					if ns.db.countProcs and row.procs then
+						netCost = math.max(0, netCost - ((row.procs.resourcefulness or 0) + resAdjust))
+					end
+					local nextUnitCost = netCost / madePerCraft(entry, row)
+					pathSteps[depth] = chainStep(entry, row)
+					found = bestFrom(made, nextUnitCost, onPath, pathSteps, found)
+					pathSteps[depth] = nil
 				end
 			end
 		end
 	end
 	onPath[itemID] = nil
-	-- Only kept when nothing was cut short: an answer found partway down another
-	-- item's chain can be less than the item's own.
-	if whole or depth == 1 then bestWith[itemID] = found end
-	return found, whole
+	return found
 end
 
 -- The most profitable craft a material leads to, for this character, going by
 -- its saved recipes (every profession it has opened). That's a recipe that takes
 -- `itemID`, or one further down a chain: a recipe that takes what such a recipe
--- makes, and so on. { profit = of one craft of the last recipe, as the list
--- shows it, cost = what that craft's materials cost,
+-- makes, and so on, counting the real craft cost of every intermediate step
+-- along the chain. { profit = of one craft of the last recipe through the chain,
+-- cost = what that chain's materials cost,
 -- score = what the profit counted for when it was picked (see scoreOf),
 -- saleRate = TSM's for what that makes (nil without TSM), steps = the
 -- crafts in order, each { name, itemID, professionID } }. Nil when no recipe
@@ -1159,7 +1210,8 @@ function BestCrafts.BestWith(itemID)
 	local found = bestWith[itemID]
 	if found == nil then
 		if not effectiveCost then BestCrafts.Reprice() end
-		found = bestFrom(itemID, {}, 1)
+		found = bestFrom(itemID, nil, {}, {}, false)
+		bestWith[itemID] = found
 	end
 	return found or nil
 end

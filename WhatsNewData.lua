@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.35.3",
+	version = "5.35.4",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.35.4",
+			"|cffffd100Fixed Best Craft tooltip pricing on multi-step crafting chains:|r item tooltips now count the real craft cost of every intermediate step along a chain (e.g. |cffffd100Copper Ore → Copper Bar → Bronze Bar|r) instead of copying the final step's AH-priced profit verbatim, scaling properly across multi-output recipes and Retail procs and avoiding false recommendations when smelting or crafting an intermediate makes the full chain a net loss.",
+		},
 		{ "5.35.3",
 			"|cffffd100Fixed |cffffd100ADDON_ACTION_FORBIDDEN|r on bag item clicks (|cffffd100UseContainerItem|r) and Bank/Vendor frames after using the Auction House:|r removed all writes into Blizzard's native sell/auctions frames (|cffffd100AuctionHouseFrame:SetPostItem|r, |cffffd100ClearPostItem|r, |cffffd100SetDisplayMode|r, and sell-form setters in |cffffd100Sell.lua|r and |cffffd100Auctions.lua|r) that left |cffffd100CommoditiesSellFrame|r/|cffffd100ItemSellFrame|r tainted when |cffffd100AuctionHouseFrame:OnHide()|r ran |cffffd100ClearPostItem()|r before |cffffd100CloseAllBags()|r, and cleared both |cffffd100displayMode|r and |cffffd100selectedTab|r immediately after Shopping List searches on the Buy tab. Craftonomics' |cffffd100Sell|r tab now follows items you right-click onto Blizzard's sell page read-only and displays |cffffd100Lowest: <price>|r directly in its status line.",
 		},
@@ -41,10 +44,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 			"|cffffd100Fixed recipe & Back navigation when filtered:|r clicking a crafted material in the Craftonomics panel (or clicking |cffffd100Back|r) now opens the target recipe even when it is hidden by active list filters, inside a collapsed category, in minimized view, or still loading after switching professions — without clearing your filters.",
 			"|cffffd100Fixed |cffffd100ADDON_ACTION_FORBIDDEN|r when clicking Treatises in bags (Retail):|r removed the |cffffd100C_Container.UseContainerItem|r hook in |cffffd100Gone.lua|r that tainted protected bag clicks; patron and Moxie bag opens continue to be tracked taint-free via |cffffd100ITEM_LOCK_CHANGED|r, loot events, |cffffd100CHAT_MSG_LOOT|r, and inventory deltas.",
 			"|cffffd100Interface update:|r added Retail |cffffd10012.1.7|r (|cffffd100120107|r) alongside |cffffd10012.1.5|r and WoW Forever |cffffd1001.60.1|r.",
-		},
-		{ "5.32.0",
-			"|cffffd100Neutral AH protection & separate price storage (WoW Forever / Classic):|r visiting, browsing, or scanning Goblin Neutral Auction Houses (Booty Bay, Gadgetzan, Everlook — detected reputation-safely by zone/subzone) now saves into a separate |cffffd100<Realm>-Neutral|r bucket instead of overwriting your faction AH prices and 60-day history, and skips auto-scan on open.",
-			"|cffffd100Neutral AH 15% cut & UI indicators:|r the |cffffd100Sell|r tab now calculates net proceeds using the |cffffd10015% Neutral AH cut|r (|cffffd1005%|r at faction AH), the Craftonomics AH window title shows |cffffd100Neutral AH (15% cut)|r, and the |cffffd100Prices|r tab displays Neutral AH scan status (accepting small Neutral AH scan counts without rejecting them as incomplete).",
 		},
 	},
 })

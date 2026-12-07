@@ -1,5 +1,8 @@
 # Changelog
 
+## 5.35.4
+- **Fixed Best Craft tooltip pricing on multi-step crafting chains:** item tooltips now count the real craft cost of every intermediate step along a chain (e.g. `Copper Ore → Copper Bar → Bronze Bar`) instead of copying the final step's AH-priced profit verbatim, scaling properly across multi-output recipes and Retail procs and avoiding false recommendations when smelting or crafting an intermediate makes the full chain a net loss.
+
 ## 5.35.3
 - **Fixed `ADDON_ACTION_FORBIDDEN` on bag item clicks (`UseContainerItem`) and Bank/Vendor frames after using the Auction House:** removed all writes into Blizzard's native sell/auctions frames (`AuctionHouseFrame:SetPostItem`, `ClearPostItem`, `SetDisplayMode`, and sell-form setters in `Sell.lua` and `Auctions.lua`) that left `CommoditiesSellFrame`/`ItemSellFrame` tainted when `AuctionHouseFrame:OnHide()` ran `ClearPostItem()` before `CloseAllBags()`, and cleared both `displayMode` and `selectedTab` immediately after Shopping List searches on the Buy tab. Craftonomics' **Sell** tab now follows items you right-click onto Blizzard's sell page read-only and displays `Lowest: <price>` directly in its status line.
 
