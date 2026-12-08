@@ -92,6 +92,8 @@ local function heatmapHow()
 end
 local EXPANSION_WIDTH = 185 -- the expansion dropdown: room for "Wrath of the Lich King"
 local RANK_WIDTH = 245      -- the rank dropdown: room for "Lowest rank, cheapest materials"
+local TWO_ROW_WIDTH = 1140  -- Retail: split top bar onto two rows below this window width so controls never overlap
+local ROW2_OFFSET = 28      -- vertical gap between row 1 and row 2 of the top bar
 local COLUMNS_BUTTON_WIDTH = 84
 local COLUMNS_BOX_WIDTH = 196
 local COLUMN_ROW_HEIGHT = 22
@@ -110,6 +112,7 @@ local netBoxes = {}
 local rateParts = {}   -- the sale rate's line: its boxes and the texts around them (only with TSM)
 local filterBoxes = {} -- every number box, in the order Tab goes through them
 local drawFilters      -- see The filters, below
+local layoutToolbar    -- see The window, below
 local headers = {}
 local professionFilter -- a profession's ID, or nil for all
 local MAX_SORTS = 3 -- how many columns the list sorts by at once
@@ -249,64 +252,65 @@ local COLUMNS = {
 	{ key = "name", header = "Item", fixed = true, tip = "What the recipe makes, with how many when one craft makes more than one. "
 		.. "An enchant goes by its own name.",
 		sort = function(row) return row.name:lower() end, ascending = true },
-	{ key = "profession", header = "Profession", tip = "The profession the recipe belongs to.", width = 120,
+	{ key = "profession", header = "Profession", tip = "The profession the recipe belongs to.", width = 96,
 		sort = "profession", left = true, ascending = true, text = function(row) return row.profession end },
-	{ key = "skill", header = "Skill", width = 48, sort = "skill", ascending = true, text = skillText,
+	{ key = "skill", header = "Skill", width = 44, sort = "skill", ascending = true, text = skillText,
 		shown = function() return not ns.QUALITY_CRAFTING end, -- Retail's recipes don't go by a skill number
 		tip = "The profession skill the recipe needs, in orange.\n\n"
 			.. "When a recipe has no required skill in the data, it shows the skill where it turns yellow, "
 			.. "in yellow: you can learn it by then, often a little sooner." },
-	{ key = "each", header = "Sale Each", width = 96, sort = "each", offByDefault = true,
+	{ key = "each", header = "Sale Each", width = 90, goldWidth = 72, foreverWidth = 74, sort = "each", offByDefault = true,
 		tip = "What one of the item sells for on the auction house, before fees. Useful for recipes that make more than one item per craft.",
 		text = function(row) return moneyOrDash(row.each) end },
-	{ key = "cost", header = "Materials", width = 104, sort = "cost",
+	{ key = "cost", header = "Materials", width = 92, goldWidth = 72, foreverWidth = 74, sort = "cost",
 		tip = "What the materials for one craft cost to buy: at a vendor when one sells them, otherwise on the "
 			.. "auction house. In red, since it's gold the craft takes from you. A dash when one of them has no price.",
 		text = costText },
-	{ key = "gross", header = "Gross Profit", width = 104, sort = "gross", tip = grossTip,
+	{ key = "gross", header = "Gross Profit", shortHeader = "Gross", width = 92, goldWidth = 70, foreverWidth = 74, sort = "gross", tip = grossTip,
 		text = function(row) return moneyOrDash(row.gross) end },
-	{ key = "net", header = "Net Profit", fixed = true, width = 104, sort = "net",
+	{ key = "net", header = "Net Profit", shortHeader = "Profit", fixed = true, width = 92, goldWidth = 70, foreverWidth = 74, sort = "net",
 		tip = "Gross Profit minus Materials.", text = netText },
-	{ key = "sellMethod", header = "Sell", width = 34, center = true, sort = sellMethodRank,
+	{ key = "sellMethod", header = "Sell", width = 32, center = true, sort = sellMethodRank,
 		shown = function() return ns.CraftMetrics ~= nil end,
 		tip = "Recommended disposal method: Auction House, Vendor, or Disenchant (whichever pays most after fees).",
 		text = sellMethodText },
-	{ key = "profitPerSec", header = "Profit/s", width = 88, sort = "profitPerSec", offByDefault = true,
+	{ key = "profitPerSec", header = "Profit/s", width = 86, goldWidth = 68, foreverWidth = 74, sort = "profitPerSec", offByDefault = true,
 		shown = function() return ns.CraftMetrics ~= nil end,
 		tip = "Net Profit divided by crafting time in seconds (including Disenchant cast time when Disenchant is recommended).",
 		text = profitPerSecText },
-	{ key = "returns", header = "Return", width = 64, sort = returnOf, offByDefault = true,
+	{ key = "returns", header = "Return", width = 58, sort = returnOf, offByDefault = true,
 		tip = "Net Profit as a share of Materials cost: +25% means every 100 gold of materials makes 25 gold.",
 		text = function(row)
 			local s = returnOf(row)
 			return s and ns.Format.Return(s) or Color("muted", "-")
 		end },
-	{ key = "goldPerDay", header = "Gold/day", width = 84, sort = goldPerDayOf, shown = ns.Prices.HasTSM, offByDefault = true,
+	{ key = "goldPerDay", header = "Gold/day", width = 74, sort = goldPerDayOf, shown = ns.Prices.HasTSM, offByDefault = true,
 		tip = "Roughly what this recipe could make in a day: Net Profit per item times TSM Sold per Day. For comparing recipes, not a promise.",
 		text = function(row)
 			local d = goldPerDayOf(row)
 			return d and dailyText(d) or Color("muted", "-")
 		end },
-	{ key = "expectedDeposit", header = "Exp. Deposit", width = 96, sort = expectedDepositOf,
+	{ key = "expectedDeposit", header = "Exp. Deposit", shortHeader = "Deposit", width = 84, goldWidth = 68, foreverWidth = 72, sort = expectedDepositOf,
 		shown = ns.Prices.HasSaleRate, offByDefault = true,
 		tip = "Estimated auction house deposits lost across relistings per craft based on the item's sale rate and Expected deposit duration.",
 		text = function(row)
 			local d = expectedDepositOf(row)
 			return d and Money(d) or Color("muted", "-")
 		end },
-	{ key = "trend", header = "Trend", width = 64, sort = trendOf, shown = ns.Prices.HasTrend, offByDefault = true,
+	{ key = "trend", header = "Trend", width = 56, sort = trendOf, shown = ns.Prices.HasTrend, offByDefault = true,
 		tip = "How far the item's market value is from its historical price: -20% means 20% below, +14% means 14% above.",
 		text = function(row)
 			local t = trendOf(row)
 			return t and ns.Format.Trend(t) or Color("muted", "-")
 		end },
-	{ key = "listed", header = "Listed", width = 58, sort = listedOf, offByDefault = true,
+	{ key = "listed", header = "Listed", width = 52, sort = listedOf, offByDefault = true,
 		tip = "How many of this item were listed on the auction house in the last scan.",
 		text = function(row)
 			local n = listedOf(row)
 			return n and BreakUpLargeNumbers(n) or Color("muted", "-")
 		end },
-	{ key = "saleRate", width = 112, sort = "saleRate", shown = ns.Prices.HasSaleRate,
+	{ key = "saleRate", width = 68, sort = "saleRate", shown = ns.Prices.HasSaleRate,
+		shortHeader = "Sale rate",
 		header = function() return ns.Prices.SaleRateSource() == "tsm" and "TSM Sale Rate" or "Your Sale Rate" end,
 		tip = function()
 			if ns.Prices.SaleRateSource() == "tsm" then
@@ -317,7 +321,7 @@ local COLUMNS = {
 				.. "(sold / (sold + expired), excluding cancelled auctions)."
 		end,
 		text = function(row) return row.saleRate and ns.Format.SaleRate(row.saleRate) or Color("muted", "-") end },
-	{ key = "soldPerDay", header = "Sold per Day", width = 104, sort = "soldPerDay", shown = ns.Prices.HasTSM,
+	{ key = "soldPerDay", header = "Sold per Day", shortHeader = "Sells/day", width = 72, sort = "soldPerDay", shown = ns.Prices.HasTSM,
 		offByDefault = not ns.QUALITY_CRAFTING,
 		tip = "How many of this item sell in a day, on average, from TSM.", text = soldText },
 }
@@ -366,18 +370,41 @@ function AllRecipesWindow.VisibleColumns()
 	return keys
 end
 
--- Where each column sits in a row `width` wide; the name takes what the others leave.
+-- Where each column sits in a row `width` wide; the name takes what the others
+-- leave. Uses compact widths in whole-gold / Forever modes and proportionally
+-- shrinks optional columns if many are enabled on a narrow window so nothing
+-- ever overlaps the item icon or spills past the left border.
 local function columnPlaces(width)
 	local m = hostMetrics()
-	local places, right = {}, (width or WIDTH) - 4
-	for i = #columns, 2, -1 do
+	local effectiveWidth = (width and width > 0) and width or (frame and frame.GetWidth and frame:GetWidth() > 0 and (frame:GetWidth() - 40)) or WIDTH
+	local avail = effectiveWidth - 4
+	local nameX = 4 + m.iconSize + 6
+	local minName = math.floor(120 * m.scale + 0.5)
+	local widths, totalCols = {}, 0
+	for i = 2, #columns do
 		local column = columns[i]
-		local colW = math.floor(column.width * m.scale + 0.5)
+		local base = (not ns.QUALITY_CRAFTING and column.foreverWidth)
+			or (ns.db.precision == "gold" and column.goldWidth) or column.width
+		local w = math.floor(base * m.scale + 0.5)
+		widths[i] = w
+		totalCols = totalCols + w
+	end
+	local count = math.max(0, #columns - 1)
+	local gaps = count * CELL_GAP
+	local maxCols = math.max(80, avail - nameX - minName - gaps)
+	if totalCols > maxCols and totalCols > 0 then
+		local shrink = maxCols / totalCols
+		for i = 2, #columns do
+			widths[i] = math.max(24, math.floor(widths[i] * shrink))
+		end
+	end
+	local places, right = {}, avail
+	for i = #columns, 2, -1 do
+		local colW = widths[i]
 		places[i] = { x = right - colW, width = colW }
 		right = right - colW - CELL_GAP
 	end
-	local nameX = 4 + m.iconSize + 6
-	places[1] = { x = nameX, width = math.max(120, right - nameX) }
+	places[1] = { x = nameX, width = math.max(60, right - nameX) }
 	return places
 end
 
@@ -788,7 +815,7 @@ local function drawHeaders()
 		header.column = column
 		header.text:SetJustifyH(left and "LEFT" or (column.center and "CENTER" or "RIGHT"))
 		-- A sorted column's name is in the color of its place in the sort, with an arrow.
-		local title = type(column.header) == "function" and column.header() or column.header
+		local title = column.shortHeader or (type(column.header) == "function" and column.header() or column.header)
 		local place, order = sortPlace(column.key)
 		header.text:SetText(order and Color(SORT_COLORS[place], title) or title)
 		header.arrow:SetShown(order ~= nil)
@@ -929,6 +956,7 @@ end
 function AllRecipesWindow.Render()
 	refreshQueued = false
 	if not isActive() then return end
+	layoutToolbar()
 	if host and ns.BestCraftsList and ns.BestCraftsList.SetHostTitle then
 		ns.BestCraftsList.SetHostTitle("All recipes")
 	end
@@ -1039,15 +1067,59 @@ local function rankMenu(_, root)
 	end
 end
 
--- Retail: the expansion and rank dropdowns, left of the profession's.
+-- Retail: lays out the top bar on two rows when the window is too narrow to fit
+-- Search + Filters + Columns alongside Rank + Expansion + Profession + Text size,
+-- and collapses back to one row when widened.
+layoutToolbar = function()
+	if not (frame and professionDropdown) then return end
+	local width = frame.GetWidth and frame:GetWidth() or WIDTH
+	if width <= 0 then width = WIDTH end
+	local twoRows = ns.QUALITY_CRAFTING and width < TWO_ROW_WIDTH
+	local insetTop = twoRows and (INSET_TOP + ROW2_OFFSET) or INSET_TOP
+
+	if host and ns.BestCraftsList and ns.BestCraftsList.SetInsetTop then
+		ns.BestCraftsList.SetInsetTop(insetTop)
+	elseif inset then
+		inset:ClearAllPoints()
+		inset:SetPoint("TOPLEFT", SIDE - 4, -insetTop)
+		inset:SetPoint("BOTTOMRIGHT", -(SIDE - 4), 32)
+	end
+
+	professionDropdown:ClearAllPoints()
+	if twoRows then
+		professionDropdown:SetPoint("TOPLEFT", pane, "TOPLEFT", SIDE, -(FILTERS_TOP + ROW2_OFFSET))
+		if expansionDropdown then
+			expansionDropdown:ClearAllPoints()
+			expansionDropdown:SetPoint("LEFT", professionDropdown, "RIGHT", 8, 0)
+		end
+		if rankDropdown then
+			rankDropdown:ClearAllPoints()
+			rankDropdown:SetPoint("LEFT", expansionDropdown or professionDropdown, "RIGHT", 8, 0)
+		end
+	else
+		if host and host.textSizeDropdown then
+			professionDropdown:SetPoint("RIGHT", host.textSizeDropdown, "LEFT", -8, 0)
+		else
+			professionDropdown:SetPoint("TOPRIGHT", -SIDE, -FILTERS_TOP)
+		end
+		if expansionDropdown then
+			expansionDropdown:ClearAllPoints()
+			expansionDropdown:SetPoint("RIGHT", professionDropdown, "LEFT", -8, 0)
+		end
+		if rankDropdown then
+			rankDropdown:ClearAllPoints()
+			rankDropdown:SetPoint("RIGHT", expansionDropdown or professionDropdown, "LEFT", -8, 0)
+		end
+	end
+end
+
+-- Retail: the expansion and rank dropdowns, left of the profession's (or on row 2 when narrow).
 local function createRetailDropdowns()
 	expansionDropdown = CreateFrame("DropdownButton", nil, pane, "WowStyle1DropdownTemplate")
 	expansionDropdown:SetWidth(EXPANSION_WIDTH)
-	expansionDropdown:SetPoint("RIGHT", professionDropdown, "LEFT", -8, 0)
 	expansionDropdown:SetupMenu(expansionMenu)
 	rankDropdown = CreateFrame("DropdownButton", nil, pane, "WowStyle1DropdownTemplate")
 	rankDropdown:SetWidth(RANK_WIDTH)
-	rankDropdown:SetPoint("RIGHT", expansionDropdown, "LEFT", -8, 0)
 	rankDropdown:SetupMenu(rankMenu)
 end
 
@@ -1384,13 +1456,9 @@ local function create()
 
 	professionDropdown = CreateFrame("DropdownButton", nil, pane, "WowStyle1DropdownTemplate")
 	professionDropdown:SetWidth(155)
-	if host and host.textSizeDropdown then
-		professionDropdown:SetPoint("RIGHT", host.textSizeDropdown, "LEFT", -8, 0)
-	else
-		professionDropdown:SetPoint("TOPRIGHT", -SIDE, -FILTERS_TOP)
-	end
 	professionDropdown:SetupMenu(professionMenu)
 	if ns.QUALITY_CRAFTING then createRetailDropdowns() end
+	layoutToolbar()
 
 	createFilters()
 	createList()
@@ -1400,15 +1468,18 @@ local function create()
 	viewDropdown:SetPoint("BOTTOMRIGHT", host and -(SIDE + 12) or -SIDE, 5)
 	viewDropdown:SetupMenu(viewMenu)
 
-	footer = pane:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	footer:SetPoint("BOTTOMLEFT", SIDE + 4, 10)
-
 	local info = CreateFrame("Button", nil, pane)
 	info:SetSize(20, 20)
-	info:SetPoint("LEFT", footer, "RIGHT", 6, 0)
+	info:SetPoint("RIGHT", viewDropdown, "LEFT", -6, 0)
 	info:SetNormalTexture(INFO_ICON)
 	info:SetScript("OnEnter", showNote)
 	info:SetScript("OnLeave", GameTooltip_Hide)
+
+	footer = pane:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	footer:SetPoint("BOTTOMLEFT", SIDE + 4, 10)
+	footer:SetPoint("RIGHT", info, "LEFT", -6, 0)
+	footer:SetJustifyH("LEFT")
+	footer:SetWordWrap(false)
 
 	if not host then
 		-- Item names arrive from the game after first use.
@@ -1444,6 +1515,7 @@ end
 
 function AllRecipesWindow.OnHostResized()
 	if not isActive() then return end
+	layoutToolbar()
 	if currentView() == "list" then
 		drawHeaders()
 		refresh()
@@ -1470,6 +1542,7 @@ end
 
 function AllRecipesWindow.OnTabActivated()
 	if not frame then create() end
+	layoutToolbar()
 	AllRecipesWindow.OnHostFontChanged(hostMetrics())
 	ns.Heatmap.Reset()
 	if ns.BestCraftsList and ns.BestCraftsList.SetHostTitle then

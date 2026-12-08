@@ -67,17 +67,20 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.36.0.zip` (Retail `12.1.5` / `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.36.1.zip` (Retail `12.1.5` / `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.36.0
+Craftonomics 5.36.1
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.36.1
+- **Fixed Retail top bar overlap and column spacing in the unified crafting window:** Retail's **All recipes** tab now automatically splits its top bar onto two rows when narrower than `1140px` (collapsing back to one row when widened); tightened **All recipes** column headers and whole-gold/Forever widths (`Sale rate`, `Sells/day`, `Profession`, and gold columns) to match **My crafts**; added proportional column squeezing on narrow windows in both tabs so columns never overlap the item icon or spill past the left edge; and clamped the **All recipes** footer cleanly to the left of the `(i)` button and `List` dropdown.
+
 5.36.0
 - **Profit per second crafting (`List: Profit/sec` & `Profit/s` column):** added a new **Profit per second** mode to the profession window's `List:` button (and Options dropdown) plus a sortable **`Profit/s`** column in both **My crafts** and **All recipes** (with total craft time and gold/hour on hover). Under **Craft myself** and **Cheapest way**, total craft time automatically includes all intermediate crafts along the chain, and when **Disenchant** is recommended, uses Disenchant profit and cast time.
 - **Unified tabbed crafting window (`My crafts` | `All recipes`) with full parity:** merged **Best crafts** and **All recipes** into one movable, resizable window (`12pt`–`20pt` text size, including live Heatmap resizing) with bottom tabs. **All recipes** now shows full Blizzard item tooltips (`SetHyperlink`) with the Craftonomics breakdown and removes the old column cap; **My crafts** adds a **`Columns`** picker button and unlocks **`Gold/day`**, **`Sells/day`**, **`Listed`**, **`Sale Each`**, and **`Exp. Deposit`** on WoW Forever.

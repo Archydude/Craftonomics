@@ -710,21 +710,42 @@ end
 ---------------------------------------------------------------------------
 
 -- Where each column sits in a row `width` wide: key -> { x, width }. Numeric
--- columns scale with the chosen text size; the item name takes what's left.
+-- columns scale with the chosen text size, and proportionally squeeze if many
+-- columns are enabled on a narrow window so nothing ever overlaps the item name.
 local function columnLayout(width)
 	local m = metrics()
-	local layout, right = {}, (width or C.DEFAULT_WIDTH) - 4
+	local effectiveWidth = (width and width > 0) and width or (list and list.GetWidth and list:GetWidth() > 0 and (list:GetWidth() - 40)) or C.DEFAULT_WIDTH
+	local avail = effectiveWidth - 4
+	local nameX = m.iconX + m.iconSize + 6
+	local minName = math.floor(120 * m.scale + 0.5)
+	local shown, widths, totalCols = {}, {}, 0
 	for _, column in ipairs(COLUMNS) do
 		if columnShown(column) then
 			local base = (not ns.QUALITY_CRAFTING and column.foreverWidth)
 				or (ns.db.precision == "gold" and column.goldWidth) or column.width
-			local columnWidth = column.key == "actions" and C.ACTIONS_SIZE or math.floor(base * m.scale + 0.5)
-			layout[column.key] = { x = right - columnWidth, width = columnWidth }
-			right = right - columnWidth - C.CELL_GAP
+			local w = column.key == "actions" and C.ACTIONS_SIZE or math.floor(base * m.scale + 0.5)
+			shown[#shown + 1] = column
+			widths[#shown] = w
+			totalCols = totalCols + w
 		end
 	end
-	local nameX = m.iconX + m.iconSize + 6
-	layout.name = { x = nameX, width = math.max(80, right - nameX) }
+	local gaps = #shown * C.CELL_GAP
+	local maxCols = math.max(80, avail - nameX - minName - gaps)
+	if totalCols > maxCols and totalCols > 0 then
+		local shrink = maxCols / totalCols
+		for i, column in ipairs(shown) do
+			if column.key ~= "actions" then
+				widths[i] = math.max(24, math.floor(widths[i] * shrink))
+			end
+		end
+	end
+	local layout, right = {}, avail
+	for i, column in ipairs(shown) do
+		local w = widths[i]
+		layout[column.key] = { x = right - w, width = w }
+		right = right - w - C.CELL_GAP
+	end
+	layout.name = { x = nameX, width = math.max(60, right - nameX) }
 	return layout
 end
 
@@ -1459,6 +1480,7 @@ local function selectTab(tabKey)
 			ns.AllRecipesWindow.OnTabActivated()
 		end
 	else
+		BestCraftsList.SetInsetTop(C.INSET_TOP)
 		BestCraftsList.Render()
 	end
 end
@@ -1826,6 +1848,13 @@ function BestCraftsList.SetHostTitle(title)
 	if list and list.SetTitle then list:SetTitle(title) end
 end
 
+function BestCraftsList.SetInsetTop(top)
+	if not (list and list.Inset) then return end
+	list.Inset:ClearAllPoints()
+	list.Inset:SetPoint("TOPLEFT", C.SIDE - 4, -(top or C.INSET_TOP))
+	list.Inset:SetPoint("BOTTOMRIGHT", -(C.SIDE - 4), C.FOOTER_BAR)
+end
+
 ---------------------------------------------------------------------------
 -- Opening and closing
 ---------------------------------------------------------------------------
@@ -1872,6 +1901,7 @@ function BestCraftsList.Show(skillLine)
 		activeTab = "myCrafts"
 		if myCraftsPane then myCraftsPane:Show() end
 		if allRecipesPane then allRecipesPane:Hide() end
+		BestCraftsList.SetInsetTop(C.INSET_TOP)
 		syncTabButtons()
 		if prev == "allRecipes" and ns.AllRecipesWindow and ns.AllRecipesWindow.OnTabDeactivated then
 			ns.AllRecipesWindow.OnTabDeactivated()

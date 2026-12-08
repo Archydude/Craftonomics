@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.36.0",
+	version = "5.36.1",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.36.1",
+			"|cffffd100Fixed Retail top bar overlap and column spacing in the unified crafting window:|r Retail's |cffffd100All recipes|r tab now automatically splits its top bar onto two rows when narrower than |cffffd1001140px|r (collapsing back to one row when widened); tightened |cffffd100All recipes|r column headers and whole-gold/Forever widths (|cffffd100Sale rate|r, |cffffd100Sells/day|r, |cffffd100Profession|r, and gold columns) to match |cffffd100My crafts|r; added proportional column squeezing on narrow windows in both tabs so columns never overlap the item icon or spill past the left edge; and clamped the |cffffd100All recipes|r footer cleanly to the left of the |cffffd100(i)|r button and |cffffd100List|r dropdown.",
+		},
 		{ "5.36.0",
 			"|cffffd100Profit per second crafting (|cffffd100List: Profit/sec|r & |cffffd100Profit/s|r column):|r added a new |cffffd100Profit per second|r mode to the profession window's |cffffd100List:|r button (and Options dropdown) plus a sortable |cffffd100|cffffd100Profit/s|r|r column in both |cffffd100My crafts|r and |cffffd100All recipes|r (with total craft time and gold/hour on hover). Under |cffffd100Craft myself|r and |cffffd100Cheapest way|r, total craft time automatically includes all intermediate crafts along the chain, and when |cffffd100Disenchant|r is recommended, uses Disenchant profit and cast time.",
 			"|cffffd100Unified tabbed crafting window (|cffffd100My crafts|r || |cffffd100All recipes|r) with full parity:|r merged |cffffd100Best crafts|r and |cffffd100All recipes|r into one movable, resizable window (|cffffd10012pt|r–|cffffd10020pt|r text size, including live Heatmap resizing) with bottom tabs. |cffffd100All recipes|r now shows full Blizzard item tooltips (|cffffd100SetHyperlink|r) with the Craftonomics breakdown and removes the old column cap; |cffffd100My crafts|r adds a |cffffd100|cffffd100Columns|r|r picker button and unlocks |cffffd100|cffffd100Gold/day|r|r, |cffffd100|cffffd100Sells/day|r|r, |cffffd100|cffffd100Listed|r|r, |cffffd100|cffffd100Sale Each|r|r, and |cffffd100|cffffd100Exp. Deposit|r|r on WoW Forever.",
@@ -39,10 +42,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "5.34.1",
 			"|cffffd100Trainer recipe required skills in All recipes (WoW Forever, with All The Things):|r the |cffffd100All recipes|r window's |cffffd100Skill|r column now shows trainer recipes' orange required skill level (and sorts by it) when |cffffd100All The Things|r is installed, falling back to yellow otherwise.",
-		},
-		{ "5.34.0",
-			"|cffffd100Unlearned recipes browser (WoW Forever):|r added an |cffffd100Unlearned|r checkbox to Blizzard's profession |cffffd100Filter|r menu (WoW Forever only) that injects unlearned tradeable and Bind-on-Pickup recipes into Blizzard's recipe list with inline profits, costs, skill-ups, and full Search, filter, and red |cffffd100X|r reset support. Clicking an unlearned recipe opens a detail view showing required skill and character level, skill-up breakpoints, faction reputation, |cffffd100Where to get|r (teaching recipe link with live AH/vendor price, BoP/tradeable status, and All The Things source paths when loaded), interactive reagents, and the full Craftonomics profit panel.",
-			"|cffffd100Bind-on-Pickup (BoP) material handling:|r BoP reagents (such as Demonic Rune) now display muted |cffffd100|cffffd100BoP|r|r instead of |cffffd100no price|r, hide the auction shopping cart button on unbuyable BoP rows, and no longer count as unpriced — keeping recipe list profits colored without |cffffd100?|r and removing false |cffffd100\"material(s) have no price\"|r warnings across the panel, |cffffd100Best crafts|r, and |cffffd100All recipes|r.",
 		},
 	},
 })
