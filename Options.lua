@@ -220,6 +220,7 @@ function Options.Create()
 		"The first time you open a profession, the numbers take a moment to fill in.")
 	local listMetricChoices = {
 		{ "profit", "Profit" },
+		{ "profitPerSec", "Profit per second" },
 		{ "cost", "Crafting cost" },
 	}
 	if ns.SKILLUPS then
@@ -229,6 +230,7 @@ function Options.Create()
 	dropdown("listMetric", "Recipe list shows", listMetricChoices, "What to show on each recipe row in the profession window's recipe list.\n\n" ..
 		"Profit: green makes gold, red loses it. Grey with a ? means a material has no price, so the profit is too high. " ..
 		"Recipes whose item has no price show nothing.\n\n" ..
+		"Profit per second: craft profit divided by total crafting time (including intermediate crafts under Craft myself / Cheapest way, and Disenchant cast time when Disenchant is recommended).\n\n" ..
 		"Crafting cost: what the materials for one craft cost, in white (grey with a ? when a material has no price). " ..
 		"Helpful while leveling a profession, including enchants and recipes with no auction price.\n\n" ..
 		(ns.SKILLUPS and (
@@ -237,7 +239,7 @@ function Options.Create()
 			"Raw skill-up cost: average raw material cost per skill point (materials divided by skill-up chance, ignoring resale value). " ..
 			"Grey recipes are left blank.\n\n" ..
 			"Left-click the top-left List button in the profession window to cycle modes, or right-click to pick directly.")
-		or "Also toggled directly from the List: Profit / List: Cost button at the top left of the profession window."))
+		or "Also toggled directly from the List button at the top left of the profession window."))
 
 	header("Minimap button")
 	checkbox("minimap", "Show minimap button",

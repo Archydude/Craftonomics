@@ -894,6 +894,7 @@ local function priceEntry(entry)
 	end
 
 	row.output = row.quality and entry.outputs[row.quality] or entry.outputs[entry.maxRank] or entry.outputs[1]
+	row.saleEach = row.quality and sales[row.quality] or (row.output and salePrice(row.output.link, row.output.itemID))
 	row.group = groupOf(row.output and row.output.itemID)
 	if row.output then
 		local found = marketOf(row.output.link)
@@ -903,12 +904,40 @@ local function priceEntry(entry)
 		row.trend = found.trend
 	end
 
+	local schematic = entry.schematic
+	local made = schematic and (((schematic.quantityMin or 1) + (schematic.quantityMax or 1)) / 2) or 1
+	if made <= 0 then made = 1 end
+
+	if ns.CraftMetrics then
+		row.disposal = row.output and ns.CraftMetrics.Disposal({
+			link = row.output.link,
+			itemID = row.output.itemID,
+			made = made,
+			sale = row.sale,
+			saleInfo = row.saleInfo,
+		}) or nil
+		local mats
+		if ns.Chains and ns.Chains.Active and ns.Chains.Active() then
+			mats = {}
+			for _, slot in ipairs(entry.slots) do
+				local id = row.picks and row.picks[slot.slotIndex]
+				if id then mats[#mats + 1] = { itemID = id, qty = slot.qty } end
+			end
+			for _, other in ipairs(entry.others) do
+				local id = cheapestOther(other) or other.itemIDs[1]
+				if id then mats[#mats + 1] = { itemID = id, qty = other.qty } end
+			end
+		end
+		local isDE = row.disposal and row.disposal.method == "disenchant" or false
+		row.craftTime = ns.CraftMetrics.TotalTime(entry.recipeID, mats, made, true, isDE)
+		row.profitPerSec, row.effectiveProfit, row.effectiveTime = ns.CraftMetrics.ProfitPerSec(
+			ns.db.countProcs and row.expected or row.profit, row.cost, row.procs, row.disposal, row.craftTime)
+	end
+
 	-- WoW Forever: what a skill point costs with it. The game only knows your skill
 	-- for the profession window that's open, so only its fresh scan has one.
 	-- An enchant, which makes nothing to sell, costs its materials.
 	if ns.SKILLUPS and entry.character == nil then
-		local schematic = entry.schematic
-		local made = ((schematic.quantityMin or 1) + (schematic.quantityMax or 1)) / 2
 		local cost, chance, color, points = ns.Skillups.Cost(entry.recipeID, row.cost or 0, row.sale,
 			row.output and row.output.itemID, made)
 		local rawCost = (chance and chance > 0) and ((row.cost or 0) / (chance * (points or 1))) or nil

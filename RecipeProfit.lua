@@ -51,6 +51,11 @@ local METRIC_INFO = {
 		label = "Profit",
 		tip = "Showing craft profit on each recipe row.",
 	},
+	profitPerSec = {
+		button = "List: Profit/sec",
+		label = "Profit per second",
+		tip = "Showing craft profit per second of crafting time on each recipe row. Under Craft myself or Cheapest way, includes intermediate crafting time (and Disenchant cast time when Disenchant is recommended).",
+	},
 	cost = {
 		button = "List: Cost",
 		label = "Crafting cost",
@@ -69,13 +74,13 @@ local METRIC_INFO = {
 }
 
 local function availableMetrics()
-	if ns.SKILLUPS then return { "profit", "cost", "skillup", "rawSkillup" } end
-	return { "profit", "cost" }
+	if ns.SKILLUPS then return { "profit", "profitPerSec", "cost", "skillup", "rawSkillup" } end
+	return { "profit", "profitPerSec", "cost" }
 end
 
 local function metric()
 	local saved = ns.db.listMetric
-	if saved == "cost" then return "cost" end
+	if saved == "profitPerSec" or saved == "cost" then return saved end
 	if ns.SKILLUPS and (saved == "skillup" or saved == "rawSkillup") then return saved end
 	return "profit"
 end
@@ -147,7 +152,31 @@ local function rawSkillupText(row)
 	return costAmountText(row.skillup and row.skillup.rawCost, row.unpriced)
 end
 
+-- Profit per second of crafting time (including chained intermediate craft
+-- time and Disenchant cast time when applicable).
+local function profitPerSecText(row)
+	local rate = row.profitPerSec
+	if not rate and ns.CraftMetrics then
+		local entry = row.entry
+		local schem = entry and entry.schematic
+		local made = schem and (((schem.quantityMin or 1) + (schem.quantityMax or 1)) / 2) or 1
+		local disp = row.disposal or (row.output and ns.CraftMetrics.Disposal({
+			link = row.output.link, itemID = row.output.itemID, made = made,
+			sale = row.sale, saleInfo = row.saleInfo,
+		}))
+		local isDE = disp and disp.method == "disenchant" or false
+		local timeInfo = row.craftTime or ns.CraftMetrics.TotalTime(entry and entry.recipeID, nil, made, true, isDE)
+		rate = ns.CraftMetrics.ProfitPerSec(ns.db.countProcs and row.expected or row.profit, row.cost, row.procs, disp, timeInfo)
+	end
+	if not rate then return end
+	local text = ns.CraftMetrics and ns.CraftMetrics.FormatPerSec(rate, ns.QUALITY_CRAFTING)
+		or ((rate > 0 and "+" or "") .. formatAmount(rate) .. "/s")
+	if (row.unpriced or 0) > 0 then return Color("muted", text .. "?") end
+	return Color(ns.AmountColor(rate), text)
+end
+
 local function knowsDisenchant()
+	if ns.CraftMetrics then return ns.CraftMetrics.KnowsDisenchant() end
 	if C_SpellBook and C_SpellBook.IsSpellKnown then
 		local ok, known = pcall(C_SpellBook.IsSpellKnown, DISENCHANT_SPELL)
 		if ok and known then return true end
@@ -164,17 +193,27 @@ local function knowsDisenchant()
 end
 
 local function isBindOnPickup(link, itemID)
+	if ns.CraftMetrics then return ns.CraftMetrics.IsBindOnPickup(link, itemID) end
 	local ref = link or itemID
 	if not (ref and C_Item and C_Item.GetItemInfo) then return false end
 	return select(14, C_Item.GetItemInfo(ref)) == BOP_BIND
 end
 
 local function disposalIcon(row)
+	if row and row.disposal and row.disposal.method and ns.CraftMetrics then
+		return ns.CraftMetrics.DisposalIcon(row.disposal.method, 13)
+	end
 	local out = row and row.output
 	if not out then return end
 	local link = out.link or (out.itemID and ("item:" .. out.itemID))
 	local schem = row.entry and row.entry.schematic
 	local made = schem and (((schem.quantityMin or 1) + (schem.quantityMax or 1)) / 2) or 1
+	if ns.CraftMetrics then
+		local disp = ns.CraftMetrics.Disposal({
+			link = link, itemID = out.itemID, made = made, sale = row.sale, saleInfo = row.saleInfo,
+		})
+		return disp and ns.CraftMetrics.DisposalIcon(disp.method, 13) or nil
+	end
 	local best, bestVal
 	local info = row.saleInfo
 	if info then
@@ -197,6 +236,7 @@ end
 
 local function rowText(row)
 	local m = metric()
+	if m == "profitPerSec" then return profitPerSecText(row) end
 	if m == "cost" then return costText(row) end
 	if m == "skillup" then return skillupText(row) end
 	if m == "rawSkillup" then return rawSkillupText(row) end

@@ -315,6 +315,7 @@ local function priceRow(row, buy, keep)
 	row.ahCut, row.expectedDeposit, row.soldToVendor, row.vendorProceeds, row.depositDuration, row.ahNet =
 		nil, nil, nil, nil, nil, nil
 	row.cachedExpectedDeposit = nil
+	row.disposal, row.craftTime, row.profitPerSec, row.effectiveProfit, row.effectiveTime = nil, nil, nil, nil, nil
 	row.saleRateFrom, row.saleRateSold, row.saleRateTotal = nil, nil, nil
 	row.market, row.historical, row.listed = nil, nil, nil
 	-- An enchant makes nothing to sell: only its materials have a price.
@@ -342,6 +343,21 @@ local function priceRow(row, buy, keep)
 		row.gross = row.each * row.made * keep
 	end
 	row.net = row.cost and row.gross - row.cost
+	if ns.CraftMetrics then
+		row.disposal = ns.CraftMetrics.Disposal({
+			link = row.link,
+			itemID = row.itemID,
+			made = row.made,
+			sale = row.gross,
+			soldToVendor = row.soldToVendor,
+			ahNet = row.ahNet,
+			vendorProceeds = row.vendorProceeds,
+		})
+		local isDE = row.disposal and row.disposal.method == "disenchant" or false
+		row.craftTime = ns.CraftMetrics.TotalTime(row.recipeID, row.materials, row.made, false, isDE)
+		row.profitPerSec, row.effectiveProfit, row.effectiveTime = ns.CraftMetrics.ProfitPerSec(
+			row.net, row.cost, nil, row.disposal, row.craftTime)
+	end
 	row.saleRate, row.saleRateFrom, row.saleRateSold, row.saleRateTotal = ns.Prices.SaleRate(row.link, row.itemID)
 	row.soldPerDay = ns.Prices.SoldPerDay(row.link)
 	row.market, row.historical = ns.Prices.MarketAndHistorical(row.link, row.itemID)

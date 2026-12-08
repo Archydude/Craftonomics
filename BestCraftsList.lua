@@ -11,78 +11,88 @@ ns.BestCraftsList = BestCraftsList
 local Color, Money, Item = ns.Color, ns.Format.Money, ns.Format.Item
 local format = string.format
 
-local DEFAULT_WIDTH, DEFAULT_HEIGHT = 1040, 640
-local MIN_WIDTH, MIN_HEIGHT = 760, 420
-local MAX_WIDTH, MAX_HEIGHT = 1600, 1000
-local SIDE = 12             -- window edge to its content
-local TOP_BAR = 30          -- window top to Search, Filter, and Text size controls
-local INSET_TOP = 62        -- window top to the list's box
-local INSET_PAD = 8         -- that box's edge to what's in it
-local SCROLLBAR_ROOM = 20   -- scroll bar space inside the box
-local FOOTER_BAR = 32       -- room at the bottom for status, All characters, Strategy, and resize grip
-local CELL_GAP = 10         -- between columns
-local ICON_X_BASE = 20      -- row's left edge to the item icon at 12pt; the pin goes in that room
-local ACTIONS_SIZE = 18
-local ACTIONS_REACH_LEFT, ACTIONS_REACH_RIGHT = 8, 4 -- how far past the row button a click still lands on it
-local ACTIONS_DOT = 3       -- the row button's three dots: each dot's size,
-local ACTIONS_DOT_GAP = 5   -- and how far apart they are
-local EMPTY_WIDTH = 460     -- the line an empty list shows: its width,
-local EMPTY_LIFT = 30       -- and how far above the middle it sits
-local TAG_GAP = 4           -- item name to its rank and other icons
-local LEDGER_SIZE = 20      -- the Ledger button on the panel
-local LEDGER_RIGHT = 46     -- panel's right edge to the button (room for its gear and close button)
-local LEDGER_TOP = 5        -- panel's top edge to the button
-local LEDGER_GAP = 6        -- the button to the panel's title
-local SIDE_TAB_GAP = 2      -- the side tab above it to the Best crafts side tab, as Blizzard's
-local SIDE_TAB_X, SIDE_TAB_Y = -2, -52 -- Retail: top-right side tab offset on ProfessionsFrame
-local SIDE_TAB_ICON_SIZE = 24 -- Retail: LargeSideTabButtonTemplate doesn't fill the button automatically
-local SIDE_TAB_RECHECK = 0.5  -- recheck after ProfessionsFrame shows in case ATT creates ProfessionsFrameTabSideBar after us
-local LEDGER_ICON = "Interface\\Icons\\INV_Misc_Book_09"
-local SIDE_TAB_ICON = "Interface\\AddOns\\Craftonomics\\Media\\logo" -- the addon's logo
-local RESIZE_UP = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up"
-local RESIZE_HIGHLIGHT = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight"
-local RESIZE_DOWN = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down"
-local OPEN_RETRY = 0.1     -- delay between checks after a profession switch
-local REOPEN_TRIES = 40     -- after a profession switch: waiting for its recipes (OPEN_RETRY apart)
-local FILTER_WIDTH = 90
-local PROFESSION_WIDTH = 185
-local TEXT_SIZE_WIDTH = 114
-local STRATEGY_WIDTH = 136  -- the crafting strategy dropdown at the bottom
-local STRATEGY_LABEL = "Strategy:"
-local REFRESH_DELAY = 0.2   -- redraws are batched this long
-local STALE_DAYS = 3        -- Auctionator counts this old or older show in grey
-local STALE_SCAN_DAYS = 7   -- other characters' saved scans this old or older show in the warning color
-local MIN_FONT, MAX_FONT = 12, 20
-local FONT_SIZES = { 12, 13, 14, 15, 16, 18, 20 }
+local C = {
+	DEFAULT_WIDTH = 1040, DEFAULT_HEIGHT = 640,
+	MIN_WIDTH = 760, MIN_HEIGHT = 420,
+	MAX_WIDTH = 1600, MAX_HEIGHT = 1000,
+	SIDE = 12,
+	TOP_BAR = 30,
+	INSET_TOP = 62,
+	INSET_PAD = 8,
+	SCROLLBAR_ROOM = 20,
+	FOOTER_BAR = 32,
+	CELL_GAP = 10,
+	ICON_X_BASE = 20,
+	ACTIONS_SIZE = 18,
+	ACTIONS_REACH_LEFT = 8, ACTIONS_REACH_RIGHT = 4,
+	ACTIONS_DOT = 3, ACTIONS_DOT_GAP = 5,
+	EMPTY_WIDTH = 460, EMPTY_LIFT = 30,
+	TAG_GAP = 4,
+	LEDGER_SIZE = 20, LEDGER_RIGHT = 46, LEDGER_TOP = 5, LEDGER_GAP = 6,
+	SIDE_TAB_GAP = 2, SIDE_TAB_X = -2, SIDE_TAB_Y = -52,
+	SIDE_TAB_ICON_SIZE = 24, SIDE_TAB_RECHECK = 0.5,
+	LEDGER_ICON = "Interface\\Icons\\INV_Misc_Book_09",
+	SIDE_TAB_ICON = "Interface\\AddOns\\Craftonomics\\Media\\logo",
+	RESIZE_UP = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up",
+	RESIZE_HIGHLIGHT = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight",
+	RESIZE_DOWN = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down",
+	OPEN_RETRY = 0.1, REOPEN_TRIES = 40,
+	FILTER_WIDTH = 86,
+	COLUMNS_WIDTH = 80,
+	PROFESSION_WIDTH = 180,
+	TEXT_SIZE_WIDTH = 114,
+	STRATEGY_WIDTH = 136,
+	STRATEGY_LABEL = "Strategy:",
+	REFRESH_DELAY = 0.2,
+	STALE_DAYS = 3, STALE_SCAN_DAYS = 7,
+	MIN_FONT = 12, MAX_FONT = 20,
+	FONT_SIZES = { 12, 13, 14, 15, 16, 18, 20 },
+	TAB_PADDING = 16,
+	TAB_KEYS = { "myCrafts", "allRecipes" },
+	TAB_LABELS = { "My crafts", "All recipes" },
+	PIN_ATLASES = { "Waypoint-MapPin-Tracked", "Waypoint-MapPin-Untracked" },
+	FIRST_CRAFT_ATLAS = "professions_icon_firsttimecraft",
+	SORT_ARROW_ATLAS = "auctionhouse-ui-sortarrow",
+	SORT_ARROW_FILE = "Interface\\Buttons\\UI-SortArrow",
+	SORT_ARROW_SIZE = 10,
+	MAX_SORTS = 2,
+}
 
 -- Columns right of the item name, right to left: key, width, header, sort key,
 -- needsTSM: true shows it only with TSM, false only without, and allCharacters:
 -- the same for the All characters view, needsProcs: only while procs count, and
 -- goldWidth: its width when amounts show in whole gold, and foreverWidth: on WoW
 -- Forever, whose amounts are two coins at most (4g 12s), leaving the names room.
--- forever: true shows it only on WoW Forever, false only off it (Per skill-up
--- takes Gold/day's place there). saleRate: false hides it where TSM's sale rate
--- takes its place (WoW Forever with TSM, see Prices.ShowsSaleRate). needsRate:
--- when SaleRateSource() exists (TSM or personal sale rate).
+-- forever: true shows it only on WoW Forever, false only off it.
+-- needsRate: when SaleRateSource() exists (TSM or personal sale rate).
 -- The demand column is TSM's Sells/day, or without TSM, You sold.
--- Of the columns that can show, you pick which do (right-click a header, see
--- addColumnChoices): offByDefault ones start hidden, and fixed ones always show.
+-- Of the columns that can show, you pick which do (Columns button or right-click
+-- a header, see addColumnChoices): offByDefault ones start hidden, and fixed ones
+-- always show.
 local COLUMNS = {
-	{ key = "actions", width = ACTIONS_SIZE },
+	{ key = "actions", width = C.ACTIONS_SIZE },
 	{ key = "sold", width = 64, header = "You sold", sort = "sold", needsTSM = false },
-	{ key = "perDay", width = 64, header = "Sells/day", sort = "perDay", needsTSM = true, saleRate = false },
+	{ key = "perDay", width = 64, header = "Sells/day", sort = "perDay", needsTSM = true,
+		offByDefault = not ns.QUALITY_CRAFTING },
 	{ key = "saleRate", width = 64, header = "Sale rate", sort = "saleRate", needsRate = true },
 	-- Starts hidden off WoW Forever, where the list has more columns to fit.
 	{ key = "trend", width = 56, header = "Trend", sort = "trend", needsTrend = true, offByDefault = ns.QUALITY_CRAFTING },
-	{ key = "listed", width = 46, header = "Listed", sort = "listed", saleRate = false },
-	{ key = "gold", width = 74, header = "Gold/day", sort = "gold", forever = false },
+	{ key = "listed", width = 46, header = "Listed", sort = "listed", offByDefault = not ns.QUALITY_CRAFTING },
+	{ key = "expDeposit", width = 84, goldWidth = 58, foreverWidth = 72, header = "Exp. Deposit", sort = "expDeposit",
+		needsRate = true, offByDefault = true },
+	{ key = "gold", width = 74, header = "Gold/day", sort = "gold", offByDefault = not ns.QUALITY_CRAFTING },
 	{ key = "perPoint", width = 96, goldWidth = 56, header = "Per point", sort = "perPoint", forever = false,
 		offByDefault = true },
 	{ key = "skillup", width = 84, header = "Per skill-up", sort = "skillup", forever = true, allCharacters = false },
 	{ key = "chance", width = 56, header = "Chance", sort = "chance", forever = true, allCharacters = false },
+	{ key = "saleEach", width = 92, goldWidth = 64, foreverWidth = 72, header = "Sale Each", sort = "saleEach",
+		offByDefault = true },
 	{ key = "cost", width = 112, goldWidth = 70, foreverWidth = 76, header = "Cost", sort = "cost" },
 	-- Starts hidden off WoW Forever, like Trend.
 	{ key = "returns", width = 56, header = "Return", sort = "returns", offByDefault = ns.QUALITY_CRAFTING },
+	{ key = "profitPerSec", width = 88, goldWidth = 66, foreverWidth = 78, header = "Profit/s", sort = "profitPerSec",
+		offByDefault = true },
+	{ key = "sellMethod", width = 34, header = "Sell", sort = "sellMethod", center = true },
 	{ key = "profit", width = 112, goldWidth = 70, foreverWidth = 76, header = "Profit", sort = "profit", fixed = true },
 	{ key = "procs", width = 96, goldWidth = 56, header = "Procs", sort = "procs", needsProcs = true },
 	{ key = "plain", width = 112, goldWidth = 64, header = "No procs", sort = "plain", needsProcs = true },
@@ -91,6 +101,10 @@ local COLUMNS = {
 local HEADER_TIPS = {
 	name = "Click to sort by name.",
 	crafter = "Which of your characters makes it. A character shows up here after opening Best crafts once.",
+	sellMethod = "Recommended disposal method: Auction House, Vendor, or Disenchant (whichever pays most after fees).",
+	profitPerSec = "Craft profit divided by total crafting time in seconds. Under Craft myself or Cheapest way, includes intermediate crafting time; when Disenchant is recommended, uses Disenchant profit and cast time.",
+	saleEach = "What one of the crafted item sells for on the auction house, before fees. Useful for recipes that make more than one item per craft.",
+	expDeposit = "Estimated auction house deposits lost across relistings per craft based on the item's sale rate and Expected deposit duration.",
 	profit = "What one craft makes after the 5% auction house cut, at the rank and with the materials your crafting "
 		.. "strategy picks. A rank is never priced above a better one.\n\nWith Count procs in profits on (Filter menu), "
 		.. "it's Expected: what a craft makes on average with procs.",
@@ -146,13 +160,13 @@ local rowFont = makeFont("CraftonomicsBestCraftsRowFont", GameFontHighlight)
 local headerFont = makeFont("CraftonomicsBestCraftsHeaderFont", GameFontHighlight)
 
 local function fontSize()
-	local raw = ns.db and tonumber(ns.db.bestFontSize) or MIN_FONT
-	return math.max(MIN_FONT, math.min(MAX_FONT, math.floor(raw + 0.5)))
+	local raw = ns.db and tonumber(ns.db.bestFontSize) or C.MIN_FONT
+	return math.max(C.MIN_FONT, math.min(C.MAX_FONT, math.floor(raw + 0.5)))
 end
 
 local function metrics()
 	local fs = fontSize()
-	local scale = fs / MIN_FONT
+	local scale = fs / C.MIN_FONT
 	local iconPx = math.max(14, math.min(24, math.floor(fs * 1.3 + 0.5)))
 	return {
 		size = fs,
@@ -160,7 +174,7 @@ local function metrics()
 		rowHeight = math.max(24, math.floor(fs * 1.9 + 0.5)),
 		iconSize = math.max(18, math.min(28, math.floor(fs * 1.6 + 0.5))),
 		headerHeight = math.max(22, math.floor(fs * 1.7 + 0.5)),
-		iconX = math.max(ICON_X_BASE, math.floor(ICON_X_BASE * scale + 0.5)),
+		iconX = math.max(C.ICON_X_BASE, math.floor(C.ICON_X_BASE * scale + 0.5)),
 		inlineIcon = iconPx,
 	}
 end
@@ -210,9 +224,35 @@ local function crafterKey(row)
 	return row.entry.character or myKey or ""
 end
 
+local function expectedDepositOf(row)
+	local info = row.saleInfo
+	if info and info.expectedDeposit and info.expectedDeposit > 0 then return info.expectedDeposit end
+	if row.cachedExpectedDeposit == nil and row.output and ns.Prices and ns.Prices.ExpectedDepositFee then
+		local schem = row.entry and row.entry.schematic
+		local made = schem and (((schem.quantityMin or 1) + (schem.quantityMax or 1)) / 2) or 1
+		local fee = ns.Prices.ExpectedDepositFee(row.output.link, row.output.itemID, made)
+		row.cachedExpectedDeposit = fee ~= nil and fee or false
+	end
+	return row.cachedExpectedDeposit ~= false and row.cachedExpectedDeposit or nil
+end
+
+local function sellMethodOf(row)
+	if row.disposal and row.disposal.method then return row.disposal.method end
+	if row.saleInfo then return row.saleInfo.soldToVendor and "vendor" or "ah" end
+	if row.sale then return "ah" end
+	return nil
+end
+
 -- How each sort key reads a row's value; nil values always go last.
 local SORT_VALUES = {
 	profit = shownProfit,
+	profitPerSec = function(row) return row.profitPerSec end,
+	sellMethod = function(row)
+		local m = sellMethodOf(row)
+		return m and ns.CraftMetrics and ns.CraftMetrics.DisposalRank(m) or nil
+	end,
+	saleEach = function(row) return row.saleEach end,
+	expDeposit = expectedDepositOf,
 	gold = goldPerDay,
 	crafter = crafterKey,
 	plain = function(row) return row.profit end,
@@ -234,17 +274,11 @@ local SORT_VALUES = {
 	chance = function(row) return row.skillup and row.skillup.chance end,
 	perPoint = function(row) return row.concentration and row.concentration.extra / row.concentration.points end,
 }
--- A pinned row's mark: the first atlas the game has, or else the word.
-local PIN_ATLASES = { "Waypoint-MapPin-Tracked", "Waypoint-MapPin-Untracked" }
-local FIRST_CRAFT_ATLAS = "professions_icon_firsttimecraft"
--- The sorted column's arrow: the auction house's, or the older one.
-local SORT_ARROW_ATLAS = "auctionhouse-ui-sortarrow"
-local SORT_ARROW_FILE = "Interface\\Buttons\\UI-SortArrow"
-local SORT_ARROW_SIZE = 10
-local MAX_SORTS = 2        -- how many columns the list sorts by at once
 
 local list, listTab, ledgerButton, scrollBox, scrollView, headerBar, status
-local professionDropdown, strategyDropdown, textSizeDropdown, charactersButton, allRecipesButton, emptyText
+local professionDropdown, strategyDropdown, textSizeDropdown, charactersButton, columnsButton, emptyText
+local myCraftsPane, allRecipesPane
+local activeTab = "myCrafts"
 local headers = {}
 local refreshQueued = false
 local watched, attached = false, false
@@ -262,14 +296,14 @@ local function dailyText(amount)
 end
 
 local function pinMarkup(px)
-	for _, atlas in ipairs(PIN_ATLASES) do
+	for _, atlas in ipairs(C.PIN_ATLASES) do
 		if C_Texture.GetAtlasInfo(atlas) then return CreateAtlasMarkup(atlas, px, px) end
 	end
 	return Color("heading", "pinned")
 end
 
 local function firstCraftMarkup(px)
-	if C_Texture.GetAtlasInfo(FIRST_CRAFT_ATLAS) then return CreateAtlasMarkup(FIRST_CRAFT_ATLAS, px, px) end
+	if C_Texture.GetAtlasInfo(C.FIRST_CRAFT_ATLAS) then return CreateAtlasMarkup(C.FIRST_CRAFT_ATLAS, px, px) end
 	return Color("good", "new")
 end
 
@@ -337,7 +371,6 @@ end
 -- Whether a column can show, with these addons and in this view.
 local function columnAvailable(column)
 	if column.forever ~= nil and column.forever == ns.QUALITY_CRAFTING then return false end
-	if column.saleRate ~= nil and column.saleRate ~= ns.Prices.ShowsSaleRate() then return false end
 	if column.needsRate and not ns.Prices.HasSaleRate() then return false end
 	if column.needsTrend and not ns.Prices.HasTrend() then return false end
 	if column.needsProcs and not ns.db.countProcs then return false end
@@ -381,7 +414,7 @@ local function sortChain()
 	local seen = { [chain[1].key] = true }
 	for _, more in ipairs(ns.db.bestSortMore) do
 		local key = usableKey(more.key)
-		if key and not seen[key] and #chain < MAX_SORTS then
+		if key and not seen[key] and #chain < C.MAX_SORTS then
 			seen[key] = true
 			chain[#chain + 1] = { key = key, ascending = more.ascending }
 		end
@@ -424,10 +457,12 @@ local function visibleRows()
 	local search = list.Search:GetText():lower()
 	local shown, short = {}, 0
 	allRows = ns.BestCrafts.Rows()
+	local sellFilter = ns.db.bestSellTo
 	for _, row in ipairs(allRows) do
 		if matches(row, search) and not ns.db.bestHidden[row.group]
 			and not (ns.db.bestIgnored[row.entry.recipeID] and not ns.db.bestShowIgnored)
-			and not (ns.db.bestProfitableOnly and not ((shownProfit(row) or 0) > 0)) then
+			and not (ns.db.bestProfitableOnly and not ((shownProfit(row) or 0) > 0))
+			and not (sellFilter and sellMethodOf(row) ~= sellFilter) then
 			if (ns.db.craftStrategy == "owned" or ns.db.bestCanCraft) and row.short then
 				short = short + 1
 			else
@@ -497,7 +532,7 @@ end
 -- "Skill data from 3 days ago", for the tooltip of a recipe from a saved scan.
 local function scanAgeText(entry)
 	local days = math.floor((time() - entry.scanned) / 86400)
-	return Color(days >= STALE_SCAN_DAYS and "warning" or "muted", "Skill data from " .. ns.Prices.AgeText(days))
+	return Color(days >= C.STALE_SCAN_DAYS and "warning" or "muted", "Skill data from " .. ns.Prices.AgeText(days))
 end
 
 local function rowTooltip(tip, row)
@@ -597,6 +632,34 @@ local function rowTooltip(tip, row)
 	end
 	local share = returnOf(row)
 	if share then addPair(tip, "Return", ns.Format.Return(share)) end
+	local disp = row.disposal
+	if disp and ns.CraftMetrics then
+		local icon = ns.CraftMetrics.DisposalIcon(disp.method, 14) or ""
+		addPair(tip, "Recommended", (icon ~= "" and (icon .. " ") or "") .. (disp.label or ""))
+		if disp.deValue and disp.method == "disenchant" then
+			local deProfit = disp.deValue - (row.cost or 0)
+			addPair(tip, Color("muted", "  Disenchant value"), Money(disp.deValue) .. " "
+				.. Color("muted", "(") .. signedMoney(deProfit) .. Color("muted", ")"))
+		end
+	end
+	if row.craftTime and ns.CraftMetrics then
+		local ct = row.craftTime
+		local parts = { ns.CraftMetrics.FormatSeconds(ct.craft) .. " craft" }
+		if (ct.intermediates or 0) > 0 then
+			parts[#parts + 1] = ns.CraftMetrics.FormatSeconds(ct.intermediates) .. " mats"
+		end
+		if (ct.disenchant or 0) > 0 then
+			parts[#parts + 1] = ns.CraftMetrics.FormatSeconds(ct.disenchant) .. " DE"
+		end
+		local totalSecs = row.effectiveTime or ct.total
+		local timeStr = ns.CraftMetrics.FormatSeconds(totalSecs)
+		if #parts > 1 then timeStr = timeStr .. " " .. Color("muted", "(" .. table.concat(parts, " + ") .. ")") end
+		addPair(tip, "Craft time", timeStr)
+		if row.profitPerSec then
+			addPair(tip, "Profit/sec", Color(ns.AmountColor(row.profitPerSec), ns.CraftMetrics.FormatPerSec(row.profitPerSec))
+				.. " " .. Color("muted", "(" .. ns.CraftMetrics.FormatPerHour(row.profitPerSec) .. ")"))
+		end
+	end
 	if row.unpriced > 0 then
 		tip:AddLine(format("%d material(s) have no price, so profit is too high", row.unpriced), 1, 0.4, 0.4, true)
 	end
@@ -650,14 +713,14 @@ end
 -- columns scale with the chosen text size; the item name takes what's left.
 local function columnLayout(width)
 	local m = metrics()
-	local layout, right = {}, (width or DEFAULT_WIDTH) - 4
+	local layout, right = {}, (width or C.DEFAULT_WIDTH) - 4
 	for _, column in ipairs(COLUMNS) do
 		if columnShown(column) then
 			local base = (not ns.QUALITY_CRAFTING and column.foreverWidth)
 				or (ns.db.precision == "gold" and column.goldWidth) or column.width
-			local columnWidth = column.key == "actions" and ACTIONS_SIZE or math.floor(base * m.scale + 0.5)
+			local columnWidth = column.key == "actions" and C.ACTIONS_SIZE or math.floor(base * m.scale + 0.5)
 			layout[column.key] = { x = right - columnWidth, width = columnWidth }
-			right = right - columnWidth - CELL_GAP
+			right = right - columnWidth - C.CELL_GAP
 		end
 	end
 	local nameX = m.iconX + m.iconSize + 6
@@ -747,16 +810,16 @@ local function createRow(button)
 	button.tags:SetFontObject(rowFont)
 	button.tags:SetWordWrap(false)
 	for _, column in ipairs(COLUMNS) do
-		if column.header then cellText(button, column.key) end
+		if column.header then cellText(button, column.key, column.center and "CENTER" or "RIGHT") end
 	end
 
 	-- Three dots, the usual sign for "more actions", drawn so they stay sharp.
 	local actions = CreateFrame("Button", nil, button)
-	actions:SetSize(ACTIONS_SIZE, ACTIONS_SIZE)
+	actions:SetSize(C.ACTIONS_SIZE, C.ACTIONS_SIZE)
 	for dot = -1, 1 do
 		local texture = actions:CreateTexture(nil, "ARTWORK")
-		texture:SetSize(ACTIONS_DOT, ACTIONS_DOT)
-		texture:SetPoint("CENTER", 0, dot * ACTIONS_DOT_GAP)
+		texture:SetSize(C.ACTIONS_DOT, C.ACTIONS_DOT)
+		texture:SetPoint("CENTER", 0, dot * C.ACTIONS_DOT_GAP)
 		texture:SetColorTexture(1, 0.82, 0)
 	end
 	actions:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
@@ -794,8 +857,8 @@ local function drawRow(button, row)
 	button.icon:SetSize(m.iconSize, m.iconSize)
 	button.icon:ClearAllPoints()
 	button.icon:SetPoint("LEFT", m.iconX, 0)
-	local reachY = math.max(0, (m.rowHeight - ACTIONS_SIZE) / 2)
-	button.actions:SetHitRectInsets(-ACTIONS_REACH_LEFT, -ACTIONS_REACH_RIGHT, -reachY, -reachY)
+	local reachY = math.max(0, (m.rowHeight - C.ACTIONS_SIZE) / 2)
+	button.actions:SetHitRectInsets(-C.ACTIONS_REACH_LEFT, -C.ACTIONS_REACH_RIGHT, -reachY, -reachY)
 
 	local layout = columnLayout(scrollBox:GetWidth())
 	for key, text in pairs(button.cells) do
@@ -830,10 +893,10 @@ local function drawRow(button, row)
 		and ns.Format.RarityColored(row.output and row.output.itemID, name)
 		or Color("muted", name))
 	-- The name takes what the icons leave, and is cut short with "..." past that.
-	local tagWidth = tagText ~= "" and (button.tags:GetUnboundedStringWidth() + TAG_GAP) or 0
+	local tagWidth = tagText ~= "" and (button.tags:GetUnboundedStringWidth() + C.TAG_GAP) or 0
 	nameCell:SetWidth(math.max(1, math.min(nameCell:GetUnboundedStringWidth() + 2, layout.name.width - tagWidth)))
 	button.tags:ClearAllPoints()
-	button.tags:SetPoint("LEFT", nameCell, "RIGHT", TAG_GAP, 0)
+	button.tags:SetPoint("LEFT", nameCell, "RIGHT", C.TAG_GAP, 0)
 
 	local profit = shownProfit(row)
 	if profit then
@@ -841,6 +904,18 @@ local function drawRow(button, row)
 	else
 		button.cells.profit:SetText(Color("muted", row.output and "No price" or "-"))
 	end
+	local method = sellMethodOf(row)
+	local methodIcon = method and ns.CraftMetrics and ns.CraftMetrics.DisposalIcon(method, m.inlineIcon)
+	button.cells.sellMethod:SetText(methodIcon or Color("muted", "-"))
+	if row.profitPerSec and ns.CraftMetrics then
+		button.cells.profitPerSec:SetText(Color(ns.AmountColor(row.profitPerSec),
+			ns.CraftMetrics.FormatPerSec(row.profitPerSec, ns.QUALITY_CRAFTING)))
+	else
+		button.cells.profitPerSec:SetText(Color("muted", "-"))
+	end
+	button.cells.saleEach:SetText(row.saleEach and Money(row.saleEach) or Color("muted", "-"))
+	local expDep = expectedDepositOf(row)
+	button.cells.expDeposit:SetText(expDep and Money(expDep) or Color("muted", "-"))
 	button.cells.plain:SetText(row.profit and signedMoney(row.profit) or Color("muted", "-"))
 	local procs = row.profit and row.procs and row.procs.total
 	button.cells.procs:SetText(procs and signedMoney(procs) or Color("muted", "-"))
@@ -856,7 +931,7 @@ local function drawRow(button, row)
 	button.cells.perPoint:SetText(perPoint and signedMoney(perPoint) or Color("muted", "-"))
 	button.cells.crafter:SetText(ns.Ranks.CharacterName(crafterKey(row)))
 	local listed = row.listed and BreakUpLargeNumbers(row.listed) or "-"
-	button.cells.listed:SetText((row.listed and (row.listedAge or 0) < STALE_DAYS) and listed or Color("muted", listed))
+	button.cells.listed:SetText((row.listed and (row.listedAge or 0) < C.STALE_DAYS) and listed or Color("muted", listed))
 	button.cells.perDay:SetText(row.soldPerDay and perDayText(row.soldPerDay) or Color("muted", "-"))
 	button.cells.saleRate:SetText(row.saleRate and ns.Format.SaleRate(row.saleRate) or Color("muted", "-"))
 	button.cells.trend:SetText(row.trend and ns.Format.Trend(row.trend) or Color("muted", "-"))
@@ -914,11 +989,14 @@ local function applyFontIfChanged()
 	if headerBar then headerBar:SetHeight(m.headerHeight) end
 	if scrollBox then
 		scrollBox:ClearAllPoints()
-		scrollBox:SetPoint("TOPLEFT", list.Inset, "TOPLEFT", INSET_PAD, -(INSET_PAD + m.headerHeight))
-		scrollBox:SetPoint("BOTTOMRIGHT", list.Inset, "BOTTOMRIGHT", -SCROLLBAR_ROOM, INSET_PAD)
+		scrollBox:SetPoint("TOPLEFT", list.Inset, "TOPLEFT", C.INSET_PAD, -(C.INSET_PAD + m.headerHeight))
+		scrollBox:SetPoint("BOTTOMRIGHT", list.Inset, "BOTTOMRIGHT", -C.SCROLLBAR_ROOM, C.INSET_PAD)
 	end
 	if scrollView and scrollView.SetElementExtent then scrollView:SetElementExtent(m.rowHeight) end
 	if textSizeDropdown and textSizeDropdown.GenerateMenu then textSizeDropdown:GenerateMenu() end
+	if ns.AllRecipesWindow and ns.AllRecipesWindow.OnHostFontChanged then
+		ns.AllRecipesWindow.OnHostFontChanged(m)
+	end
 end
 
 function BestCraftsList.ApplyFont()
@@ -927,7 +1005,11 @@ function BestCraftsList.ApplyFont()
 	if scrollBox and scrollBox.FullUpdate and ScrollBoxConstants then
 		pcall(scrollBox.FullUpdate, scrollBox, ScrollBoxConstants.UpdateImmediately)
 	end
-	BestCraftsList.Render()
+	if activeTab == "allRecipes" then
+		if ns.AllRecipesWindow and ns.AllRecipesWindow.Render then ns.AllRecipesWindow.Render() end
+	else
+		BestCraftsList.Render()
+	end
 end
 
 local function statusText(count, total)
@@ -943,6 +1025,10 @@ function BestCraftsList.Render()
 	refreshQueued = false
 	if not (list and list:IsShown()) then return end
 	applyFontIfChanged()
+	if activeTab ~= "myCrafts" then
+		if textSizeDropdown then textSizeDropdown:GenerateMenu() end
+		return
+	end
 	local active = activeViewInfo()
 	local shown = ns.db.bestAllCharacters and "All characters" or (active and active.name)
 	list:SetTitle("Best crafts" .. (shown and ("  " .. Color("muted", shown)) or ""))
@@ -971,7 +1057,7 @@ end
 -- menu opened from one, so it waits for those.
 local function renderWhenIdle()
 	if IsMouseButtonDown("LeftButton") or IsMouseButtonDown("RightButton") or Menu.GetManager():GetOpenMenu() then
-		C_Timer.After(REFRESH_DELAY, renderWhenIdle)
+		C_Timer.After(C.REFRESH_DELAY, renderWhenIdle)
 		return
 	end
 	BestCraftsList.Render()
@@ -981,7 +1067,7 @@ end
 function BestCraftsList.Refresh()
 	if refreshQueued or not (list and list:IsShown()) then return end
 	refreshQueued = true
-	C_Timer.After(REFRESH_DELAY, renderWhenIdle)
+	C_Timer.After(C.REFRESH_DELAY, renderWhenIdle)
 end
 
 ---------------------------------------------------------------------------
@@ -1020,7 +1106,7 @@ local function setSort(key, chain)
 		end
 		if not found then
 			-- With the list full, it takes the last column's place.
-			if #ns.db.bestSortMore >= MAX_SORTS - 1 then table.remove(ns.db.bestSortMore) end
+			if #ns.db.bestSortMore >= C.MAX_SORTS - 1 then table.remove(ns.db.bestSortMore) end
 			ns.db.bestSortMore[#ns.db.bestSortMore + 1] = { key = key, ascending = startsAscending(key) }
 		end
 	end
@@ -1062,20 +1148,20 @@ local function openColumnsMenu(owner)
 	end)
 end
 
-local function createHeader(key, label)
-	local header = CreateFrame("Button", nil, list)
+local function createHeader(key, label, centered)
+	local header = CreateFrame("Button", nil, myCraftsPane)
 	header:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	header.text = header:CreateFontString(nil, "OVERLAY") -- white; the sorted one turns gold
 	header.text:SetFontObject(headerFont)
 	header.text:SetAllPoints()
-	header.text:SetJustifyH(key == "name" and "LEFT" or "RIGHT")
+	header.text:SetJustifyH(key == "name" and "LEFT" or (centered and "CENTER" or "RIGHT"))
 	header.label = label
 	header.arrow = header:CreateTexture(nil, "OVERLAY")
-	header.arrow:SetSize(SORT_ARROW_SIZE, SORT_ARROW_SIZE)
-	if C_Texture.GetAtlasInfo(SORT_ARROW_ATLAS) then
-		header.arrow:SetAtlas(SORT_ARROW_ATLAS)
+	header.arrow:SetSize(C.SORT_ARROW_SIZE, C.SORT_ARROW_SIZE)
+	if C_Texture.GetAtlasInfo(C.SORT_ARROW_ATLAS) then
+		header.arrow:SetAtlas(C.SORT_ARROW_ATLAS)
 	else
-		header.arrow:SetTexture(SORT_ARROW_FILE)
+		header.arrow:SetTexture(C.SORT_ARROW_FILE)
 	end
 	header:SetScript("OnClick", function(self, mouseButton)
 		if mouseButton == "RightButton" then return openColumnsMenu(self) end
@@ -1099,12 +1185,13 @@ end
 ---------------------------------------------------------------------------
 
 local function filtersAreDefault()
-	return not ns.db.bestProfitableOnly and not ns.db.bestShowIgnored and next(ns.db.bestHidden) == nil
+	return not ns.db.bestProfitableOnly and not ns.db.bestShowIgnored and not ns.db.bestSellTo
+		and next(ns.db.bestHidden) == nil
 end
 
 -- Back to the default filters. Ignored recipes stay ignored.
 local function resetFilters()
-	ns.db.bestProfitableOnly, ns.db.bestShowIgnored = false, false
+	ns.db.bestProfitableOnly, ns.db.bestShowIgnored, ns.db.bestSellTo = false, false, false
 	wipe(ns.db.bestHidden)
 	BestCraftsList.Render()
 end
@@ -1149,6 +1236,20 @@ local function filterMenu(_, root)
 		end)
 	end
 	addColumnChoices(root:CreateButton("Columns"))
+	local sellMenu = root:CreateButton("Sell to")
+	sellMenu:CreateTitle("Recommended sale")
+	for _, choice in ipairs({
+		{ false, "Any" },
+		{ "ah", "Auction House" },
+		{ "vendor", "Vendor" },
+		{ "disenchant", "Disenchant" },
+	}) do
+		local mode, label = choice[1], choice[2]
+		sellMenu:CreateRadio(label, function() return (ns.db.bestSellTo or false) == mode end, function()
+			ns.db.bestSellTo = mode
+			BestCraftsList.Render()
+		end)
+	end
 	root:CreateDivider()
 	root:CreateTitle("Show")
 	local counts = {}
@@ -1198,8 +1299,8 @@ end
 
 local function textSizeMenu(_, root)
 	root:CreateTitle("Text size")
-	for _, size in ipairs(FONT_SIZES) do
-		local label = size == MIN_FONT and format("%d pt (default)", size) or format("%d pt", size)
+	for _, size in ipairs(C.FONT_SIZES) do
+		local label = size == C.MIN_FONT and format("%d pt (default)", size) or format("%d pt", size)
 		root:CreateRadio(label, function() return fontSize() == size end, function()
 			ns.Options.Set("bestFontSize", size)
 		end, size)
@@ -1250,8 +1351,8 @@ local function professionMenu(_, root)
 end
 
 local function createProfessionDropdown()
-	professionDropdown = CreateFrame("DropdownButton", nil, list, "WowStyle1DropdownTemplate")
-	professionDropdown:SetWidth(PROFESSION_WIDTH)
+	professionDropdown = CreateFrame("DropdownButton", nil, myCraftsPane, "WowStyle1DropdownTemplate")
+	professionDropdown:SetWidth(C.PROFESSION_WIDTH)
 	professionDropdown:SetPoint("RIGHT", textSizeDropdown, "LEFT", -8, 0)
 	if professionDropdown.SetSelectionTranslator then
 		professionDropdown:SetSelectionTranslator(function()
@@ -1274,8 +1375,8 @@ end
 
 local function createTextSizeDropdown()
 	textSizeDropdown = CreateFrame("DropdownButton", nil, list, "WowStyle1DropdownTemplate")
-	textSizeDropdown:SetWidth(TEXT_SIZE_WIDTH)
-	textSizeDropdown:SetPoint("TOPRIGHT", -SIDE, -TOP_BAR)
+	textSizeDropdown:SetWidth(C.TEXT_SIZE_WIDTH)
+	textSizeDropdown:SetPoint("TOPRIGHT", -C.SIDE, -C.TOP_BAR)
 	if textSizeDropdown.SetSelectionTranslator then
 		textSizeDropdown:SetSelectionTranslator(function(selection)
 			return "Text: " .. (selection and selection.data or fontSize()) .. "pt"
@@ -1285,30 +1386,30 @@ local function createTextSizeDropdown()
 	textSizeDropdown:HookScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		GameTooltip:SetText("Text size")
-		GameTooltip:AddLine("Changes the font size and row spacing in the Best crafts window.", 1, 1, 1, true)
+		GameTooltip:AddLine("Changes the font size and row spacing in both My crafts and All recipes.", 1, 1, 1, true)
 		GameTooltip:Show()
 	end)
 	textSizeDropdown:HookScript("OnLeave", GameTooltip_Hide)
 end
 
 local function createStrategyDropdown()
-	strategyDropdown = CreateFrame("DropdownButton", nil, list, "WowStyle1DropdownTemplate")
-	strategyDropdown:SetWidth(STRATEGY_WIDTH)
-	strategyDropdown:SetPoint("BOTTOMRIGHT", -(SIDE + 12), 5)
+	strategyDropdown = CreateFrame("DropdownButton", nil, myCraftsPane, "WowStyle1DropdownTemplate")
+	strategyDropdown:SetWidth(C.STRATEGY_WIDTH)
+	strategyDropdown:SetPoint("BOTTOMRIGHT", -(C.SIDE + 12), 5)
 	if strategyDropdown.SetSelectionTranslator then strategyDropdown:SetSelectionTranslator(ns.StrategyText) end
 	strategyDropdown:SetupMenu(ns.StrategyMenu)
-	local label = list:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	local label = myCraftsPane:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	label:SetPoint("RIGHT", strategyDropdown, "LEFT", -6, 0)
-	label:SetText(STRATEGY_LABEL)
-	return STRATEGY_WIDTH + 6 + label:GetUnboundedStringWidth()
+	label:SetText(C.STRATEGY_LABEL)
+	return C.STRATEGY_WIDTH + 6 + label:GetUnboundedStringWidth()
 end
 
 -- Between the status line and the strategy dropdown; lit while it's on.
 local function createCharactersButton(strategyWidth)
-	charactersButton = CreateFrame("Button", nil, list, "UIPanelButtonTemplate")
+	charactersButton = CreateFrame("Button", nil, myCraftsPane, "UIPanelButtonTemplate")
 	charactersButton:SetText("All characters")
 	charactersButton:SetSize(charactersButton:GetFontString():GetUnboundedStringWidth() + 24, 22)
-	charactersButton:SetPoint("BOTTOMRIGHT", -(SIDE + 12 + strategyWidth + 12), 5)
+	charactersButton:SetPoint("BOTTOMRIGHT", -(C.SIDE + 12 + strategyWidth + 12), 5)
 	charactersButton:SetScript("OnClick", function()
 		ns.db.bestAllCharacters = not ns.db.bestAllCharacters
 		if not ns.db.bestAllCharacters and not activeViewInfo() and ns.BestCrafts.Select then
@@ -1329,29 +1430,65 @@ local function createCharactersButton(strategyWidth)
 	charactersButton:SetScript("OnLeave", GameTooltip_Hide)
 end
 
--- Left of All characters: toggles the All recipes window.
-local function createAllRecipesButton()
-	allRecipesButton = CreateFrame("Button", nil, list, "UIPanelButtonTemplate")
-	allRecipesButton:SetText("All recipes")
-	allRecipesButton:SetSize(allRecipesButton:GetFontString():GetUnboundedStringWidth() + 24, 22)
-	allRecipesButton:SetPoint("RIGHT", charactersButton, "LEFT", -8, 0)
-	allRecipesButton:SetScript("OnClick", function()
+local function syncTabButtons()
+	if not (list and list.Tabs) then return end
+	local idx = activeTab == "allRecipes" and 2 or 1
+	if PanelTemplates_SetTab then PanelTemplates_SetTab(list, idx) end
+	if PanelTemplates_TabResize then
+		for _, button in ipairs(list.Tabs) do PanelTemplates_TabResize(button, C.TAB_PADDING) end
+	end
+end
+
+local function selectTab(tabKey)
+	tabKey = tabKey == "allRecipes" and "allRecipes" or "myCrafts"
+	if tabKey == "allRecipes" and not (ns.AllRecipesWindow and ns.AllRecipesWindow.OnTabActivated) then
 		if ns.AllRecipesWindow and ns.AllRecipesWindow.Toggle then ns.AllRecipesWindow.Toggle() end
-	end)
-	allRecipesButton:SetScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		GameTooltip:SetText("All recipes")
-		GameTooltip:AddLine("Every profession's recipes, known or not, with what one craft makes and how well it sells.",
-			1, 1, 1, true)
-		GameTooltip:AddLine(Color("simulated", "Click: open All recipes"))
-		GameTooltip:Show()
-	end)
-	allRecipesButton:SetScript("OnLeave", GameTooltip_Hide)
+		return
+	end
+	local prev = activeTab
+	activeTab = tabKey
+	if myCraftsPane then myCraftsPane:SetShown(activeTab == "myCrafts") end
+	if allRecipesPane then allRecipesPane:SetShown(activeTab == "allRecipes") end
+	syncTabButtons()
+	if prev == "allRecipes" and activeTab ~= "allRecipes"
+		and ns.AllRecipesWindow and ns.AllRecipesWindow.OnTabDeactivated then
+		ns.AllRecipesWindow.OnTabDeactivated()
+	end
+	if activeTab == "allRecipes" then
+		if ns.AllRecipesWindow and ns.AllRecipesWindow.OnTabActivated then
+			ns.AllRecipesWindow.OnTabActivated()
+		end
+	else
+		BestCraftsList.Render()
+	end
+end
+
+-- Bottom tabs matching LedgerWindow: "My crafts" | "All recipes".
+local function createTabs()
+	list.Tabs = list.Tabs or {}
+	for index, label in ipairs(C.TAB_LABELS) do
+		local button = CreateFrame("Button", nil, list, "PanelTabButtonTemplate")
+		if button.SetID then button:SetID(index) end
+		button:SetText(label)
+		if button.SetNormalFontObject then button:SetNormalFontObject("GameFontNormal") end
+		if button.SetHighlightFontObject then button:SetHighlightFontObject("GameFontHighlight") end
+		if button.SetDisabledFontObject then button:SetDisabledFontObject("GameFontHighlight") end
+		button:SetScript("OnClick", function() selectTab(C.TAB_KEYS[index]) end)
+		if PanelTemplates_TabResize then PanelTemplates_TabResize(button, C.TAB_PADDING) end
+		if index == 1 then
+			button:SetPoint("TOPLEFT", list, "BOTTOMLEFT", 12, 2)
+		else
+			button:SetPoint("LEFT", list.Tabs[index - 1], "RIGHT", 4, 0)
+		end
+		list.Tabs[index] = button
+	end
+	if PanelTemplates_SetNumTabs then PanelTemplates_SetNumTabs(list, #C.TAB_LABELS) end
+	syncTabButtons()
 end
 
 local function clampSize(w, h)
-	w = math.max(MIN_WIDTH, math.min(MAX_WIDTH, math.floor((w or DEFAULT_WIDTH) + 0.5)))
-	h = math.max(MIN_HEIGHT, math.min(MAX_HEIGHT, math.floor((h or DEFAULT_HEIGHT) + 0.5)))
+	w = math.max(C.MIN_WIDTH, math.min(C.MAX_WIDTH, math.floor((w or C.DEFAULT_WIDTH) + 0.5)))
+	h = math.max(C.MIN_HEIGHT, math.min(C.MAX_HEIGHT, math.floor((h or C.DEFAULT_HEIGHT) + 0.5)))
 	return w, h
 end
 
@@ -1417,7 +1554,7 @@ end
 
 local function createNotice()
 	-- The list darkens behind the notice, and takes no clicks until it's closed.
-	local shade = CreateFrame("Frame", nil, list)
+	local shade = CreateFrame("Frame", nil, myCraftsPane)
 	shade:SetPoint("TOPLEFT", list.Inset, "TOPLEFT", NOTICE_SHADE_INSET, -NOTICE_SHADE_INSET)
 	shade:SetPoint("BOTTOMRIGHT", list.Inset, "BOTTOMRIGHT", -NOTICE_SHADE_INSET, NOTICE_SHADE_INSET)
 	shade:SetFrameLevel(scrollBox:GetFrameLevel() + 20)
@@ -1487,10 +1624,10 @@ local function createList()
 	list:SetMovable(true)
 	list:SetResizable(true)
 	if list.SetResizeBounds then
-		list:SetResizeBounds(MIN_WIDTH, MIN_HEIGHT, MAX_WIDTH, MAX_HEIGHT)
+		list:SetResizeBounds(C.MIN_WIDTH, C.MIN_HEIGHT, C.MAX_WIDTH, C.MAX_HEIGHT)
 	else
-		if list.SetMinResize then list:SetMinResize(MIN_WIDTH, MIN_HEIGHT) end
-		if list.SetMaxResize then list:SetMaxResize(MAX_WIDTH, MAX_HEIGHT) end
+		if list.SetMinResize then list:SetMinResize(C.MIN_WIDTH, C.MIN_HEIGHT) end
+		if list.SetMaxResize then list:SetMaxResize(C.MAX_WIDTH, C.MAX_HEIGHT) end
 	end
 	list:SetClampedToScreen(true)
 	list:EnableMouse(true)
@@ -1505,12 +1642,18 @@ local function createList()
 	applySavedLayout()
 
 	list.Inset:ClearAllPoints()
-	list.Inset:SetPoint("TOPLEFT", SIDE - 4, -INSET_TOP)
-	list.Inset:SetPoint("BOTTOMRIGHT", -(SIDE - 4), FOOTER_BAR)
+	list.Inset:SetPoint("TOPLEFT", C.SIDE - 4, -C.INSET_TOP)
+	list.Inset:SetPoint("BOTTOMRIGHT", -(C.SIDE - 4), C.FOOTER_BAR)
 
-	local search = CreateFrame("EditBox", nil, list, "SearchBoxTemplate")
-	search:SetSize(220, 20)
-	search:SetPoint("TOPLEFT", SIDE + 6, -(TOP_BAR + 2))
+	myCraftsPane = CreateFrame("Frame", nil, list)
+	myCraftsPane:SetAllPoints()
+	allRecipesPane = CreateFrame("Frame", nil, list)
+	allRecipesPane:SetAllPoints()
+	allRecipesPane:Hide()
+
+	local search = CreateFrame("EditBox", nil, myCraftsPane, "SearchBoxTemplate")
+	search:SetSize(210, 20)
+	search:SetPoint("TOPLEFT", C.SIDE + 6, -(C.TOP_BAR + 2))
 	search:SetAutoFocus(false)
 	search:SetFontObject("GameFontHighlight")
 	search:HookScript("OnTextChanged", BestCraftsList.Refresh)
@@ -1528,21 +1671,34 @@ local function createList()
 	search:HookScript("OnLeave", GameTooltip_Hide)
 	list.Search = search
 
-	local filter = CreateFrame("DropdownButton", nil, list, "WowStyle1FilterDropdownTemplate")
-	filter:SetSize(FILTER_WIDTH, 22)
-	filter:SetPoint("LEFT", search, "RIGHT", 12, 0)
+	local filter = CreateFrame("DropdownButton", nil, myCraftsPane, "WowStyle1FilterDropdownTemplate")
+	filter:SetSize(C.FILTER_WIDTH, 22)
+	filter:SetPoint("LEFT", search, "RIGHT", 10, 0)
 	filter:SetText(FILTER)
 	filter:SetupMenu(filterMenu)
 	filter:SetIsDefaultCallback(filtersAreDefault)
 	filter:SetDefaultCallback(resetFilters)
 
+	columnsButton = CreateFrame("Button", nil, myCraftsPane, "UIPanelButtonTemplate")
+	columnsButton:SetSize(C.COLUMNS_WIDTH, 22)
+	columnsButton:SetPoint("LEFT", filter, "RIGHT", 6, 0)
+	columnsButton:SetText("Columns")
+	columnsButton:SetScript("OnClick", function(self) openColumnsMenu(self) end)
+	columnsButton:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:SetText("Columns")
+		GameTooltip:AddLine("Pick which columns to show (Gold/day, Sells/day, Profit/s, Sale Each, Exp. Deposit, Sell method, and more). You can also right-click any column header.", 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	columnsButton:SetScript("OnLeave", GameTooltip_Hide)
+
 	createTextSizeDropdown()
 	createProfessionDropdown()
 
-	scrollBox = CreateFrame("Frame", nil, list, "WowScrollBoxList")
-	scrollBox:SetPoint("TOPLEFT", list.Inset, "TOPLEFT", INSET_PAD, -(INSET_PAD + m.headerHeight))
-	scrollBox:SetPoint("BOTTOMRIGHT", list.Inset, "BOTTOMRIGHT", -SCROLLBAR_ROOM, INSET_PAD)
-	local scrollBar = CreateFrame("EventFrame", nil, list, "MinimalScrollBar")
+	scrollBox = CreateFrame("Frame", nil, myCraftsPane, "WowScrollBoxList")
+	scrollBox:SetPoint("TOPLEFT", list.Inset, "TOPLEFT", C.INSET_PAD, -(C.INSET_PAD + m.headerHeight))
+	scrollBox:SetPoint("BOTTOMRIGHT", list.Inset, "BOTTOMRIGHT", -C.SCROLLBAR_ROOM, C.INSET_PAD)
+	local scrollBar = CreateFrame("EventFrame", nil, myCraftsPane, "MinimalScrollBar")
 	scrollBar:SetPoint("TOPLEFT", scrollBox, "TOPRIGHT", 6, 0)
 	scrollBar:SetPoint("BOTTOMLEFT", scrollBox, "BOTTOMRIGHT", 6, 0)
 	scrollView = CreateScrollBoxListLinearView()
@@ -1550,16 +1706,16 @@ local function createList()
 	scrollView:SetElementInitializer("Button", drawRow)
 	ScrollUtil.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, scrollView)
 
-	headerBar = list:CreateTexture(nil, "BACKGROUND", nil, 1)
+	headerBar = myCraftsPane:CreateTexture(nil, "BACKGROUND", nil, 1)
 	headerBar:SetPoint("BOTTOMLEFT", scrollBox, "TOPLEFT", 0, 0)
 	headerBar:SetPoint("BOTTOMRIGHT", scrollBox, "TOPRIGHT", 0, 0)
 	headerBar:SetHeight(m.headerHeight)
 	headerBar:SetColorTexture(0, 0, 0, 0.5)
 
 	-- Why the list is empty, when it is (see emptyNote).
-	emptyText = list:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	emptyText:SetPoint("CENTER", scrollBox, "CENTER", 0, EMPTY_LIFT)
-	emptyText:SetWidth(EMPTY_WIDTH)
+	emptyText = myCraftsPane:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	emptyText:SetPoint("CENTER", scrollBox, "CENTER", 0, C.EMPTY_LIFT)
+	emptyText:SetWidth(C.EMPTY_WIDTH)
 	emptyText:SetJustifyH("CENTER")
 	emptyText:SetTextColor(0.6, 0.6, 0.6)
 	emptyText:Hide()
@@ -1567,34 +1723,43 @@ local function createList()
 	createNotice()
 	createHeader("name", "Item")
 	for _, column in ipairs(COLUMNS) do
-		if column.header then createHeader(column.sort, column.header) end
+		if column.header then createHeader(column.sort, column.header, column.center) end
 	end
 
 	local strategyWidth = createStrategyDropdown()
 	createCharactersButton(strategyWidth)
-	createAllRecipesButton()
-	status = list:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	status:SetPoint("BOTTOMLEFT", SIDE + 4, 10)
-	status:SetPoint("RIGHT", allRecipesButton, "LEFT", -8, 0)
+	status = myCraftsPane:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	status:SetPoint("BOTTOMLEFT", C.SIDE + 4, 10)
+	status:SetPoint("RIGHT", charactersButton, "LEFT", -8, 0)
 	status:SetJustifyH("LEFT")
 	status:SetWordWrap(false)
+
+	createTabs()
 
 	local grip = CreateFrame("Button", nil, list)
 	grip:SetSize(16, 16)
 	grip:SetPoint("BOTTOMRIGHT", -3, 3)
-	grip:SetNormalTexture(RESIZE_UP)
-	grip:SetHighlightTexture(RESIZE_HIGHLIGHT)
-	grip:SetPushedTexture(RESIZE_DOWN)
+	grip:SetNormalTexture(C.RESIZE_UP)
+	grip:SetHighlightTexture(C.RESIZE_HIGHLIGHT)
+	grip:SetPushedTexture(C.RESIZE_DOWN)
 	grip:SetScript("OnMouseDown", function() list:StartSizing("BOTTOMRIGHT") end)
 	grip:SetScript("OnMouseUp", function()
 		list:StopMovingOrSizing()
 		saveLayout()
-		BestCraftsList.Render()
+		if activeTab == "allRecipes" then
+			if ns.AllRecipesWindow and ns.AllRecipesWindow.OnHostResized then ns.AllRecipesWindow.OnHostResized() end
+		else
+			BestCraftsList.Render()
+		end
 	end)
 
 	list:SetScript("OnSizeChanged", function()
-		updateHeaders()
-		BestCraftsList.Refresh()
+		if activeTab == "allRecipes" then
+			if ns.AllRecipesWindow and ns.AllRecipesWindow.OnHostResized then ns.AllRecipesWindow.OnHostResized() end
+		else
+			updateHeaders()
+			BestCraftsList.Refresh()
+		end
 	end)
 	local repriceOnShow = false
 	list:SetScript("OnShow", function(self)
@@ -1607,23 +1772,58 @@ local function createList()
 	list:SetScript("OnHide", function(self)
 		self:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
 		GameTooltip:Hide()
+		if ns.AllRecipesWindow and ns.AllRecipesWindow.OnHostHidden then
+			ns.AllRecipesWindow.OnHostHidden()
+		end
 		BestCraftsList.UpdateTab()
 	end)
 
 	-- What you own changes what a craft costs you; defer repricing while hidden.
 	list:RegisterEvent("BAG_UPDATE_DELAYED")
-	list:SetScript("OnEvent", function(self, event)
+	list:SetScript("OnEvent", function(self, event, itemID)
 		if event == "BAG_UPDATE_DELAYED" then
 			if not self:IsShown() then
 				repriceOnShow = true
 				return
 			end
 			ns.BestCrafts.Reprice()
+		elseif event == "GET_ITEM_INFO_RECEIVED" and activeTab == "allRecipes" then
+			if ns.AllRecipesWindow and ns.AllRecipesWindow.OnItemReceived then
+				ns.AllRecipesWindow.OnItemReceived(itemID)
+			end
+			return
 		end
 		BestCraftsList.Refresh()
 	end)
 
 	applyFontIfChanged()
+end
+
+-- Shared host frame info for AllRecipesWindow to mount as the second tab.
+function BestCraftsList.HostFrame()
+	createList()
+	return {
+		frame = list,
+		pane = allRecipesPane,
+		inset = list.Inset,
+		rowFont = rowFont,
+		headerFont = headerFont,
+		fontSize = fontSize,
+		metrics = metrics,
+		textSizeDropdown = textSizeDropdown,
+		side = C.SIDE,
+		topBar = C.TOP_BAR,
+		insetPad = C.INSET_PAD,
+		scrollbarRoom = C.SCROLLBAR_ROOM,
+	}
+end
+
+function BestCraftsList.ActiveTab()
+	return activeTab
+end
+
+function BestCraftsList.SetHostTitle(title)
+	if list and list.SetTitle then list:SetTitle(title) end
 end
 
 ---------------------------------------------------------------------------
@@ -1638,6 +1838,15 @@ local function ensureWatch()
 	if watched then return end
 	watched = true
 	ns.BestCrafts.Watch(BestCraftsList.Refresh, function() return list ~= nil and list:IsShown() end)
+end
+
+function BestCraftsList.ShowTab(tabKey)
+	createList()
+	ensureWatch()
+	list:Show()
+	if list.Raise then list:Raise() end
+	selectTab(tabKey)
+	BestCraftsList.UpdateTab()
 end
 
 function BestCraftsList.Show(skillLine)
@@ -1658,6 +1867,16 @@ function BestCraftsList.Show(skillLine)
 		if picked then ns.BestCrafts.Select(picked.professionID, picked.skillLine, picked.name) end
 	end
 	wantOpen, openFor = true, openProf
+	if activeTab ~= "myCrafts" then
+		local prev = activeTab
+		activeTab = "myCrafts"
+		if myCraftsPane then myCraftsPane:Show() end
+		if allRecipesPane then allRecipesPane:Hide() end
+		syncTabButtons()
+		if prev == "allRecipes" and ns.AllRecipesWindow and ns.AllRecipesWindow.OnTabDeactivated then
+			ns.AllRecipesWindow.OnTabDeactivated()
+		end
+	end
 	list:Show()
 	if list.Raise then list:Raise() end
 	BestCraftsList.UpdateTab()
@@ -1672,7 +1891,7 @@ function BestCraftsList.Show(skillLine)
 end
 
 function BestCraftsList.Toggle(skillLine)
-	if list and list:IsShown() and not skillLine then
+	if list and list:IsShown() and activeTab == "myCrafts" and not skillLine then
 		BestCraftsList.Hide()
 	else
 		BestCraftsList.Show(skillLine)
@@ -1711,11 +1930,11 @@ local function lightSideTab(tab, lit)
 	if not tab then return end
 	if tab.SetChecked then tab:SetChecked(lit) end
 	if not tab.Icon then return end
-	tab.Icon:SetTexture(SIDE_TAB_ICON)
+	tab.Icon:SetTexture(C.SIDE_TAB_ICON)
 	if tab.SetFillToInterior then
 		tab:SetFillToInterior(true)
 	elseif tab.Icon.SetSize then
-		tab.Icon:SetSize(SIDE_TAB_ICON_SIZE, SIDE_TAB_ICON_SIZE)
+		tab.Icon:SetSize(C.SIDE_TAB_ICON_SIZE, C.SIDE_TAB_ICON_SIZE)
 	end
 end
 
@@ -1740,9 +1959,9 @@ local function placeRetailSideTab()
 	if listTab.SetParent and listTab.sideParent ~= parent then pcall(listTab.SetParent, listTab, parent) end
 	listTab:ClearAllPoints()
 	if above then
-		listTab:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -SIDE_TAB_GAP)
+		listTab:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -C.SIDE_TAB_GAP)
 	else
-		listTab:SetPoint("TOPLEFT", parent, "TOPRIGHT", SIDE_TAB_X, SIDE_TAB_Y)
+		listTab:SetPoint("TOPLEFT", parent, "TOPRIGHT", C.SIDE_TAB_X, C.SIDE_TAB_Y)
 	end
 	listTab.sideParent, listTab.before = parent, above
 end
@@ -1773,12 +1992,12 @@ function BestCraftsList.UpdateTab()
 		if listTab.before ~= above and above then
 			local prev = listTab.before
 			listTab:ClearAllPoints()
-			if pcall(listTab.SetPoint, listTab, "TOPLEFT", above, "BOTTOMLEFT", 0, -SIDE_TAB_GAP) then
+			if pcall(listTab.SetPoint, listTab, "TOPLEFT", above, "BOTTOMLEFT", 0, -C.SIDE_TAB_GAP) then
 				listTab.before = above
 			elseif prev and prev ~= above then
-				pcall(listTab.SetPoint, listTab, "TOPLEFT", prev, "BOTTOMLEFT", 0, -SIDE_TAB_GAP)
+				pcall(listTab.SetPoint, listTab, "TOPLEFT", prev, "BOTTOMLEFT", 0, -C.SIDE_TAB_GAP)
 			elseif ProfessionsFrame and ProfessionsFrame.ProfessionsOverviewTab then
-				pcall(listTab.SetPoint, listTab, "TOPLEFT", ProfessionsFrame.ProfessionsOverviewTab, "BOTTOMLEFT", 0, -SIDE_TAB_GAP)
+				pcall(listTab.SetPoint, listTab, "TOPLEFT", ProfessionsFrame.ProfessionsOverviewTab, "BOTTOMLEFT", 0, -C.SIDE_TAB_GAP)
 			end
 		end
 		return
@@ -1787,7 +2006,7 @@ end
 
 -- The room the panel's first row leaves for the button.
 function BestCraftsList.HeaderSpace()
-	return ledgerButton and ledgerButton:IsShown() and (ledgerButton:GetWidth() + LEDGER_GAP) or 0
+	return ledgerButton and ledgerButton:IsShown() and (ledgerButton:GetWidth() + C.LEDGER_GAP) or 0
 end
 
 function BestCraftsList.IsShown()
@@ -1820,7 +2039,7 @@ local function rescanSoon()
 			return
 		end
 		tries = tries + 1
-		if tries < REOPEN_TRIES then C_Timer.After(OPEN_RETRY, try) end
+		if tries < C.REOPEN_TRIES then C_Timer.After(C.OPEN_RETRY, try) end
 	end
 	C_Timer.After(0, try)
 end
@@ -1939,10 +2158,10 @@ local function createSideTab(retail)
 		if ProfessionsFrame and ProfessionsFrame.HookScript then
 			ProfessionsFrame:HookScript("OnShow", function()
 				BestCraftsList.UpdateTab()
-				C_Timer.After(SIDE_TAB_RECHECK, BestCraftsList.UpdateTab)
+				C_Timer.After(C.SIDE_TAB_RECHECK, BestCraftsList.UpdateTab)
 			end)
 		end
-		C_Timer.After(SIDE_TAB_RECHECK, BestCraftsList.UpdateTab)
+		C_Timer.After(C.SIDE_TAB_RECHECK, BestCraftsList.UpdateTab)
 	else
 		ns.Blizzard.WatchSideTabs(rescanSoon, BestCraftsList.UpdateTab)
 	end
@@ -1957,10 +2176,10 @@ end
 local function createLedgerButton()
 	local panel = ns.Panel.Frame()
 	ledgerButton = CreateFrame("Button", nil, panel)
-	ledgerButton:SetSize(LEDGER_SIZE, LEDGER_SIZE)
-	ledgerButton:SetPoint("TOPRIGHT", -LEDGER_RIGHT, -LEDGER_TOP)
+	ledgerButton:SetSize(C.LEDGER_SIZE, C.LEDGER_SIZE)
+	ledgerButton:SetPoint("TOPRIGHT", -C.LEDGER_RIGHT, -C.LEDGER_TOP)
 	ledgerButton:SetFrameLevel(panel:GetFrameLevel() + 5)
-	ledgerButton:SetNormalTexture(LEDGER_ICON)
+	ledgerButton:SetNormalTexture(C.LEDGER_ICON)
 	ledgerButton:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
 	ledgerButton:Hide()
 	ledgerButton:SetScript("OnClick", ns.LedgerWindow.Toggle)

@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.36.0
+- **Profit per second crafting (`List: Profit/sec` & `Profit/s` column):** added a new **Profit per second** mode to the profession window's `List:` button (and Options dropdown) plus a sortable **`Profit/s`** column in both **My crafts** and **All recipes** (with total craft time and gold/hour on hover). Under **Craft myself** and **Cheapest way**, total craft time automatically includes all intermediate crafts along the chain, and when **Disenchant** is recommended, uses Disenchant profit and cast time.
+- **Unified tabbed crafting window (`My crafts` | `All recipes`) with full parity:** merged **Best crafts** and **All recipes** into one movable, resizable window (`12pt`–`20pt` text size, including live Heatmap resizing) with bottom tabs. **All recipes** now shows full Blizzard item tooltips (`SetHyperlink`) with the Craftonomics breakdown and removes the old column cap; **My crafts** adds a **`Columns`** picker button and unlocks **`Gold/day`**, **`Sells/day`**, **`Listed`**, **`Sale Each`**, and **`Exp. Deposit`** on WoW Forever.
+- **Recommended Sell-method column & filter:** added a sortable **`Sell`** icon column (Auction House / Vendor / Disenchant) and **`Sell to`** filter to both **My crafts** and **All recipes**, matching the profession window's recipe list.
+
 ## 5.35.4
 - **Fixed Best Craft tooltip pricing on multi-step crafting chains:** item tooltips now count the real craft cost of every intermediate step along a chain (e.g. `Copper Ore → Copper Bar → Bronze Bar`) instead of copying the final step's AH-priced profit verbatim, scaling properly across multi-output recipes and Retail procs and avoiding false recommendations when smelting or crafting an intermediate makes the full chain a net loss.
 

@@ -47,7 +47,7 @@ local FILTERS_BUTTON_WIDTH = 96 -- the Filters button: room for "Filters (3)"
 local FILTERS_WIDTH = 326  -- the box of filters the button opens,
 local FILTERS_PAD = 12      -- its edge to what's in it,
 local FILTER_LINE = 30      -- from one of its lines to the next,
-local FILTERS_HEIGHT = 2 * FILTERS_PAD + 3 * FILTER_LINE + 28 -- its three lines and the Clear button
+local FILTERS_HEIGHT = 2 * FILTERS_PAD + 4 * FILTER_LINE + 28 -- its four lines and the Clear button
 local FILTER_BOX_X = 118    -- where its number boxes start, right of their names
 local RATE_BOX_WIDTH = 36   -- a sale rate box: up to "100"
 local GOLD_BOX_WIDTH = 56   -- the lowest net profit's gold box,
@@ -93,18 +93,18 @@ end
 local EXPANSION_WIDTH = 185 -- the expansion dropdown: room for "Wrath of the Lich King"
 local RANK_WIDTH = 245      -- the rank dropdown: room for "Lowest rank, cheapest materials"
 local COLUMNS_BUTTON_WIDTH = 84
-local MAX_OPTIONAL_COLUMNS = 6 -- most selectable columns checked in the Columns menu (besides Item and Net Profit)
 local COLUMNS_BOX_WIDTH = 196
 local COLUMN_ROW_HEIGHT = 22
 
-local frame, scrollBox, footer, empty, searchBox, professionDropdown
+local frame, pane, inset, host, scrollBox, scrollView, headerBar, footer, empty, searchBox, professionDropdown
 local expansionDropdown, rankDropdown -- Retail only
 local viewDropdown, heatmap -- the View dropdown, and the heatmap it switches to (made when first shown)
 local listParts = {}        -- what only shows with the list: its rows, scroll bar, bar behind headers, and Columns button
 -- The Filters button beside the search box and the box it opens, with what's in
--- it: Only profitable, the lowest net profit's gold, silver and copper boxes, and
--- the lowest and highest TSM sale rate.
+-- it: Only profitable, the lowest net profit's gold, silver and copper boxes,
+-- the lowest and highest sale rate, and Sell to method.
 local filtersButton, columnsButton, filtersBox, columnsBox, columnsTitle, profitableCheck, rateMinBox, rateMaxBox
+local sellDropdown, sellLabel
 local columnsChecks = {}
 local netBoxes = {}
 local rateParts = {}   -- the sale rate's line: its boxes and the texts around them (only with TSM)
@@ -120,6 +120,26 @@ local SORT_COLORS = { "heading", "secondSort", "thirdSort" }
 local sorts = {}
 local columns = {} -- the columns that show right now (see shownColumns)
 local refreshQueued = false
+
+local function hostMetrics()
+	if host and host.metrics then return host.metrics() end
+	return {
+		size = 12,
+		scale = 1,
+		rowHeight = ROW_HEIGHT,
+		iconSize = ICON_SIZE,
+		headerHeight = HEADER_HEIGHT,
+		inlineIcon = 14,
+	}
+end
+
+local function isActive()
+	if not (frame and frame:IsShown()) then return false end
+	if host and ns.BestCraftsList and ns.BestCraftsList.ActiveTab then
+		return ns.BestCraftsList.ActiveTab() == "allRecipes"
+	end
+	return true
+end
 
 ---------------------------------------------------------------------------
 -- Columns: key, header, tip (what the header's tooltip says), width, sort (the
@@ -192,6 +212,30 @@ local function expectedDepositOf(row)
 	return row.cachedExpectedDeposit ~= false and row.cachedExpectedDeposit or nil
 end
 
+local function sellMethodOf(row)
+	if row.disposal and row.disposal.method then return row.disposal.method end
+	if row.soldToVendor then return "vendor" end
+	if row.gross then return "ah" end
+	return nil
+end
+
+local function sellMethodRank(row)
+	local m = sellMethodOf(row)
+	return m and ns.CraftMetrics and ns.CraftMetrics.DisposalRank(m) or nil
+end
+
+local function sellMethodText(row)
+	local m = sellMethodOf(row)
+	local icon = m and ns.CraftMetrics and ns.CraftMetrics.DisposalIcon(m, hostMetrics().inlineIcon)
+	return icon or Color("muted", "-")
+end
+
+local function profitPerSecText(row)
+	if not (row.profitPerSec and ns.CraftMetrics) then return Color("muted", "-") end
+	return Color(ns.AmountColor(row.profitPerSec),
+		ns.CraftMetrics.FormatPerSec(row.profitPerSec, ns.QUALITY_CRAFTING))
+end
+
 local function grossTip()
 	if ns.db.subtractExpectedDeposit or ns.db.vendorFloor ~= false then
 		return "What the items one craft makes sell for after enabled fees (or at vendor sell price if that pays more)."
@@ -223,6 +267,14 @@ local COLUMNS = {
 		text = function(row) return moneyOrDash(row.gross) end },
 	{ key = "net", header = "Net Profit", fixed = true, width = 104, sort = "net",
 		tip = "Gross Profit minus Materials.", text = netText },
+	{ key = "sellMethod", header = "Sell", width = 34, center = true, sort = sellMethodRank,
+		shown = function() return ns.CraftMetrics ~= nil end,
+		tip = "Recommended disposal method: Auction House, Vendor, or Disenchant (whichever pays most after fees).",
+		text = sellMethodText },
+	{ key = "profitPerSec", header = "Profit/s", width = 88, sort = "profitPerSec", offByDefault = true,
+		shown = function() return ns.CraftMetrics ~= nil end,
+		tip = "Net Profit divided by crafting time in seconds (including Disenchant cast time when Disenchant is recommended).",
+		text = profitPerSecText },
 	{ key = "returns", header = "Return", width = 64, sort = returnOf, offByDefault = true,
 		tip = "Net Profit as a share of Materials cost: +25% means every 100 gold of materials makes 25 gold.",
 		text = function(row)
@@ -296,34 +348,15 @@ local function optionalShownCount()
 	return count
 end
 
--- The columns that show right now (Item and Net Profit, plus up to MAX_OPTIONAL_COLUMNS).
+-- The columns that show right now (Item and Net Profit, plus any chosen optional columns).
 local function shownColumns()
-	local list, optionalLeft = {}, MAX_OPTIONAL_COLUMNS
+	local list = {}
 	for _, column in ipairs(COLUMNS) do
 		if columnAvailable(column) and columnChosen(column) then
-			if column.fixed then
-				list[#list + 1] = column
-			elseif optionalLeft > 0 then
-				list[#list + 1] = column
-				optionalLeft = optionalLeft - 1
-			end
+			list[#list + 1] = column
 		end
 	end
 	return list
-end
-
--- Trims any leftover saved selection past MAX_OPTIONAL_COLUMNS so menu checkboxes match what is shown.
-local function enforceMaxColumns()
-	local optionalLeft = MAX_OPTIONAL_COLUMNS
-	for _, column in ipairs(COLUMNS) do
-		if not column.fixed and columnAvailable(column) and columnChosen(column) then
-			if optionalLeft > 0 then
-				optionalLeft = optionalLeft - 1
-			else
-				savedColumns()[column.key] = column.offByDefault and nil or false
-			end
-		end
-	end
 end
 
 -- Returns the ordered keys of currently visible columns.
@@ -335,13 +368,15 @@ end
 
 -- Where each column sits in a row `width` wide; the name takes what the others leave.
 local function columnPlaces(width)
-	local places, right = {}, width - 4
+	local m = hostMetrics()
+	local places, right = {}, (width or WIDTH) - 4
 	for i = #columns, 2, -1 do
 		local column = columns[i]
-		places[i] = { x = right - column.width, width = column.width }
-		right = right - column.width - CELL_GAP
+		local colW = math.floor(column.width * m.scale + 0.5)
+		places[i] = { x = right - colW, width = colW }
+		right = right - colW - CELL_GAP
 	end
-	local nameX = 4 + ICON_SIZE + 6
+	local nameX = 4 + m.iconSize + 6
 	places[1] = { x = nameX, width = math.max(120, right - nameX) }
 	return places
 end
@@ -445,11 +480,27 @@ local function showRowTooltip(button)
 	local row = button.row
 	if not row then return end
 	GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
-	GameTooltip:SetText(row.enchant and row.name or ns.Format.RarityColored(row.itemID, row.name))
+	local shownItem = false
+	if not row.enchant then
+		if row.link and GameTooltip.SetHyperlink and pcall(GameTooltip.SetHyperlink, GameTooltip, row.link) then
+			shownItem = true
+		elseif row.itemID and GameTooltip.SetItemByID and pcall(GameTooltip.SetItemByID, GameTooltip, row.itemID) then
+			shownItem = true
+		end
+	end
+	if shownItem then
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine("Craftonomics", 1, 0.82, 0)
+	else
+		GameTooltip:SetText(row.enchant and row.name or ns.Format.RarityColored(row.itemID, row.name))
+	end
 	if row.recipeName and row.recipeName ~= row.name then
 		GameTooltip:AddLine(format("%s (%s)", row.recipeName, row.profession), 1, 1, 1)
 	else
 		GameTooltip:AddLine(row.profession, 1, 1, 1)
+	end
+	if shownItem and row.made and row.made ~= 1 then
+		GameTooltip:AddLine("Makes " .. tostring(row.made) .. "x", 1, 1, 1)
 	end
 	if row.rank then
 		addPair("Priced at", (row.rankIcon or ("rank " .. row.rank))
@@ -463,7 +514,7 @@ local function showRowTooltip(button)
 			ns.Skillups.Colored("grey", tostring(row.grey))))
 	end
 	GameTooltip:AddLine(" ")
-	GameTooltip:AddLine("Materials for one craft")
+	GameTooltip:AddLine("Materials for one craft", 1, 0.82, 0)
 	for _, material in ipairs(row.materials) do
 		local price = ns.Prices.Buy(material.itemID)
 		local bound = not price and ns.Prices and ns.Prices.IsBoundMaterial
@@ -498,6 +549,32 @@ local function showRowTooltip(button)
 	end
 	addPair("Gross Profit", Money(row.gross))
 	addPair("Net Profit", netText(row))
+	local disp = row.disposal
+	if disp and ns.CraftMetrics then
+		local icon = ns.CraftMetrics.DisposalIcon(disp.method, 14) or ""
+		addPair("Recommended", (icon ~= "" and (icon .. " ") or "") .. (disp.label or ""))
+		if disp.deValue and disp.method == "disenchant" and row.cost then
+			local deProfit = disp.deValue - row.cost
+			addPair(Color("muted", "  Disenchant value"), Money(disp.deValue) .. " "
+				.. Color("muted", "(") .. Color(ns.AmountColor(deProfit), (deProfit > 0 and "+" or "") .. Money(deProfit))
+				.. Color("muted", ")"))
+		end
+	end
+	if row.craftTime and ns.CraftMetrics then
+		local ct = row.craftTime
+		local parts = { ns.CraftMetrics.FormatSeconds(ct.craft) .. " craft" }
+		if (ct.disenchant or 0) > 0 then
+			parts[#parts + 1] = ns.CraftMetrics.FormatSeconds(ct.disenchant) .. " DE"
+		end
+		local totalSecs = row.effectiveTime or ct.total
+		local timeStr = ns.CraftMetrics.FormatSeconds(totalSecs)
+		if #parts > 1 then timeStr = timeStr .. " " .. Color("muted", "(" .. table.concat(parts, " + ") .. ")") end
+		addPair("Craft time", timeStr)
+		if row.profitPerSec then
+			addPair("Profit/sec", Color(ns.AmountColor(row.profitPerSec), ns.CraftMetrics.FormatPerSec(row.profitPerSec))
+				.. " " .. Color("muted", "(" .. ns.CraftMetrics.FormatPerHour(row.profitPerSec) .. ")"))
+		end
+	end
 	if ns.Prices.HasSaleRate() then
 		local tsm = (row.saleRateFrom or ns.Prices.SaleRateSource()) == "tsm"
 		local label = tsm and "TSM Sale Rate" or "Your Sale Rate"
@@ -530,7 +607,8 @@ end
 local function cellOf(button, index)
 	local cell = button.cells[index]
 	if not cell then
-		cell = button:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		cell = button:CreateFontString(nil, "OVERLAY")
+		cell:SetFontObject(host and host.rowFont or "GameFontHighlight")
 		cell:SetWordWrap(false)
 		button.cells[index] = cell
 	end
@@ -539,7 +617,9 @@ end
 
 local function drawRow(button, row)
 	if not button.cells then createRow(button) end
+	local m = hostMetrics()
 	button.row = row
+	button.icon:SetSize(m.iconSize, m.iconSize)
 	local places = columnPlaces(scrollBox:GetWidth())
 	for i, cell in ipairs(button.cells) do cell:SetShown(i <= #columns) end
 	for i, column in ipairs(columns) do
@@ -548,7 +628,7 @@ local function drawRow(button, row)
 		cell:ClearAllPoints()
 		cell:SetPoint("LEFT", button, "LEFT", places[i].x, 0)
 		cell:SetWidth(places[i].width)
-		cell:SetJustifyH((i == 1 or column.left) and "LEFT" or "RIGHT")
+		cell:SetJustifyH((i == 1 or column.left) and "LEFT" or (column.center and "CENTER" or "RIGHT"))
 		cell:SetText(i == 1 and nameText(row) or column.text(row))
 	end
 	button.stripe:SetShown(row.stripe == true)
@@ -573,10 +653,8 @@ end
 
 local function refreshColumnsBox()
 	if not columnsBox then return end
-	enforceMaxColumns()
 	local count = optionalShownCount()
-	local atLimit = count >= MAX_OPTIONAL_COLUMNS
-	columnsTitle:SetText(format("Columns (%d/%d)", count, MAX_OPTIONAL_COLUMNS))
+	columnsTitle:SetText(format("Columns (%d)", count))
 	local rowIndex = 0
 	for _, column in ipairs(COLUMNS) do
 		if not column.fixed and columnAvailable(column) then
@@ -592,11 +670,6 @@ local function refreshColumnsBox()
 					local col = self.column
 					if not col then return end
 					local want = self:GetChecked() == true
-					if want and optionalShownCount() >= MAX_OPTIONAL_COLUMNS then
-						self:SetChecked(false)
-						refreshColumnsBox()
-						return
-					end
 					if want == not col.offByDefault then want = nil end
 					savedColumns()[col.key] = want
 					AllRecipesWindow.Render()
@@ -610,10 +683,6 @@ local function refreshColumnsBox()
 					GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 					GameTooltip:SetText(tipTitle)
 					GameTooltip:AddLine(tipText or "", 1, 1, 1, true)
-					if not columnChosen(col) and optionalShownCount() >= MAX_OPTIONAL_COLUMNS then
-						GameTooltip:AddLine(format("Maximum %d columns selected. Uncheck another column first.",
-							MAX_OPTIONAL_COLUMNS), 0.6, 0.6, 0.6, true)
-					end
 					GameTooltip:Show()
 				end)
 				check:SetScript("OnLeave", GameTooltip_Hide)
@@ -621,18 +690,13 @@ local function refreshColumnsBox()
 			end
 			local title = type(column.header) == "function" and column.header() or column.header
 			local isOn = columnChosen(column)
-			local enabled = isOn or not atLimit
 			check.column = column
 			check:ClearAllPoints()
 			check:SetPoint("TOPLEFT", FILTERS_PAD - 4, -FILTERS_PAD - 20 - (rowIndex - 1) * COLUMN_ROW_HEIGHT)
 			check:SetChecked(isOn)
-			check:SetEnabled(enabled)
+			check:SetEnabled(true)
 			check.label:SetText(title)
-			if enabled then
-				check.label:SetTextColor(1, 1, 1)
-			else
-				check.label:SetTextColor(0.5, 0.5, 0.5)
-			end
+			check.label:SetTextColor(1, 1, 1)
 			check:SetHitRectInsets(0, -(math.max(check.label:GetStringWidth(), 100) + 4), 0, 0)
 			check:Show()
 			check.label:Show()
@@ -646,7 +710,7 @@ local function refreshColumnsBox()
 end
 
 local function createColumnsBox()
-	columnsBox = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+	columnsBox = CreateFrame("Frame", nil, pane, "BackdropTemplate")
 	columnsBox:SetSize(COLUMNS_BOX_WIDTH, 200)
 	columnsBox:SetFrameStrata("DIALOG")
 	columnsBox:SetBackdrop(FILTERS_BACKDROP)
@@ -685,9 +749,10 @@ local function openColumnsMenu(owner, toggle)
 end
 
 local function createHeader()
-	local header = CreateFrame("Button", nil, frame)
+	local header = CreateFrame("Button", nil, pane)
 	header:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-	header.text = header:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	header.text = header:CreateFontString(nil, "OVERLAY")
+	header.text:SetFontObject(host and host.headerFont or "GameFontHighlight")
 	header.text:SetAllPoints()
 	header.arrow = header:CreateTexture(nil, "OVERLAY")
 	header.arrow:SetSize(SORT_ARROW_SIZE, SORT_ARROW_SIZE)
@@ -707,6 +772,7 @@ local function createHeader()
 end
 
 local function drawHeaders()
+	local m = hostMetrics()
 	local places = columnPlaces(scrollBox:GetWidth())
 	for _, header in ipairs(headers) do header:Hide() end
 	for i, column in ipairs(columns) do
@@ -718,9 +784,9 @@ local function drawHeaders()
 		local left = i == 1 or column.left
 		header:ClearAllPoints()
 		header:SetPoint("BOTTOMLEFT", scrollBox, "TOPLEFT", places[i].x, 0)
-		header:SetSize(places[i].width, HEADER_HEIGHT)
+		header:SetSize(places[i].width, m.headerHeight)
 		header.column = column
-		header.text:SetJustifyH(left and "LEFT" or "RIGHT")
+		header.text:SetJustifyH(left and "LEFT" or (column.center and "CENTER" or "RIGHT"))
 		-- A sorted column's name is in the color of its place in the sort, with an arrow.
 		local title = type(column.header) == "function" and column.header() or column.header
 		local place, order = sortPlace(column.key)
@@ -753,9 +819,9 @@ local function inView(rows)
 	-- The sale rate's bounds, in percent, only with TSM there to say the rate.
 	local rated = ns.Prices.HasSaleRate()
 	local rateMin, rateMax = rated and ns.db.recipesRateMin or nil, rated and ns.db.recipesRateMax or nil
-	-- Whether the row passes Only profitable, the lowest net profit and the sale
-	-- rate's bounds, by the numbers as the list shows them. A recipe with no net
-	-- profit or no sale rate to go by is left out by the filter that asks about it.
+	local sellFilter = ns.db.recipesSellTo
+	-- Whether the row passes Only profitable, the lowest net profit, the sale
+	-- rate's bounds, and Sell to filter, by the numbers as the list shows them.
 	local function passes(row)
 		if profitable and not (row.net and row.net >= 0.5) then return false end
 		if netMin and not (row.net and math.floor(row.net + 0.5) >= netMin) then return false end
@@ -764,6 +830,7 @@ local function inView(rows)
 			local percent = math.floor(row.saleRate * 100 + 0.5)
 			if (rateMin and percent < rateMin) or (rateMax and percent > rateMax) then return false end
 		end
+		if sellFilter and sellMethodOf(row) ~= sellFilter then return false end
 		return true
 	end
 	for _, row in ipairs(rows) do
@@ -816,10 +883,16 @@ local function currentView()
 end
 
 -- The heatmap in place of the list, filling the list's box.
+local function heatmapSize()
+	local w = (inset and inset:GetWidth() or (WIDTH - 2 * (SIDE - 4))) - 2 * INSET_PAD
+	local h = (inset and inset:GetHeight() or (HEIGHT - INSET_TOP - 32)) - 2 * INSET_PAD
+	return math.max(200, w), math.max(120, h)
+end
+
 local function createHeatmap()
-	heatmap = ns.Heatmap.Create(frame, WIDTH - 2 * (SIDE - 4) - 2 * INSET_PAD,
-		HEIGHT - INSET_TOP - 32 - 2 * INSET_PAD, AllRecipesWindow.Render)
-	heatmap:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", INSET_PAD, -INSET_PAD)
+	local w, h = heatmapSize()
+	heatmap = ns.Heatmap.Create(pane, w, h, AllRecipesWindow.Render)
+	heatmap:SetPoint("TOPLEFT", inset, "TOPLEFT", INSET_PAD, -INSET_PAD)
 end
 
 -- Draws the heatmap of the recipes in `list`, or says why there's none.
@@ -828,7 +901,13 @@ local function renderHeatmap(list, view, anyPrice)
 		footer:SetText(Color("muted", "Prices: " .. ns.Prices.SourceLabel()))
 		return showInstead(NO_TREND)
 	end
-	if not heatmap then createHeatmap() end
+	if not heatmap then
+		createHeatmap()
+	elseif ns.Heatmap.Resize then
+		ns.Heatmap.Resize(heatmapSize())
+	elseif heatmap.SetSize then
+		heatmap:SetSize(heatmapSize())
+	end
 	local tsm = ns.Prices.TrendSource() == "tsm"
 	local shown, left = ns.Heatmap.Draw(list, view)
 	local parts = { format("%s %s", BreakUpLargeNumbers(shown), view == "materials" and "materials" or "items") }
@@ -849,8 +928,10 @@ end
 
 function AllRecipesWindow.Render()
 	refreshQueued = false
-	if not (frame and frame:IsShown()) then return end
-	enforceMaxColumns()
+	if not isActive() then return end
+	if host and ns.BestCraftsList and ns.BestCraftsList.SetHostTitle then
+		ns.BestCraftsList.SetHostTitle("All recipes")
+	end
 	local view = currentView()
 	local listed = view == "list"
 	for _, part in ipairs(listParts) do part:SetShown(listed) end
@@ -896,14 +977,14 @@ local function renderWhenIdle()
 end
 
 local function refresh()
-	if refreshQueued or not (frame and frame:IsShown()) then return end
+	if refreshQueued or not isActive() then return end
 	refreshQueued = true
 	C_Timer.After(REFRESH_DELAY, renderWhenIdle)
 end
 
 -- Pricing moved on: how far it is, then the list once every recipe is priced.
 local function onPriced(pricing)
-	if not (frame and frame:IsShown()) then return end
+	if not isActive() then return end
 	if pricing.finished then
 		AllRecipesWindow.Render()
 	else
@@ -960,11 +1041,11 @@ end
 
 -- Retail: the expansion and rank dropdowns, left of the profession's.
 local function createRetailDropdowns()
-	expansionDropdown = CreateFrame("DropdownButton", nil, frame, "WowStyle1DropdownTemplate")
+	expansionDropdown = CreateFrame("DropdownButton", nil, pane, "WowStyle1DropdownTemplate")
 	expansionDropdown:SetWidth(EXPANSION_WIDTH)
 	expansionDropdown:SetPoint("RIGHT", professionDropdown, "LEFT", -8, 0)
 	expansionDropdown:SetupMenu(expansionMenu)
-	rankDropdown = CreateFrame("DropdownButton", nil, frame, "WowStyle1DropdownTemplate")
+	rankDropdown = CreateFrame("DropdownButton", nil, pane, "WowStyle1DropdownTemplate")
 	rankDropdown:SetWidth(RANK_WIDTH)
 	rankDropdown:SetPoint("RIGHT", expansionDropdown, "LEFT", -8, 0)
 	rankDropdown:SetupMenu(rankMenu)
@@ -1005,17 +1086,18 @@ local function showFilterTip(self)
 end
 
 -- How many filters are on, for the Filters button: Only profitable, the lowest
--- net profit, and the sale rate's two bounds as one (they only count with TSM).
+-- net profit, the sale rate's two bounds as one, and Sell to.
 local function filtersOn()
 	local count = 0
 	if ns.db.recipesProfitable then count = count + 1 end
 	if ns.db.recipesMinNet then count = count + 1 end
 	if ns.Prices.HasSaleRate() and (ns.db.recipesRateMin or ns.db.recipesRateMax) then count = count + 1 end
+	if ns.db.recipesSellTo then count = count + 1 end
 	return count
 end
 
 -- The Filters button says how many filters are on, and the filters' box has the
--- sale rate's line only with TSM there to say the rate.
+-- sale rate's line only when a sale rate source is available.
 drawFilters = function()
 	local count = filtersOn()
 	filtersButton:SetText(count > 0 and format("Filters (%d)", count) or "Filters")
@@ -1024,6 +1106,14 @@ drawFilters = function()
 		rateParts[1]:SetText(ns.Prices.SaleRateSource() == "tsm" and "TSM Sale Rate" or "Your Sale Rate")
 	end
 	for _, part in ipairs(rateParts) do part:SetShown(rated) end
+	if sellLabel and sellDropdown then
+		local row = rated and 3 or 2
+		sellLabel:ClearAllPoints()
+		sellLabel:SetPoint("TOPLEFT", FILTERS_PAD, -FILTERS_PAD - row * FILTER_LINE - 5)
+		sellDropdown:ClearAllPoints()
+		sellDropdown:SetPoint("LEFT", filtersBox, "TOPLEFT", FILTER_BOX_X - 4, -FILTERS_PAD - row * FILTER_LINE - 11)
+		if sellDropdown.GenerateMenu then sellDropdown:GenerateMenu() end
+	end
 	filtersBox:SetHeight(rated and FILTERS_HEIGHT or FILTERS_HEIGHT - FILTER_LINE)
 end
 
@@ -1083,6 +1173,7 @@ local function showFilters()
 	netBoxes[3]:SetText(net and tostring(net % 100) or "")
 	rateMinBox:SetText(ns.db.recipesRateMin and tostring(ns.db.recipesRateMin) or "")
 	rateMaxBox:SetText(ns.db.recipesRateMax and tostring(ns.db.recipesRateMax) or "")
+	if sellDropdown and sellDropdown.GenerateMenu then sellDropdown:GenerateMenu() end
 end
 
 -- The box's first two lines: Only profitable, and the lowest net profit in gold,
@@ -1147,19 +1238,42 @@ local function createRateFilters()
 	rateParts = { rateLabel, rateMinBox, toText, rateMaxBox, percentText }
 end
 
+local function sellFilterMenu(_, root)
+	for _, choice in ipairs({
+		{ false, "Any" },
+		{ "ah", "Auction House" },
+		{ "vendor", "Vendor" },
+		{ "disenchant", "Disenchant" },
+	}) do
+		local mode, label = choice[1], choice[2]
+		root:CreateRadio(label, function() return (ns.db.recipesSellTo or false) == mode end, function()
+			ns.db.recipesSellTo = mode
+			drawFilters()
+			AllRecipesWindow.Render()
+		end)
+	end
+end
+
+local function createSellFilter()
+	sellLabel = filterText("Sell to")
+	sellDropdown = CreateFrame("DropdownButton", nil, filtersBox, "WowStyle1DropdownTemplate")
+	sellDropdown:SetWidth(148)
+	sellDropdown:SetupMenu(sellFilterMenu)
+end
+
 -- The Filters button right of the search box, and the box it opens under it:
--- Only profitable, the lowest net profit, and the lowest and highest TSM sale
--- rate, with a button that clears them all. The filters are remembered.
+-- Only profitable, the lowest net profit, the sale rate bounds, and Sell to,
+-- with a button that clears them all. The filters are remembered.
 local function createFilters()
-	filtersButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+	filtersButton = CreateFrame("Button", nil, pane, "UIPanelButtonTemplate")
 	filtersButton:SetSize(FILTERS_BUTTON_WIDTH, 22)
-	filtersButton:SetPoint("LEFT", searchBox, "RIGHT", 12, 0)
+	filtersButton:SetPoint("LEFT", searchBox, "RIGHT", 10, 0)
 	filtersButton:SetScript("OnClick", function()
 		if columnsBox then columnsBox:Hide() end
 		filtersBox:SetShown(not filtersBox:IsShown())
 	end)
 
-	columnsButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+	columnsButton = CreateFrame("Button", nil, pane, "UIPanelButtonTemplate")
 	columnsButton:SetSize(COLUMNS_BUTTON_WIDTH, 22)
 	columnsButton:SetPoint("LEFT", filtersButton, "RIGHT", 6, 0)
 	columnsButton:SetText("Columns")
@@ -1167,13 +1281,12 @@ local function createFilters()
 	columnsButton:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		GameTooltip:SetText("Columns")
-		GameTooltip:AddLine(format("Choose up to %d extra columns to show alongside Item and Net Profit. You can also right-click any column header.",
-			MAX_OPTIONAL_COLUMNS), 1, 1, 1, true)
+		GameTooltip:AddLine("Choose which extra columns to show alongside Item and Net Profit. Resize the window wider if you turn on many columns. You can also right-click any column header.", 1, 1, 1, true)
 		GameTooltip:Show()
 	end)
 	columnsButton:SetScript("OnLeave", GameTooltip_Hide)
 
-	filtersBox = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+	filtersBox = CreateFrame("Frame", nil, pane, "BackdropTemplate")
 	filtersBox:SetSize(FILTERS_WIDTH, FILTERS_HEIGHT)
 	filtersBox:SetPoint("TOPLEFT", filtersButton, "BOTTOMLEFT", 0, -2)
 	filtersBox:SetFrameStrata("DIALOG")
@@ -1185,6 +1298,7 @@ local function createFilters()
 
 	createProfitFilters()
 	createRateFilters()
+	createSellFilter()
 
 	local clear = CreateFrame("Button", nil, filtersBox, "UIPanelButtonTemplate")
 	clear:SetSize(80, 22)
@@ -1193,6 +1307,7 @@ local function createFilters()
 	clear:SetScript("OnClick", function()
 		ns.db.recipesProfitable, ns.db.recipesMinNet = false, false
 		ns.db.recipesRateMin, ns.db.recipesRateMax = false, false
+		ns.db.recipesSellTo = false
 		showFilters()
 		AllRecipesWindow.Render()
 	end)
@@ -1202,51 +1317,61 @@ local function createFilters()
 end
 
 local function createList()
-	scrollBox = CreateFrame("Frame", nil, frame, "WowScrollBoxList")
-	scrollBox:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", INSET_PAD, -(INSET_PAD + HEADER_HEIGHT))
-	scrollBox:SetPoint("BOTTOMRIGHT", frame.Inset, "BOTTOMRIGHT", -SCROLLBAR_ROOM, INSET_PAD)
-	local scrollBar = CreateFrame("EventFrame", nil, frame, "MinimalScrollBar")
+	local m = hostMetrics()
+	scrollBox = CreateFrame("Frame", nil, pane, "WowScrollBoxList")
+	scrollBox:SetPoint("TOPLEFT", inset, "TOPLEFT", INSET_PAD, -(INSET_PAD + m.headerHeight))
+	scrollBox:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -SCROLLBAR_ROOM, INSET_PAD)
+	local scrollBar = CreateFrame("EventFrame", nil, pane, "MinimalScrollBar")
 	scrollBar:SetPoint("TOPLEFT", scrollBox, "TOPRIGHT", 6, 0)
 	scrollBar:SetPoint("BOTTOMLEFT", scrollBox, "BOTTOMRIGHT", 6, 0)
-	local view = CreateScrollBoxListLinearView()
-	view:SetElementExtent(ROW_HEIGHT)
-	view:SetElementInitializer("Button", drawRow)
-	ScrollUtil.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, view)
+	scrollView = CreateScrollBoxListLinearView()
+	scrollView:SetElementExtent(m.rowHeight)
+	scrollView:SetElementInitializer("Button", drawRow)
+	ScrollUtil.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, scrollView)
 
-	local headerBar = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
+	headerBar = pane:CreateTexture(nil, "BACKGROUND", nil, 1)
 	headerBar:SetPoint("BOTTOMLEFT", scrollBox, "TOPLEFT", 0, 0)
 	headerBar:SetPoint("BOTTOMRIGHT", scrollBox, "TOPRIGHT", 0, 0)
-	headerBar:SetHeight(HEADER_HEIGHT)
+	headerBar:SetHeight(m.headerHeight)
 	headerBar:SetColorTexture(0, 0, 0, 0.5)
 	listParts = { scrollBox, scrollBar, headerBar, columnsButton }
 
-	empty = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	empty = pane:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	empty:SetPoint("CENTER", scrollBox, "CENTER")
 	empty:SetWidth(WIDTH - 200)
 end
 
 local function create()
-	frame = CreateFrame("Frame", "CraftonomicsAllRecipes", UIParent, "ButtonFrameTemplate")
-	ButtonFrameTemplate_HidePortrait(frame)
-	frame:SetTitle("All recipes")
-	frame:SetSize(WIDTH, HEIGHT)
-	frame:SetPoint("CENTER")
-	frame:SetFrameStrata("HIGH")
-	frame:SetToplevel(true)
-	frame:SetMovable(true)
-	frame:SetClampedToScreen(true)
-	frame:EnableMouse(true)
-	frame:RegisterForDrag("LeftButton")
-	frame:SetScript("OnDragStart", frame.StartMoving)
-	frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
-	frame:Hide()
-	tinsert(UISpecialFrames, "CraftonomicsAllRecipes")
-	frame.Inset:ClearAllPoints()
-	frame.Inset:SetPoint("TOPLEFT", SIDE - 4, -INSET_TOP)
-	frame.Inset:SetPoint("BOTTOMRIGHT", -(SIDE - 4), 32)
+	host = ns.BestCraftsList and ns.BestCraftsList.HostFrame and ns.BestCraftsList.HostFrame() or nil
+	if host then
+		frame = host.frame
+		pane = host.pane
+		inset = host.inset
+	else
+		frame = CreateFrame("Frame", "CraftonomicsAllRecipes", UIParent, "ButtonFrameTemplate")
+		ButtonFrameTemplate_HidePortrait(frame)
+		frame:SetTitle("All recipes")
+		frame:SetSize(WIDTH, HEIGHT)
+		frame:SetPoint("CENTER")
+		frame:SetFrameStrata("HIGH")
+		frame:SetToplevel(true)
+		frame:SetMovable(true)
+		frame:SetClampedToScreen(true)
+		frame:EnableMouse(true)
+		frame:RegisterForDrag("LeftButton")
+		frame:SetScript("OnDragStart", frame.StartMoving)
+		frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+		frame:Hide()
+		tinsert(UISpecialFrames, "CraftonomicsAllRecipes")
+		frame.Inset:ClearAllPoints()
+		frame.Inset:SetPoint("TOPLEFT", SIDE - 4, -INSET_TOP)
+		frame.Inset:SetPoint("BOTTOMRIGHT", -(SIDE - 4), 32)
+		pane = frame
+		inset = frame.Inset
+	end
 
-	searchBox = CreateFrame("EditBox", nil, frame, "SearchBoxTemplate")
-	searchBox:SetSize(175, 20)
+	searchBox = CreateFrame("EditBox", nil, pane, "SearchBoxTemplate")
+	searchBox:SetSize(165, 20)
 	searchBox:SetPoint("TOPLEFT", SIDE + 6, -(FILTERS_TOP + 2))
 	searchBox:SetAutoFocus(false)
 	-- The template's own fonts are smaller than the rest of the window's text.
@@ -1257,50 +1382,116 @@ local function create()
 	end
 	searchBox:HookScript("OnTextChanged", refresh)
 
-	professionDropdown = CreateFrame("DropdownButton", nil, frame, "WowStyle1DropdownTemplate")
-	professionDropdown:SetWidth(160)
-	professionDropdown:SetPoint("TOPRIGHT", -SIDE, -FILTERS_TOP)
+	professionDropdown = CreateFrame("DropdownButton", nil, pane, "WowStyle1DropdownTemplate")
+	professionDropdown:SetWidth(155)
+	if host and host.textSizeDropdown then
+		professionDropdown:SetPoint("RIGHT", host.textSizeDropdown, "LEFT", -8, 0)
+	else
+		professionDropdown:SetPoint("TOPRIGHT", -SIDE, -FILTERS_TOP)
+	end
 	professionDropdown:SetupMenu(professionMenu)
 	if ns.QUALITY_CRAFTING then createRetailDropdowns() end
 
 	createFilters()
 	createList()
 
-	viewDropdown = CreateFrame("DropdownButton", nil, frame, "WowStyle1DropdownTemplate")
+	viewDropdown = CreateFrame("DropdownButton", nil, pane, "WowStyle1DropdownTemplate")
 	viewDropdown:SetWidth(VIEW_WIDTH)
-	viewDropdown:SetPoint("BOTTOMRIGHT", -SIDE, 5)
+	viewDropdown:SetPoint("BOTTOMRIGHT", host and -(SIDE + 12) or -SIDE, 5)
 	viewDropdown:SetupMenu(viewMenu)
 
-	footer = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	footer = pane:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	footer:SetPoint("BOTTOMLEFT", SIDE + 4, 10)
 
-	local info = CreateFrame("Button", nil, frame)
+	local info = CreateFrame("Button", nil, pane)
 	info:SetSize(20, 20)
 	info:SetPoint("LEFT", footer, "RIGHT", 6, 0)
 	info:SetNormalTexture(INFO_ICON)
 	info:SetScript("OnEnter", showNote)
 	info:SetScript("OnLeave", GameTooltip_Hide)
 
-	-- Item names arrive from the game after first use.
-	frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
-	frame:SetScript("OnEvent", function(_, _, itemID)
-		if ns.AllRecipes.ItemArrived(itemID) then refresh() end
-	end)
-	-- Only the packed recipes stay when it closes. Hidden with the whole interface
-	-- (Alt+Z, a cinematic), it's still open and keeps them.
-	frame:SetScript("OnHide", function()
-		if frame:IsShown() then return end
-		filtersBox:Hide()
-		if columnsBox then columnsBox:Hide() end
-		ns.Heatmap.Hide()
-		ns.AllRecipes.Release()
-		scrollBox:SetDataProvider(CreateDataProvider({}))
-		GameTooltip:Hide()
-	end)
+	if not host then
+		-- Item names arrive from the game after first use.
+		frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+		frame:SetScript("OnEvent", function(_, _, itemID)
+			if ns.AllRecipes.ItemArrived(itemID) then refresh() end
+		end)
+		-- Only the packed recipes stay when it closes. Hidden with the whole interface
+		-- (Alt+Z, a cinematic), it's still open and keeps them.
+		frame:SetScript("OnHide", function()
+			if frame:IsShown() then return end
+			AllRecipesWindow.OnHostHidden()
+		end)
+	end
 end
 
--- Opens the window and prices every recipe again, at the prices of this moment.
+function AllRecipesWindow.OnItemReceived(itemID)
+	if ns.AllRecipes and ns.AllRecipes.ItemArrived and ns.AllRecipes.ItemArrived(itemID) then refresh() end
+end
+
+function AllRecipesWindow.OnHostFontChanged(m)
+	if not (frame and scrollBox) then return end
+	m = m or hostMetrics()
+	if headerBar then headerBar:SetHeight(m.headerHeight) end
+	scrollBox:ClearAllPoints()
+	scrollBox:SetPoint("TOPLEFT", inset, "TOPLEFT", INSET_PAD, -(INSET_PAD + m.headerHeight))
+	scrollBox:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -SCROLLBAR_ROOM, INSET_PAD)
+	if scrollView and scrollView.SetElementExtent then scrollView:SetElementExtent(m.rowHeight) end
+	if scrollBox.FullUpdate and ScrollBoxConstants then
+		pcall(scrollBox.FullUpdate, scrollBox, ScrollBoxConstants.UpdateImmediately)
+	end
+end
+
+function AllRecipesWindow.OnHostResized()
+	if not isActive() then return end
+	if currentView() == "list" then
+		drawHeaders()
+		refresh()
+	else
+		AllRecipesWindow.Render()
+	end
+end
+
+function AllRecipesWindow.OnTabDeactivated()
+	if filtersBox then filtersBox:Hide() end
+	if columnsBox then columnsBox:Hide() end
+	ns.Heatmap.Hide()
+	GameTooltip:Hide()
+end
+
+function AllRecipesWindow.OnHostHidden()
+	if filtersBox then filtersBox:Hide() end
+	if columnsBox then columnsBox:Hide() end
+	ns.Heatmap.Hide()
+	if ns.AllRecipes and ns.AllRecipes.Release then ns.AllRecipes.Release() end
+	if scrollBox then scrollBox:SetDataProvider(CreateDataProvider({})) end
+	GameTooltip:Hide()
+end
+
+function AllRecipesWindow.OnTabActivated()
+	if not frame then create() end
+	AllRecipesWindow.OnHostFontChanged(hostMetrics())
+	ns.Heatmap.Reset()
+	if ns.BestCraftsList and ns.BestCraftsList.SetHostTitle then
+		ns.BestCraftsList.SetHostTitle("All recipes")
+	end
+	if ns.AllRecipes and ns.AllRecipes.Rows and ns.AllRecipes.Rows() then
+		AllRecipesWindow.Render()
+	else
+		footer:SetText(Color("muted", "Prices: " .. ns.Prices.SourceLabel()))
+		showInstead(format(PRICING, 0))
+		ns.AllRecipes.Price(onPriced)
+		AllRecipesWindow.Render()
+	end
+end
+
+-- Opens the window (or switches to the All recipes tab in the shared window)
+-- and prices every recipe again, at the prices of this moment.
 function AllRecipesWindow.Show()
+	if ns.BestCraftsList and ns.BestCraftsList.ShowTab then
+		ns.BestCraftsList.ShowTab("allRecipes")
+		return
+	end
 	if not frame then create() end
 	ns.Heatmap.Reset()
 	frame:Show()
@@ -1312,6 +1503,14 @@ function AllRecipesWindow.Show()
 end
 
 function AllRecipesWindow.Toggle()
+	if ns.BestCraftsList and ns.BestCraftsList.ShowTab then
+		if ns.BestCraftsList.IsShown() and ns.BestCraftsList.ActiveTab() == "allRecipes" then
+			ns.BestCraftsList.Hide()
+		else
+			ns.BestCraftsList.ShowTab("allRecipes")
+		end
+		return
+	end
 	if frame and frame:IsShown() then
 		frame:Hide()
 	else

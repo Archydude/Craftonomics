@@ -582,6 +582,15 @@ function Heatmap.Reset()
 	wipe(skips)
 end
 
+-- Resizes the map box when the shared window is resized.
+function Heatmap.Resize(width, height)
+	if not frame then return end
+	mapWidth = math.max(100, width)
+	mapHeight = math.max(60, height - BAR_HEIGHT)
+	frame:SetSize(mapWidth, mapHeight + BAR_HEIGHT)
+	if map then map:SetSize(mapWidth, mapHeight) end
+end
+
 -- What the colors mean, at the right of the line above the map: a square for
 -- each of a few trends, from -50% to +50%.
 local function createKey()

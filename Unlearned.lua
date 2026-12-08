@@ -338,6 +338,21 @@ function Unlearned.PriceRow(recipeID)
 		end
 	end
 
+	local disposal, craftTime, profitPerSec, effectiveProfit, effectiveTime
+	if ns.CraftMetrics then
+		disposal = link and ns.CraftMetrics.Disposal({
+			link = link,
+			itemID = entry.itemID,
+			made = entry.made,
+			sale = sale,
+			saleInfo = saleInfo,
+		}) or nil
+		local isDE = disposal and disposal.method == "disenchant" or false
+		craftTime = ns.CraftMetrics.TotalTime(recipeID, entry.materials, entry.made, true, isDE)
+		profitPerSec, effectiveProfit, effectiveTime = ns.CraftMetrics.ProfitPerSec(
+			profit, cost, nil, disposal, craftTime)
+	end
+
 	local row = {
 		profit = profit,
 		cost = cost,
@@ -345,8 +360,13 @@ function Unlearned.PriceRow(recipeID)
 		sale = sale,
 		saleInfo = saleInfo,
 		deValue = deValue,
+		disposal = disposal,
+		craftTime = craftTime,
+		profitPerSec = profitPerSec,
+		effectiveProfit = effectiveProfit,
+		effectiveTime = effectiveTime,
 		output = link and { itemID = entry.itemID, link = link } or nil,
-		entry = { schematic = { quantityMin = entry.made, quantityMax = entry.made } },
+		entry = { recipeID = recipeID, schematic = { quantityMin = entry.made, quantityMax = entry.made } },
 		skillup = skillup,
 	}
 	priceCache[recipeID] = { row = row, at = now }
