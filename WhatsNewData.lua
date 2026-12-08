@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.37.0",
+	version = "5.37.1",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.37.1",
+			"|cffffd100Fixed WoW Forever auction house scanning (\"The game hasn't said which realm this is yet\") and saved-TSM realm keys:|r WoW Forever returns empty |cffffd100GetNormalizedRealmName()|r/|cffffd100GetRealmName()|r because characters use regional surnames; |cffffd100PriceScan|r and |cffffd100SavedPrices|r now resolve the active Forever ruleset via |cffffd100C_GameRules.IsGameRuleActive|r (|cffffd100Normal|r, |cffffd100PvP|r, |cffffd100Roleplay|r, |cffffd100RoleplayPvP|r, |cffffd100Hardcore|r + faction / |cffffd100Neutral|r), keeping each ruleset's auction house isolated and automatically migrating existing legacy |cffffd100-Alliance|r/|cffffd100-Horde|r scans and 60-day history on first load.",
+		},
 		{ "5.37.0",
 			"|cffffd100Crafting Station column & tooltips in My crafts and All recipes:|r added a sortable |cffffd100|cffffd100Station|r|r column (optional via |cffffd100Columns|r) and |cffffd100Station|r row tooltip line showing required crafting stations and locations (such as |cffffd100Cooking Fire|r, |cffffd100Anvil|r, |cffffd100Master Forge|r, |cffffd100Fermenter|r, |cffffd100Sewing Machine|r, |cffffd100Spinning Wheel|r, |cffffd100Loom|r, |cffffd100Moonwell|r, or Retail crafting tables) while excluding tools carried in your bags. Station icons pull directly from each craftable campfire/portable station item's real in-game icon when one exists, with curated fallbacks for world-only stations, and tightened |cffffd100Station|r, |cffffd100Profession|r, and WoW Forever |cffffd100Profit/s|r column widths so long names and two-coin |cffffd100/s|r amounts don't clip.",
 		},
@@ -38,10 +41,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "5.34.3",
 			"|cffffd100Fixed WoW Forever starter recipe required skill levels:|r auto-learned starter recipes (like Linen Bandage, Rough Dynamite, Bolt of Linen Cloth, Rough Sharpening Stone, and Novice's Practice Wand) now correctly show skill |cffffd1001|r instead of their yellow threshold in |cffffd100All recipes|r and |cffffd100Unlearned|r.",
-		},
-		{ "5.34.2",
-			"|cffffd100Built-in trainer recipe required skills (WoW Forever):|r baked 504 trainer recipe required skills directly into Craftonomics' built-in WoW Forever data so |cffffd100All recipes|r and |cffffd100Unlearned|r show orange required skill levels without needing |cffffd100All The Things|r installed, and removed the runtime All The Things skill lookup.",
-			"|cffffd100Fixed |cffffd100ADDON_ACTION_FORBIDDEN|r on Bank open (|cffffd100PurchaseBankTab|r) after using the AH:|r cleared insecure |cffffd100AuctionHouseFrame.displayMode|r (and |cffffd100selectedTab|r on AH close) taint after Craftonomics drives Blizzard's Auction House tabs, and removed unnecessary |cffffd100ProfessionsFrame:Refresh()|r / |cffffd100SetTab()|r calls that could trigger protected UIPanel positioning from addon code.",
 		},
 	},
 })

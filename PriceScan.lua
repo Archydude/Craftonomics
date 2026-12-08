@@ -73,20 +73,47 @@ local function bucketKind(isNeutral)
 	return (not ns.QUALITY_CRAFTING and isNeutral) and "neutral" or "faction"
 end
 
+-- WoW Forever (regional unique names) has no classic realm names; its auction
+-- houses are partitioned by ruleset + faction instead of realm + faction.
+local function foreverRuleset()
+	local rules = C_GameRules and C_GameRules.IsGameRuleActive
+	local ids = Enum and Enum.GameRule
+	if rules and ids then
+		local function active(id) return id ~= nil and rules(id) end
+		local rp, pvp = active(ids.RPRuleset), active(ids.PvPRuleset)
+		if active(ids.HardcoreRuleset) then return "Hardcore" end
+		if rp and pvp then return "RoleplayPvP" end
+		if rp then return "Roleplay" end
+		if pvp then return "PvP" end
+	end
+	return "Normal"
+end
+
 -- This realm's name for the save: connected realms share an auction house, so
 -- they share the first of their names. Where factions have their own auction
--- house (not Retail), the faction or "Neutral" is part of it.
+-- house (not Retail), the faction or "Neutral" is part of it. On WoW Forever,
+-- where GetNormalizedRealmName/GetRealmName are empty, the active ruleset is
+-- used so Normal, PvP, RP, and Hardcore scans stay cleanly separated.
 local function realmName(isNeutral)
 	local here = GetNormalizedRealmName()
 	if not here or here == "" then here = (GetRealmName() or ""):gsub("[%s%-]", "") end
-	if not here or here == "" then return end
-	local first = here
-	for _, name in ipairs(GetAutoCompleteRealms() or {}) do
-		name = name:gsub("[%s%-]", "")
-		if name < first then first = name end
+	local isForever = not ns.QUALITY_CRAFTING
+		and ((WOW_PROJECT_CAMELOT and WOW_PROJECT_ID == WOW_PROJECT_CAMELOT) or here == "")
+	local first
+	if isForever then
+		first = foreverRuleset()
+	else
+		if not here or here == "" then return end
+		first = here
+		for _, name in ipairs(GetAutoCompleteRealms() or {}) do
+			name = name:gsub("[%s%-]", "")
+			if name ~= "" and name < first then first = name end
+		end
 	end
 	if not ns.QUALITY_CRAFTING then
-		first = first .. "-" .. (isNeutral and "Neutral" or (UnitFactionGroup("player") or ""))
+		local suffix = isNeutral and "Neutral" or (UnitFactionGroup("player") or "")
+		if suffix == "" then return end
+		first = first .. "-" .. suffix
 	end
 	return first
 end
@@ -114,6 +141,15 @@ local function loadBucket(isNeutral)
 	if not realm then return nil end
 	CraftonomicsDB.scanPrices = CraftonomicsDB.scanPrices or {}
 	local save = CraftonomicsDB.scanPrices[realm]
+	if not save and not ns.QUALITY_CRAFTING then
+		local suffix = kind == "neutral" and "Neutral" or (UnitFactionGroup("player") or "")
+		local legacyKey = suffix ~= "" and ("-" .. suffix) or nil
+		if legacyKey and CraftonomicsDB.scanPrices[legacyKey] then
+			save = CraftonomicsDB.scanPrices[legacyKey]
+			CraftonomicsDB.scanPrices[realm] = save
+			CraftonomicsDB.scanPrices[legacyKey] = nil
+		end
+	end
 	local prices, counts, days, history = {}, {}, {}, {}
 	if save and type(save.prices) == "string" then
 		for key, price, listed, day in save.prices:gmatch("([^,;]+),(%d+),(%d+),(%d+)") do

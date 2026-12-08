@@ -67,17 +67,20 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.37.0.zip` (Retail `12.1.5` / `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.37.1.zip` (Retail `12.1.5` / `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.37.0
+Craftonomics 5.37.1
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.37.1
+- **Fixed WoW Forever auction house scanning ("The game hasn't said which realm this is yet") and saved-TSM realm keys:** WoW Forever returns empty `GetNormalizedRealmName()`/`GetRealmName()` because characters use regional surnames; `PriceScan` and `SavedPrices` now resolve the active Forever ruleset via `C_GameRules.IsGameRuleActive` (`Normal`, `PvP`, `Roleplay`, `RoleplayPvP`, `Hardcore` + faction / `Neutral`), keeping each ruleset's auction house isolated and automatically migrating existing legacy `-Alliance`/`-Horde` scans and 60-day history on first load.
+
 5.37.0
 - **Crafting Station column & tooltips in My crafts and All recipes:** added a sortable **`Station`** column (optional via **Columns**) and **Station** row tooltip line showing required crafting stations and locations (such as `Cooking Fire`, `Anvil`, `Master Forge`, `Fermenter`, `Sewing Machine`, `Spinning Wheel`, `Loom`, `Moonwell`, or Retail crafting tables) while excluding tools carried in your bags. Station icons pull directly from each craftable campfire/portable station item's real in-game icon when one exists, with curated fallbacks for world-only stations, and tightened `Station`, `Profession`, and WoW Forever `Profit/s` column widths so long names and two-coin `/s` amounts don't clip.
 

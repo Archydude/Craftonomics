@@ -219,13 +219,28 @@ end
 -- The saves this character can price from, newest first (see usable).
 local sources
 
+local function isForeverRulesetRealm()
+	if WOW_PROJECT_CAMELOT and WOW_PROJECT_ID == WOW_PROJECT_CAMELOT then return true end
+	if ns.QUALITY_CRAFTING then return false end
+	local norm = GetNormalizedRealmName and GetNormalizedRealmName()
+	local raw = GetRealmName and GetRealmName()
+	return (not norm or norm == "") and (not raw or raw == "")
+end
+
+local function currentRealmKey(me)
+	if isForeverRulesetRealm() then return realmKey(tsmRealm()) end
+	local r = (me and me.realm) or (GetNormalizedRealmName and GetNormalizedRealmName())
+	if r == "" then r = GetRealmName and GetRealmName() or nil end
+	return realmKey(r)
+end
+
 -- Every save under MAX_DAYS old, newest first: { saved = the save, home = whether
 -- it's from this realm or one connected to it, map = its prices once unpacked }.
 -- Gear only uses saves from home; materials sell across the region.
 local function usable()
 	if sources then return sources end
-	local here = realmKey(GetNormalizedRealmName())
-	if not here then return {} end
+	local here = currentRealmKey()
+	if not here or here == "" then return {} end
 	local home = { [here] = true }
 	for _, realm in ipairs(GetAutoCompleteRealms() or {}) do home[realmKey(realm)] = true end
 	local list = {}
@@ -506,7 +521,7 @@ end
 local function finish(items, lines, count, choice, noList)
 	running = false
 	local me, myKey = ns.Ranks.Me()
-	local realm = realmKey(me and me.realm or GetNormalizedRealmName())
+	local realm = currentRealmKey(me)
 	local old = realm and saved[realm]
 	local shrank = old and old.items == choice and (old.count or 0) > 0 and count < old.count * SHRINK_LIMIT
 	local seconds = math.floor(GetTime() - startedAt + 0.5)
@@ -634,7 +649,7 @@ function SavedPrices.Save(fromOptions)
 	if not (saved and ns.db.saveTSMPrices and ns.db.provider ~= "auctionator" and tsmLoaded()) then return end
 	if not fromOptions and wantedCount == 0 then
 		local me = ns.Ranks.Me()
-		local realm = realmKey(me and me.realm or GetNormalizedRealmName())
+		local realm = currentRealmKey(me)
 		local old = realm and saved[realm]
 		if old and old.matSource == ns.db.matSource and old.saleSource == ns.db.saleSource
 			and old.items == ns.db.saveItems and (old.count or 0) > 0
