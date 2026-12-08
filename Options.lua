@@ -730,6 +730,12 @@ function Options.Create()
 		"Its return and sale rate show under it as Best craft's return and Best craft's sale rate say.\n\n" ..
 		"Not on recipes with no price for what they make or for one of their materials, or that make an item " ..
 		"that's bound when picked up" .. (quality and "." or ", or on enchanting formulas: an enchant makes nothing to sell."))
+	if not quality then
+		checkbox("tipWaylaidCrate", "Show Waylaid Crate fill cost",
+			"On WoW Forever Waylaid Crate tooltips: shows the cheapest accepted material fill (for example 20x Light " ..
+			"Leather vs 40x Linen Cloth), using your crafting strategy for crafted materials like bolts, bars, and parts. " ..
+			"Hold Shift to compare every accepted option sorted cheapest first.")
+	end
 	checkbox("priceTooltip", "Show saved TSM prices",
 		"On characters without TSM that use TSM prices saved by another character (see Save TSM prices for alts, " ..
 		"on the main page): one line with the item's price, as Craftonomics prices it, and whose " ..

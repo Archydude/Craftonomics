@@ -1,5 +1,8 @@
 # Changelog
 
+## 5.38.0
+- **Waylaid Crate fill cost tooltips (WoW Forever, optional — off by default):** added **Show Waylaid Crate fill cost** under **Options → Craftonomics → Tooltips** (WoW Forever only). Hovering any of the 30 WoW Forever Waylaid Crates (`Apprentice` through `Artisan` — Herbs, Ore, Textiles, Curiosities, Fabrics, Ingots, Parts) highlights the cheapest accepted fill material and cost in green (following your crafting strategy with `(craft)` when crafting bolts, bars, or parts beats buying, plus `Crate + Cheapest Fill` when the crate has an AH price), and holding **Shift** expands all accepted fill options sorted cheapest first.
+
 ## 5.37.1
 - **Fixed WoW Forever auction house scanning ("The game hasn't said which realm this is yet") and saved-TSM realm keys:** WoW Forever returns empty `GetNormalizedRealmName()`/`GetRealmName()` because characters use regional surnames; `PriceScan` and `SavedPrices` now resolve the active Forever ruleset via `C_GameRules.IsGameRuleActive` (`Normal`, `PvP`, `Roleplay`, `RoleplayPvP`, `Hardcore` + faction / `Neutral`), keeping each ruleset's auction house isolated and automatically migrating existing legacy `-Alliance`/`-Horde` scans and 60-day history on first load.
 

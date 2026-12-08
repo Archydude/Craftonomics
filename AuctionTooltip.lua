@@ -177,12 +177,48 @@ end
 -- The game's number for recipe items: patterns, plans, schematics...
 local RECIPE_CLASS = Enum.ItemClass and Enum.ItemClass.Recipe or 9
 
+-- Evaluates accepted material fill options for a WoW Forever Waylaid Crate,
+-- sorted cheapest first (unpriced options last). Respects crafting strategy for
+-- crafted fill materials (bolts, bars, parts).
+local function waylaidOptions(itemID, db)
+	local defs = not ns.QUALITY_CRAFTING and ns.WAYLAID_CRATES and ns.WAYLAID_CRATES[itemID]
+	if not defs then return nil end
+	local strat = db.craftStrategy
+	local list = {}
+	for i, def in ipairs(defs) do
+		local matID, need = def[1], def[2]
+		local buy = ns.Prices and ns.Prices.Material and ns.Prices.Material(matID) or nil
+		local craft = ns.AllRecipes and ns.AllRecipes.CraftCost and ns.AllRecipes.CraftCost(matID) or nil
+		local unit, viaCraft = buy, false
+		if strat == "craft" and craft then
+			unit, viaCraft = craft, true
+		elseif strat == "cheapest" and craft and (not buy or craft < buy) then
+			unit, viaCraft = craft, true
+		elseif not unit and craft then
+			unit, viaCraft = craft, true
+		end
+		list[i] = {
+			itemID = matID,
+			qty = need,
+			total = unit and (unit * need) or nil,
+			crafted = viaCraft,
+			order = i,
+		}
+	end
+	table.sort(list, function(a, b)
+		if (a.total == nil) ~= (b.total == nil) then return a.total ~= nil end
+		if a.total ~= b.total and a.total ~= nil then return a.total < b.total end
+		return a.order < b.order
+	end)
+	return list
+end
+
 local function onItem(tooltip, data)
 	local db = ns.db
 	if not db or not C_AuctionHouse then return end
 	if not (db.tipVendorBuy or db.tipVendorSell or db.tipDisenchant or db.tipAuction or db.tipMarketValue
 		or db.tipCraftCost or db.tipCraftVsAH or db.tipDeposit or db.tipExpectedDeposit or db.tipSaleRate
-		or db.tipTrend or db.tipLowest or db.tipBestCraft or db.tipRecipe) then
+		or db.tipTrend or db.tipLowest or db.tipBestCraft or db.tipRecipe or db.tipWaylaidCrate) then
 		return
 	end
 	local itemID = data and data.id
@@ -218,9 +254,10 @@ local function onItem(tooltip, data)
 	if db.tipDisenchant and ns.Prices.Disenchant then
 		disenchant, disenchantFrom = ns.Prices.Disenchant(itemKey)
 	end
+	local waylaid = db.tipWaylaidCrate and waylaidOptions(itemID, db) or nil
 	-- Saved TSM prices already have their own line (Show saved TSM prices).
 	local ahPrice, from
-	if postable and (db.tipAuction or db.tipCraftVsAH) then ahPrice, from = ns.Prices.SaleFrom(itemKey, itemID) end
+	if postable and (db.tipAuction or db.tipCraftVsAH or waylaid) then ahPrice, from = ns.Prices.SaleFrom(itemKey, itemID) end
 	local price = (db.tipAuction and from ~= "saved") and ahPrice or nil
 	local marketValue, marketFrom
 	if postable and db.tipMarketValue then
@@ -278,7 +315,7 @@ local function onItem(tooltip, data)
 		recipe = ns.AllRecipes.Scroll(itemID)
 	end
 	if not (vendorBuy or vendorSell or disenchant or price or marketValue or showCraftCost or craftVsAH or list
-		or expectedDepositText or showRate or trend or lowest or best or recipe) then
+		or expectedDepositText or showRate or trend or lowest or best or recipe or waylaid) then
 		return
 	end
 
@@ -405,6 +442,47 @@ local function onItem(tooltip, data)
 				value = value .. " " .. ns.Color("muted", format("(%d/%d)", recipe.saleRateSold, recipe.saleRateTotal))
 			end
 			tooltip:AddDoubleLine(label, value, 0.53, 0.53, 0.53, 1, 1, 1)
+		end
+	end
+	if waylaid then
+		local bestFill = waylaid[1] and waylaid[1].total
+		local headVal = bestFill and ns.Color("profit", money(bestFill)) or ns.Color("muted", "no price")
+		tooltip:AddDoubleLine("  Waylaid Fill", headVal, 1, 0.82, 0, 1, 1, 1)
+		local showAll = IsShiftKeyDown()
+		local limit = showAll and #waylaid or 1
+		for index = 1, limit do
+			local opt = waylaid[index]
+			if opt then
+				local bestOpt = index == 1 and opt.total ~= nil
+				local name = ns.Format and ns.Format.ItemName and ns.Format.ItemName(opt.itemID)
+					or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(opt.itemID))
+				if not name then
+					if C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(opt.itemID) end
+					name = "Item " .. opt.itemID
+				elseif not bestOpt and ns.Format and ns.Format.RarityColored then
+					name = ns.Format.RarityColored(opt.itemID, name)
+				end
+				local text = format("%dx %s", opt.qty, name)
+				local label = "    " .. (bestOpt and ns.Color("profit", text) or text)
+				if opt.crafted then label = label .. " " .. ns.Color("muted", "(craft)") end
+				if showAll then
+					local val
+					if opt.total then
+						val = bestOpt and ns.Color("profit", money(opt.total)) or money(opt.total)
+					else
+						val = ns.Color("muted", "no price")
+					end
+					tooltip:AddDoubleLine(label, val, 0.85, 0.85, 0.85, 1, 1, 1)
+				elseif #waylaid > 1 then
+					tooltip:AddDoubleLine(label, ns.Color("muted", format("Shift: all %d", #waylaid)),
+						0.85, 0.85, 0.85, 0.53, 0.53, 0.53)
+				else
+					tooltip:AddLine(label, 0.85, 0.85, 0.85)
+				end
+			end
+		end
+		if bestFill and ahPrice and ahPrice > 0 then
+			tooltip:AddDoubleLine("    Crate + Cheapest Fill", money(ahPrice + bestFill), 0.53, 0.53, 0.53, 1, 1, 1)
 		end
 	end
 end

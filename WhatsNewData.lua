@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.37.1",
+	version = "5.38.0",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.38.0",
+			"|cffffd100Waylaid Crate fill cost tooltips (WoW Forever, optional — off by default):|r added |cffffd100Show Waylaid Crate fill cost|r under |cffffd100Options → Craftonomics → Tooltips|r (WoW Forever only). Hovering any of the 30 WoW Forever Waylaid Crates (|cffffd100Apprentice|r through |cffffd100Artisan|r — Herbs, Ore, Textiles, Curiosities, Fabrics, Ingots, Parts) highlights the cheapest accepted fill material and cost in green (following your crafting strategy with |cffffd100(craft)|r when crafting bolts, bars, or parts beats buying, plus |cffffd100Crate + Cheapest Fill|r when the crate has an AH price), and holding |cffffd100Shift|r expands all accepted fill options sorted cheapest first.",
+		},
 		{ "5.37.1",
 			"|cffffd100Fixed WoW Forever auction house scanning (\"The game hasn't said which realm this is yet\") and saved-TSM realm keys:|r WoW Forever returns empty |cffffd100GetNormalizedRealmName()|r/|cffffd100GetRealmName()|r because characters use regional surnames; |cffffd100PriceScan|r and |cffffd100SavedPrices|r now resolve the active Forever ruleset via |cffffd100C_GameRules.IsGameRuleActive|r (|cffffd100Normal|r, |cffffd100PvP|r, |cffffd100Roleplay|r, |cffffd100RoleplayPvP|r, |cffffd100Hardcore|r + faction / |cffffd100Neutral|r), keeping each ruleset's auction house isolated and automatically migrating existing legacy |cffffd100-Alliance|r/|cffffd100-Horde|r scans and 60-day history on first load.",
 		},
@@ -38,9 +41,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 			"|cffffd100Craftonomics tooltip header, indentation, and scan time:|r item tooltips now open with a |cffffd100|cffffd100Craftonomics|r|r title row showing the active price source's scan age on the right (turning red when stale) and indent all Craftonomics lines underneath. Works with |cffffd100Craftonomics' own scan|r, |cffffd100Auctionator|r (including live single-item updates), |cffffd100TSM|r (Desktop App download time), |cffffd100Saved TSM|r, and |cffffd100Freshest prices|r (matching whichever source won for that item).",
 			"|cffffd100Skill-up breakpoints on learned recipes (WoW Forever):|r Blizzard's profession window now shows the |cffffd100Skill-ups: yellow / green / grey|r line (with a hover breakdown tooltip and live skill-up chance) for learned recipes too, matching the |cffffd100Unlearned|r view.",
 			"|cffffd100Fixed WoW Forever smelting & trainer required skills:|r corrected 10 recipes whose required skill came from Retail/Cataclysm instead of WoW Forever (Smelt Tin |cffffd10065|r, Smelt Bronze |cffffd10065|r, Smelt Iron |cffffd100125|r, Smelt Gold |cffffd100155|r, Smelt Steel |cffffd100165|r, Smelt Mithril |cffffd100175|r, Smelt Truesilver |cffffd100230|r, Smelt Thorium |cffffd100250|r, Inlaid Mithril Cylinder Plans |cffffd100205|r, Gnomish Rocket Boots |cffffd100225|r) and added |cffffd100Smelt Azerothium|r (|cffffd100275|r).",
-		},
-		{ "5.34.3",
-			"|cffffd100Fixed WoW Forever starter recipe required skill levels:|r auto-learned starter recipes (like Linen Bandage, Rough Dynamite, Bolt of Linen Cloth, Rough Sharpening Stone, and Novice's Practice Wand) now correctly show skill |cffffd1001|r instead of their yellow threshold in |cffffd100All recipes|r and |cffffd100Unlearned|r.",
 		},
 	},
 })
