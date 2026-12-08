@@ -90,17 +90,19 @@ local COLUMNS = {
 	{ key = "cost", width = 112, goldWidth = 70, foreverWidth = 76, header = "Cost", sort = "cost" },
 	-- Starts hidden off WoW Forever, like Trend.
 	{ key = "returns", width = 56, header = "Return", sort = "returns", offByDefault = ns.QUALITY_CRAFTING },
-	{ key = "profitPerSec", width = 88, goldWidth = 66, foreverWidth = 78, header = "Profit/s", sort = "profitPerSec",
+	{ key = "profitPerSec", width = 92, goldWidth = 66, foreverWidth = 92, header = "Profit/s", sort = "profitPerSec",
 		offByDefault = true },
 	{ key = "sellMethod", width = 34, header = "Sell", sort = "sellMethod", center = true },
 	{ key = "profit", width = 112, goldWidth = 70, foreverWidth = 76, header = "Profit", sort = "profit", fixed = true },
 	{ key = "procs", width = 96, goldWidth = 56, header = "Procs", sort = "procs", needsProcs = true },
 	{ key = "plain", width = 112, goldWidth = 64, header = "No procs", sort = "plain", needsProcs = true },
+	{ key = "station", width = 132, header = "Station", sort = "station", left = true, offByDefault = true },
 	{ key = "crafter", width = 108, header = "Crafter", sort = "crafter", allCharacters = true, fixed = true },
 }
 local HEADER_TIPS = {
 	name = "Click to sort by name.",
 	crafter = "Which of your characters makes it. A character shows up here after opening Best crafts once.",
+	station = "Crafting station or location the recipe requires (such as Cooking Fire, Anvil, Forge, Fermenter, or a profession table). Excludes tools carried in your bags; shows - when craftable anywhere.",
 	sellMethod = "Recommended disposal method: Auction House, Vendor, or Disenchant (whichever pays most after fees).",
 	profitPerSec = "Craft profit divided by total crafting time in seconds. Under Craft myself or Cheapest way, includes intermediate crafting time; when Disenchant is recommended, uses Disenchant profit and cast time.",
 	saleEach = "What one of the crafted item sells for on the auction house, before fees. Useful for recipes that make more than one item per craft.",
@@ -243,6 +245,11 @@ local function sellMethodOf(row)
 	return nil
 end
 
+local function stationOf(row)
+	local recipeID = row and row.entry and row.entry.recipeID
+	return recipeID and ns.CraftMetrics and ns.CraftMetrics.Station and ns.CraftMetrics.Station(recipeID) or nil
+end
+
 -- How each sort key reads a row's value; nil values always go last.
 local SORT_VALUES = {
 	profit = shownProfit,
@@ -250,6 +257,10 @@ local SORT_VALUES = {
 	sellMethod = function(row)
 		local m = sellMethodOf(row)
 		return m and ns.CraftMetrics and ns.CraftMetrics.DisposalRank(m) or nil
+	end,
+	station = function(row)
+		local s = stationOf(row)
+		return s and s:lower() or nil
 	end,
 	saleEach = function(row) return row.saleEach end,
 	expDeposit = expectedDepositOf,
@@ -660,6 +671,11 @@ local function rowTooltip(tip, row)
 				.. " " .. Color("muted", "(" .. ns.CraftMetrics.FormatPerHour(row.profitPerSec) .. ")"))
 		end
 	end
+	local station = stationOf(row)
+	if station then
+		local text = ns.CraftMetrics and ns.CraftMetrics.StationText(station, 14) or station
+		addPair(tip, "Station", text)
+	end
 	if row.unpriced > 0 then
 		tip:AddLine(format("%d material(s) have no price, so profit is too high", row.unpriced), 1, 0.4, 0.4, true)
 	end
@@ -831,7 +847,7 @@ local function createRow(button)
 	button.tags:SetFontObject(rowFont)
 	button.tags:SetWordWrap(false)
 	for _, column in ipairs(COLUMNS) do
-		if column.header then cellText(button, column.key, column.center and "CENTER" or "RIGHT") end
+		if column.header then cellText(button, column.key, column.left and "LEFT" or (column.center and "CENTER" or "RIGHT")) end
 	end
 
 	-- Three dots, the usual sign for "more actions", drawn so they stay sharp.
@@ -951,6 +967,8 @@ local function drawRow(button, row)
 	local perPoint = SORT_VALUES.perPoint(row)
 	button.cells.perPoint:SetText(perPoint and signedMoney(perPoint) or Color("muted", "-"))
 	button.cells.crafter:SetText(ns.Ranks.CharacterName(crafterKey(row)))
+	local station = stationOf(row)
+	button.cells.station:SetText(station and (ns.CraftMetrics and ns.CraftMetrics.StationText(station, m.inlineIcon) or station) or Color("muted", "-"))
 	local listed = row.listed and BreakUpLargeNumbers(row.listed) or "-"
 	button.cells.listed:SetText((row.listed and (row.listedAge or 0) < C.STALE_DAYS) and listed or Color("muted", listed))
 	button.cells.perDay:SetText(row.soldPerDay and perDayText(row.soldPerDay) or Color("muted", "-"))
@@ -980,7 +998,7 @@ local function drawHeader(key, header, place, sort, first, headerHeight)
 	if sort.ascending then arrow:SetTexCoord(0, 1, 1, 0) else arrow:SetTexCoord(0, 1, 0, 1) end
 	arrow:ClearAllPoints()
 	local textWidth = header.text:GetStringWidth()
-	if key == "name" then
+	if key == "name" or header.left then
 		arrow:SetPoint("LEFT", header, "LEFT", textWidth + 3, 0)
 	else
 		arrow:SetPoint("RIGHT", header, "RIGHT", -textWidth - 3, 0)
@@ -1095,9 +1113,9 @@ end
 -- Sorting and column menus
 ---------------------------------------------------------------------------
 
--- Names and crafters A to Z, skill-ups cheapest first, the rest most first.
+-- Names, crafters, and stations A to Z, skill-ups cheapest first, the rest most first.
 local function startsAscending(key)
-	return key == "name" or key == "crafter" or key == "skillup"
+	return key == "name" or key == "crafter" or key == "station" or key == "skillup"
 end
 
 -- A click sorts by that column alone, or reverses it. A shift-click (`chain`)
@@ -1169,14 +1187,15 @@ local function openColumnsMenu(owner)
 	end)
 end
 
-local function createHeader(key, label, centered)
+local function createHeader(key, label, centered, left)
 	local header = CreateFrame("Button", nil, myCraftsPane)
 	header:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	header.text = header:CreateFontString(nil, "OVERLAY") -- white; the sorted one turns gold
 	header.text:SetFontObject(headerFont)
 	header.text:SetAllPoints()
-	header.text:SetJustifyH(key == "name" and "LEFT" or (centered and "CENTER" or "RIGHT"))
+	header.text:SetJustifyH((key == "name" or left) and "LEFT" or (centered and "CENTER" or "RIGHT"))
 	header.label = label
+	header.left = left == true
 	header.arrow = header:CreateTexture(nil, "OVERLAY")
 	header.arrow:SetSize(C.SORT_ARROW_SIZE, C.SORT_ARROW_SIZE)
 	if C_Texture.GetAtlasInfo(C.SORT_ARROW_ATLAS) then
@@ -1745,7 +1764,7 @@ local function createList()
 	createNotice()
 	createHeader("name", "Item")
 	for _, column in ipairs(COLUMNS) do
-		if column.header then createHeader(column.sort, column.header, column.center) end
+		if column.header then createHeader(column.sort, column.header, column.center, column.left) end
 	end
 
 	local strategyWidth = createStrategyDropdown()

@@ -34,7 +34,7 @@ Profit or loss on every craft, which recipes are worth making, and its own aucti
 Craftonomics answers in gold: **profit or loss?** A panel next to your profession window prices every craft and crafting order on **Retail** and **WoW Forever**.
 
 - **Expected profit** with procs, **return** on materials, and **break-even price**
-- **My crafts & All recipes**: unified resizable tabbed window (`12pt`–`20pt`) combining **My crafts** (per-profession, **All my professions**, or **All characters**) and **All recipes** (uncapped columns + live-resizing **trend heatmap**), with full item + **Materials** tooltips, **Sell** method icons (AH/Vendor/DE), **Profit/s**, **Gold/day**, **Sells/day**, and **Sell to** filters
+- **My crafts & All recipes**: unified resizable tabbed window (`12pt`–`20pt`) combining **My crafts** (per-profession, **All my professions**, or **All characters**) and **All recipes** (uncapped columns + live-resizing **trend heatmap**), with full item + **Materials** tooltips, **Sell** method icons (AH/Vendor/DE), **Station** icons & column, **Profit/s**, **Gold/day**, **Sells/day**, and **Sell to** filters
 - **Profit, Profit/sec, crafting cost, or skill-up cost on every recipe** with AH/Vendor/Disenchant icons and per-profession **Sale Rate**, **Return**, and **Sell to** filters in Blizzard's filter menu
 - **Ledger**: crafted profit, posted auctions, where crafts went, and a **Sales** tab with **strongest & weakest posting hours** charts
 - **Auction house window**: shopping list, selling, and undercut cancelling
@@ -67,17 +67,20 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.36.1.zip` (Retail `12.1.5` / `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.37.0.zip` (Retail `12.1.5` / `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.36.1
+Craftonomics 5.37.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.37.0
+- **Crafting Station column & tooltips in My crafts and All recipes:** added a sortable **`Station`** column (optional via **Columns**) and **Station** row tooltip line showing required crafting stations and locations (such as `Cooking Fire`, `Anvil`, `Master Forge`, `Fermenter`, `Sewing Machine`, `Spinning Wheel`, `Loom`, `Moonwell`, or Retail crafting tables) while excluding tools carried in your bags. Station icons pull directly from each craftable campfire/portable station item's real in-game icon when one exists, with curated fallbacks for world-only stations, and tightened `Station`, `Profession`, and WoW Forever `Profit/s` column widths so long names and two-coin `/s` amounts don't clip.
+
 5.36.1
 - **Fixed Retail top bar overlap and column spacing in the unified crafting window:** Retail's **All recipes** tab now automatically splits its top bar onto two rows when narrower than `1140px` (collapsing back to one row when widened); tightened **All recipes** column headers and whole-gold/Forever widths (`Sale rate`, `Sells/day`, `Profession`, and gold columns) to match **My crafts**; added proportional column squeezing on narrow windows in both tabs so columns never overlap the item icon or spill past the left edge; and clamped the **All recipes** footer cleanly to the left of the `(i)` button and `List` dropdown.
 

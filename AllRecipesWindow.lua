@@ -239,6 +239,21 @@ local function profitPerSecText(row)
 		ns.CraftMetrics.FormatPerSec(row.profitPerSec, ns.QUALITY_CRAFTING))
 end
 
+local function stationOf(row)
+	return row and row.recipeID and ns.CraftMetrics and ns.CraftMetrics.Station and ns.CraftMetrics.Station(row.recipeID) or nil
+end
+
+local function stationSort(row)
+	local s = stationOf(row)
+	return s and s:lower() or nil
+end
+
+local function stationText(row)
+	local s = stationOf(row)
+	if not s then return Color("muted", "-") end
+	return ns.CraftMetrics and ns.CraftMetrics.StationText(s, hostMetrics().inlineIcon) or s
+end
+
 local function grossTip()
 	if ns.db.subtractExpectedDeposit or ns.db.vendorFloor ~= false then
 		return "What the items one craft makes sell for after enabled fees (or at vendor sell price if that pays more)."
@@ -252,8 +267,12 @@ local COLUMNS = {
 	{ key = "name", header = "Item", fixed = true, tip = "What the recipe makes, with how many when one craft makes more than one. "
 		.. "An enchant goes by its own name.",
 		sort = function(row) return row.name:lower() end, ascending = true },
-	{ key = "profession", header = "Profession", tip = "The profession the recipe belongs to.", width = 96,
+	{ key = "profession", header = "Profession", tip = "The profession the recipe belongs to.", width = 104,
 		sort = "profession", left = true, ascending = true, text = function(row) return row.profession end },
+	{ key = "station", header = "Station", width = 132, left = true, ascending = true, offByDefault = true,
+		shown = function() return ns.CraftMetrics ~= nil end,
+		sort = stationSort, text = stationText,
+		tip = "Crafting station or location the recipe requires (such as Cooking Fire, Anvil, Forge, Fermenter, or a profession table). Excludes tools carried in your bags; shows - when craftable anywhere." },
 	{ key = "skill", header = "Skill", width = 44, sort = "skill", ascending = true, text = skillText,
 		shown = function() return not ns.QUALITY_CRAFTING end, -- Retail's recipes don't go by a skill number
 		tip = "The profession skill the recipe needs, in orange.\n\n"
@@ -274,7 +293,7 @@ local COLUMNS = {
 		shown = function() return ns.CraftMetrics ~= nil end,
 		tip = "Recommended disposal method: Auction House, Vendor, or Disenchant (whichever pays most after fees).",
 		text = sellMethodText },
-	{ key = "profitPerSec", header = "Profit/s", width = 86, goldWidth = 68, foreverWidth = 74, sort = "profitPerSec", offByDefault = true,
+	{ key = "profitPerSec", header = "Profit/s", width = 92, goldWidth = 68, foreverWidth = 92, sort = "profitPerSec", offByDefault = true,
 		shown = function() return ns.CraftMetrics ~= nil end,
 		tip = "Net Profit divided by crafting time in seconds (including Disenchant cast time when Disenchant is recommended).",
 		text = profitPerSecText },
@@ -535,6 +554,11 @@ local function showRowTooltip(button)
 	end
 	-- The skill it needs when the game says, then where it turns yellow, green and grey.
 	if row.required then addPair("Skill needed", ns.Skillups.Colored("orange", tostring(row.required))) end
+	local station = stationOf(row)
+	if station then
+		local text = ns.CraftMetrics and ns.CraftMetrics.StationText(station, 14) or station
+		addPair("Station", text)
+	end
 	if row.yellow and row.grey then
 		addPair("Turns yellow, green, grey at", format("%s  %s  %s", ns.Skillups.Colored("yellow", tostring(row.yellow)),
 			ns.Skillups.Colored("green", tostring(math.floor((row.yellow + row.grey) / 2))),

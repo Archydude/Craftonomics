@@ -260,3 +260,166 @@ function CraftMetrics.FormatSeconds(seconds)
 	if rounded == math.floor(rounded) then return format("%ds", rounded) end
 	return format("%.1fs", rounded)
 end
+
+local REQ_SPELL_FOCUS = (Enum and Enum.RecipeRequirementType and Enum.RecipeRequirementType.SpellFocus) or 0
+local REQ_AREA = (Enum and Enum.RecipeRequirementType and Enum.RecipeRequirementType.Area) or 2
+local QUESTION_MARK_ICON = 134400
+local stationCache = {}
+local stationIconCache = {}
+
+-- Craftable / deployable station items whose exact localized name can match a
+-- station directly via C_Item.GetItemNameByID -> C_Item.GetItemIconByID.
+local FOREVER_STATION_ITEMS = {
+	279988, -- Anvil
+	279945, -- Sewing Machine
+	279943, -- Spinning Wheel
+	279955, -- Master Forge
+	279941, -- Tanning Rack
+	279959, -- Loom
+	279982, -- Iron Oven
+	279989, -- Anarchist's Workbench
+	279990, -- Alchemy Laboratory
+	279987, -- Arcane Forge
+	279970, -- Fermenter
+	279952, -- Molten Foundry
+	279938, -- Trapper's Workbench
+	279951, -- Plague Doctor's Laboratory
+}
+local RETAIL_STATION_ITEMS = {
+	198265, -- Portable Alchemist's Lab Bench
+	198268, -- Portable Tinker's Workbench
+	244653, -- Orcish Scribe's Drafting Table
+	171320, -- Void Focus
+	203757, -- Brazier of Madness
+	87216,  -- Thermal Anvil
+}
+
+-- Ordered keyword -> { pattern, fallbackIcon, foreverItemID, retailItemID }.
+-- Specific multi-word stations come before broader fallbacks.
+local STATION_ICONS = {
+	{ "master forge", "Interface\\Icons\\Spell_Fire_FlameBlades", 279955, nil },
+	{ "arcane forge", "Interface\\Icons\\Spell_Fire_FlameBlades", 279987, nil },
+	{ "molten foundry", "Interface\\Icons\\Spell_Fire_FlameBlades", 279952, nil },
+	{ "foundry", "Interface\\Icons\\Spell_Fire_FlameBlades", 279952, nil },
+	{ "iron oven", "Interface\\Icons\\Spell_Fire_Fire", 279982, nil },
+	{ "oven", "Interface\\Icons\\Spell_Fire_Fire", 279982, nil },
+	{ "brazier", "Interface\\Icons\\Spell_Fire_Fire", nil, 203757 },
+	{ "cooking", "Interface\\Icons\\Spell_Fire_Fire" },
+	{ "fire", "Interface\\Icons\\Spell_Fire_Fire" },
+	{ "stove", "Interface\\Icons\\Spell_Fire_Fire" },
+	{ "hearth", "Interface\\Icons\\Spell_Fire_Fire" },
+	{ "thermal anvil", "Interface\\Icons\\Trade_BlackSmithing", nil, 87216 },
+	{ "anvil", "Interface\\Icons\\Trade_BlackSmithing", 279988, nil },
+	{ "forge", "Interface\\Icons\\Spell_Fire_FlameBlades" },
+	{ "furnace", "Interface\\Icons\\Spell_Fire_FlameBlades" },
+	{ "kiln", "Interface\\Icons\\Spell_Fire_FlameBlades" },
+	{ "ferment", "Interface\\Icons\\INV_Drink_05", 279970, nil },
+	{ "brew", "Interface\\Icons\\INV_Drink_05", 279970, nil },
+	{ "keg", "Interface\\Icons\\INV_Drink_05" },
+	{ "plague", "Interface\\Icons\\Trade_Alchemy", 279951, nil },
+	{ "alchem", "Interface\\Icons\\Trade_Alchemy", 279990, 198265 },
+	{ "lab", "Interface\\Icons\\Trade_Alchemy", 279990, 198265 },
+	{ "cauldron", "Interface\\Icons\\Trade_Alchemy" },
+	{ "sewing", "Interface\\Icons\\Trade_LeatherWorking", 279945, nil },
+	{ "spinning", "Interface\\Icons\\Trade_Tailoring", 279943, nil },
+	{ "loom", "Interface\\Icons\\Trade_Tailoring", 279959, nil },
+	{ "tailor", "Interface\\Icons\\Trade_Tailoring" },
+	{ "anarchist", "Interface\\Icons\\Trade_Engineering", 279989, nil },
+	{ "trapper", "Interface\\Icons\\Trade_LeatherWorking", 279938, nil },
+	{ "tinker", "Interface\\Icons\\Trade_Engineering", 279989, 198268 },
+	{ "workbench", "Interface\\Icons\\Trade_Engineering", 279989, 198268 },
+	{ "engineer", "Interface\\Icons\\Trade_Engineering" },
+	{ "tanning", "Interface\\Icons\\Trade_LeatherWorking", 279941, nil },
+	{ "leather", "Interface\\Icons\\Trade_LeatherWorking" },
+	{ "jewel", "Interface\\Icons\\INV_Misc_Gem_01" },
+	{ "gem", "Interface\\Icons\\INV_Misc_Gem_01" },
+	{ "drafting", "Interface\\Icons\\INV_Scroll_03", nil, 244653 },
+	{ "scribe", "Interface\\Icons\\INV_Scroll_03", nil, 244653 },
+	{ "inscript", "Interface\\Icons\\INV_Scroll_03" },
+	{ "desk", "Interface\\Icons\\INV_Scroll_03" },
+	{ "void focus", "Interface\\Icons\\Trade_Engraving", nil, 171320 },
+	{ "enchant", "Interface\\Icons\\Trade_Engraving" },
+	{ "lectern", "Interface\\Icons\\Trade_Engraving" },
+	{ "incantation", "Interface\\Icons\\Trade_Engraving" },
+	{ "altar", "Interface\\Icons\\Trade_Engraving" },
+	{ "moonwell", "Interface\\Icons\\Spell_Nature_MoonGlow" },
+	{ "well", "Interface\\Icons\\Spell_Nature_MoonGlow" },
+	{ "library", "Interface\\Icons\\INV_Misc_Book_09" },
+}
+local DEFAULT_STATION_ICON = "Interface\\Icons\\INV_Hammer_20"
+
+local function stationItemIcon(itemID)
+	if not (itemID and C_Item and C_Item.GetItemIconByID) then return nil end
+	local ok, tex = pcall(C_Item.GetItemIconByID, itemID)
+	if ok and tex and tex ~= 0 and tex ~= QUESTION_MARK_ICON then return tex end
+	return nil
+end
+
+local function localizedStationItemIcon(low)
+	if not (C_Item and C_Item.GetItemNameByID) then return nil end
+	local list = ns.QUALITY_CRAFTING and RETAIL_STATION_ITEMS or FOREVER_STATION_ITEMS
+	for _, itemID in ipairs(list) do
+		local ok, name = pcall(C_Item.GetItemNameByID, itemID)
+		if ok and type(name) == "string" and name:lower() == low then
+			local tex = stationItemIcon(itemID)
+			if tex then return tex end
+		end
+	end
+	return nil
+end
+
+function CraftMetrics.StationIcon(station, size)
+	if type(station) ~= "string" or station == "" then return nil end
+	local low = station:lower()
+	local cacheKey = (ns.QUALITY_CRAFTING and "R:" or "F:") .. low
+	local tex = stationIconCache[cacheKey]
+	if not tex then
+		tex = localizedStationItemIcon(low)
+		if not tex then
+			tex = DEFAULT_STATION_ICON
+			for _, rule in ipairs(STATION_ICONS) do
+				if low:find(rule[1], 1, true) then
+					local itemID = ns.QUALITY_CRAFTING and rule[4] or rule[3]
+					tex = stationItemIcon(itemID) or rule[2]
+					break
+				end
+			end
+		end
+		stationIconCache[cacheKey] = tex
+	end
+	return format("|T%s:%d|t", tostring(tex), size or 14)
+end
+
+function CraftMetrics.StationText(station, size)
+	if type(station) ~= "string" or station == "" then return nil end
+	local icon = CraftMetrics.StationIcon(station, size)
+	return icon and (icon .. " " .. station) or station
+end
+
+-- Crafting station or location required for `recipeID` (e.g. "Cooking Fire",
+-- "Anvil", "Fermenter", "Moonwell", or Retail crafting tables), excluding bag
+-- tools (Totem). Returns nil when the recipe can be crafted anywhere.
+function CraftMetrics.Station(recipeID)
+	if not recipeID then return nil end
+	local cached = stationCache[recipeID]
+	if cached ~= nil then return cached or nil end
+	if not (C_TradeSkillUI and C_TradeSkillUI.GetRecipeRequirements) then return nil end
+	local ok, reqs = pcall(C_TradeSkillUI.GetRecipeRequirements, recipeID)
+	if not (ok and type(reqs) == "table") then return nil end
+	local names, seen = {}, {}
+	for _, req in ipairs(reqs) do
+		if type(req) == "table" and (req.type == REQ_SPELL_FOCUS or req.type == REQ_AREA)
+			and type(req.name) == "string" and req.name ~= "" and not seen[req.name] then
+			seen[req.name] = true
+			names[#names + 1] = req.name
+		end
+	end
+	local value = #names > 0 and table.concat(names, ", ") or false
+	stationCache[recipeID] = value
+	return value or nil
+end
+
+function CraftMetrics.ClearStationCache()
+	wipe(stationCache)
+	wipe(stationIconCache)
+end

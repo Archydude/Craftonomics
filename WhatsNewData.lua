@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.36.1",
+	version = "5.37.0",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.37.0",
+			"|cffffd100Crafting Station column & tooltips in My crafts and All recipes:|r added a sortable |cffffd100|cffffd100Station|r|r column (optional via |cffffd100Columns|r) and |cffffd100Station|r row tooltip line showing required crafting stations and locations (such as |cffffd100Cooking Fire|r, |cffffd100Anvil|r, |cffffd100Master Forge|r, |cffffd100Fermenter|r, |cffffd100Sewing Machine|r, |cffffd100Spinning Wheel|r, |cffffd100Loom|r, |cffffd100Moonwell|r, or Retail crafting tables) while excluding tools carried in your bags. Station icons pull directly from each craftable campfire/portable station item's real in-game icon when one exists, with curated fallbacks for world-only stations, and tightened |cffffd100Station|r, |cffffd100Profession|r, and WoW Forever |cffffd100Profit/s|r column widths so long names and two-coin |cffffd100/s|r amounts don't clip.",
+		},
 		{ "5.36.1",
 			"|cffffd100Fixed Retail top bar overlap and column spacing in the unified crafting window:|r Retail's |cffffd100All recipes|r tab now automatically splits its top bar onto two rows when narrower than |cffffd1001140px|r (collapsing back to one row when widened); tightened |cffffd100All recipes|r column headers and whole-gold/Forever widths (|cffffd100Sale rate|r, |cffffd100Sells/day|r, |cffffd100Profession|r, and gold columns) to match |cffffd100My crafts|r; added proportional column squeezing on narrow windows in both tabs so columns never overlap the item icon or spill past the left edge; and clamped the |cffffd100All recipes|r footer cleanly to the left of the |cffffd100(i)|r button and |cffffd100List|r dropdown.",
 		},
@@ -39,9 +42,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		{ "5.34.2",
 			"|cffffd100Built-in trainer recipe required skills (WoW Forever):|r baked 504 trainer recipe required skills directly into Craftonomics' built-in WoW Forever data so |cffffd100All recipes|r and |cffffd100Unlearned|r show orange required skill levels without needing |cffffd100All The Things|r installed, and removed the runtime All The Things skill lookup.",
 			"|cffffd100Fixed |cffffd100ADDON_ACTION_FORBIDDEN|r on Bank open (|cffffd100PurchaseBankTab|r) after using the AH:|r cleared insecure |cffffd100AuctionHouseFrame.displayMode|r (and |cffffd100selectedTab|r on AH close) taint after Craftonomics drives Blizzard's Auction House tabs, and removed unnecessary |cffffd100ProfessionsFrame:Refresh()|r / |cffffd100SetTab()|r calls that could trigger protected UIPanel positioning from addon code.",
-		},
-		{ "5.34.1",
-			"|cffffd100Trainer recipe required skills in All recipes (WoW Forever, with All The Things):|r the |cffffd100All recipes|r window's |cffffd100Skill|r column now shows trainer recipes' orange required skill level (and sorts by it) when |cffffd100All The Things|r is installed, falling back to yellow otherwise.",
 		},
 	},
 })

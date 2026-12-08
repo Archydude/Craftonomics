@@ -1,5 +1,8 @@
 # Changelog
 
+## 5.37.0
+- **Crafting Station column & tooltips in My crafts and All recipes:** added a sortable **`Station`** column (optional via **Columns**) and **Station** row tooltip line showing required crafting stations and locations (such as `Cooking Fire`, `Anvil`, `Master Forge`, `Fermenter`, `Sewing Machine`, `Spinning Wheel`, `Loom`, `Moonwell`, or Retail crafting tables) while excluding tools carried in your bags. Station icons pull directly from each craftable campfire/portable station item's real in-game icon when one exists, with curated fallbacks for world-only stations, and tightened `Station`, `Profession`, and WoW Forever `Profit/s` column widths so long names and two-coin `/s` amounts don't clip.
+
 ## 5.36.1
 - **Fixed Retail top bar overlap and column spacing in the unified crafting window:** Retail's **All recipes** tab now automatically splits its top bar onto two rows when narrower than `1140px` (collapsing back to one row when widened); tightened **All recipes** column headers and whole-gold/Forever widths (`Sale rate`, `Sells/day`, `Profession`, and gold columns) to match **My crafts**; added proportional column squeezing on narrow windows in both tabs so columns never overlap the item icon or spill past the left edge; and clamped the **All recipes** footer cleanly to the left of the `(i)` button and `List` dropdown.
 
