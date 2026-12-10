@@ -22,7 +22,8 @@ local HELP_TEXT = "A scan reads the lowest price of everything on the auction ho
 	.. "A scan can take a few minutes on a busy auction house. Until it's done, the auction house takes no "
 	.. "new auctions or cancels. What vendors sell is learned as you visit them."
 
-local panel, sourceText, lastText, scanButton, progressText, autoCheck
+local panel, insetFrame, contentFrame, quickBar, sourceText, lastText, scanButton, progressText, autoCheck, helpText
+local compactWidth = 468
 
 -- The Stop scan button beside the Sell and My auctions tabs' scan notice: its
 -- width, and the gap between the notice and it.
@@ -38,7 +39,7 @@ function PricesTab.StopButton(parent)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:SetText("Stop scan")
 		GameTooltip:AddLine("Ends the price scan now. The prices it read so far are kept.", 1, 1, 1, true)
-		GameTooltip:AddLine("Scan now on the Prices tab starts it again.", 0.53, 0.53, 0.53, true)
+		GameTooltip:AddLine("Scan now on the Craftonomics tab starts it again.", 0.53, 0.53, 0.53, true)
 		GameTooltip:Show()
 	end)
 	button:SetScript("OnLeave", GameTooltip_Hide)
@@ -104,73 +105,138 @@ local function refresh()
 	autoCheck:SetChecked(ns.db.autoScan)
 end
 
--- Makes the tab's frame inside the window. Called once, the first time the tab
--- is opened.
-function PricesTab.Create(parent, width)
-	panel = CreateFrame("Frame", nil, parent)
-	panel:SetAllPoints()
-	panel:Hide()
-
-	local function text(below, gap)
-		local fontString = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-		if below then
-			fontString:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, -gap)
-		else
-			fontString:SetPoint("TOPLEFT", PAD, -TOP)
-		end
-		fontString:SetWidth(width - 2 * PAD)
-		fontString:SetJustifyH("LEFT")
-		return fontString
+local function applyLayout(width, embedded)
+	local w = width or compactWidth
+	local textWidth = embedded and math.min(w - 48, 680) or (w - 2 * PAD)
+	insetFrame:ClearAllPoints()
+	if embedded then
+		insetFrame:SetPoint("TOPLEFT", 8, -66)
+		insetFrame:SetPoint("BOTTOMRIGHT", -8, 8)
+	else
+		insetFrame:SetPoint("TOPLEFT", 6, -26)
+		insetFrame:SetPoint("BOTTOMRIGHT", -6, 8)
 	end
+	if quickBar then quickBar:SetShown(embedded == true) end
+	sourceText:ClearAllPoints()
+	sourceText:SetPoint("TOPLEFT", embedded and 22 or PAD, -(embedded and 82 or TOP))
+	for _, fs in ipairs({ sourceText, lastText, progressText, helpText }) do
+		if fs then fs:SetWidth(textWidth) end
+	end
+end
 
-	sourceText = text()
-	lastText = text(sourceText, GAP)
+-- Makes the tab's frame inside the window, or re-parents and lays it out when
+-- switching between the docked side window and the embedded AH tab.
+function PricesTab.Attach(parent, width, _, embedded)
+	if not panel then
+		compactWidth = width or compactWidth
+		panel = CreateFrame("Frame", nil, parent)
+		panel:SetAllPoints()
+		panel:Hide()
 
-	scanButton = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-	scanButton:SetSize(BUTTON_WIDTH, BUTTON_HEIGHT)
-	scanButton:SetPoint("TOPLEFT", lastText, "BOTTOMLEFT", 0, -GAP)
-	scanButton:SetScript("OnClick", function()
-		if ns.PriceScan.State() then
-			ns.PriceScan.Stop()
-		else
-			local started, problem = ns.PriceScan.Start()
-			if not started then progressText:SetText(Color("warning", problem)) end
+		insetFrame = CreateFrame("Frame", nil, panel, "InsetFrameTemplate")
+		ns.StyleInset(insetFrame)
+		contentFrame = CreateFrame("Frame", nil, panel)
+		contentFrame:SetAllPoints()
+		contentFrame:SetFrameLevel(insetFrame:GetFrameLevel() + 1)
+
+		quickBar = CreateFrame("Frame", nil, contentFrame)
+		quickBar:SetPoint("TOPLEFT", 74, -34)
+		quickBar:SetPoint("TOPRIGHT", -8, -34)
+		quickBar:SetHeight(24)
+		local prev
+		for _, spec in ipairs({
+			{ "Best crafts", function() if ns.BestCraftsList then ns.BestCraftsList.Show() end end },
+			{ "All recipes", function() if ns.AllRecipesWindow then ns.AllRecipesWindow.Show() end end },
+			{ "Ledger", function() if ns.LedgerWindow then ns.LedgerWindow.Show() end end },
+			{ "Craft Queue", function() if ns.CraftQueueWindow then ns.CraftQueueWindow.Show() end end },
+			{ "Options", function() if ns.Options then ns.Options.Open() end end },
+		}) do
+			local btn = CreateFrame("Button", nil, quickBar, "UIPanelButtonTemplate")
+			btn:SetText(spec[1])
+			local fs = btn.GetFontString and btn:GetFontString()
+			local bw = fs and fs.GetUnboundedStringWidth and (fs:GetUnboundedStringWidth() + 24) or (#spec[1] * 8 + 24)
+			btn:SetSize(math.max(84, bw), 22)
+			if prev then
+				btn:SetPoint("LEFT", prev, "RIGHT", 6, 0)
+			else
+				btn:SetPoint("LEFT", quickBar, "LEFT", 0, 0)
+			end
+			btn:SetScript("OnClick", spec[2])
+			prev = btn
 		end
-	end)
-	progressText = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	progressText:SetPoint("TOPLEFT", scanButton, "BOTTOMLEFT", 0, -8)
-	progressText:SetWidth(width - 2 * PAD)
-	progressText:SetJustifyH("LEFT")
-	progressText:SetJustifyV("TOP")
-	progressText:SetHeight(34) -- two lines, so what's under it doesn't move
+		quickBar:Hide()
 
-	autoCheck = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-	autoCheck:SetSize(CHECK_SIZE, CHECK_SIZE)
-	autoCheck:SetPoint("TOPLEFT", progressText, "BOTTOMLEFT", -4, -GAP)
-	local label = autoCheck:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	label:SetPoint("LEFT", autoCheck, "RIGHT", LABEL_GAP, 0)
-	label:SetText("Scan when I open the auction house")
-	-- The label is clickable too, like Blizzard's.
-	autoCheck:SetHitRectInsets(0, -(label:GetStringWidth() + LABEL_GAP), 0, 0)
-	autoCheck:SetScript("OnClick", function(self) ns.Options.Set("autoScan", self:GetChecked()) end)
-	autoCheck:SetScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:AddLine("Scan when I open the auction house", 1, 1, 1)
-		GameTooltip:AddLine("Only while your prices come from Craftonomics' scan, and at most once an hour.",
-			nil, nil, nil, true)
-		GameTooltip:Show()
-	end)
-	autoCheck:SetScript("OnLeave", GameTooltip_Hide)
+		local function text(below, gap)
+			local fontString = contentFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+			if below then
+				fontString:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, -gap)
+			else
+				fontString:SetPoint("TOPLEFT", PAD, -TOP)
+			end
+			fontString:SetWidth(compactWidth - 2 * PAD)
+			fontString:SetJustifyH("LEFT")
+			return fontString
+		end
 
-	local help = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	help:SetPoint("TOPLEFT", autoCheck, "BOTTOMLEFT", 4, -GAP)
-	help:SetWidth(width - 2 * PAD)
-	help:SetJustifyH("LEFT")
-	help:SetText(Color("muted", HELP_TEXT))
+		sourceText = text()
+		lastText = text(sourceText, GAP)
 
-	panel:SetScript("OnShow", refresh)
-	ns.PriceScan.Watch(refresh)
+		scanButton = CreateFrame("Button", nil, contentFrame, "UIPanelButtonTemplate")
+		scanButton:SetSize(BUTTON_WIDTH, BUTTON_HEIGHT)
+		scanButton:SetPoint("TOPLEFT", lastText, "BOTTOMLEFT", 0, -GAP)
+		scanButton:SetScript("OnClick", function()
+			if ns.PriceScan.State() then
+				ns.PriceScan.Stop()
+			else
+				local started, problem = ns.PriceScan.Start()
+				if not started then progressText:SetText(Color("warning", problem)) end
+			end
+		end)
+		progressText = contentFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		progressText:SetPoint("TOPLEFT", scanButton, "BOTTOMLEFT", 0, -8)
+		progressText:SetWidth(compactWidth - 2 * PAD)
+		progressText:SetJustifyH("LEFT")
+		progressText:SetJustifyV("TOP")
+		progressText:SetHeight(34) -- two lines, so what's under it doesn't move
+
+		autoCheck = CreateFrame("CheckButton", nil, contentFrame, "UICheckButtonTemplate")
+		autoCheck:SetSize(CHECK_SIZE, CHECK_SIZE)
+		autoCheck:SetPoint("TOPLEFT", progressText, "BOTTOMLEFT", -4, -GAP)
+		local label = autoCheck:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		label:SetPoint("LEFT", autoCheck, "RIGHT", LABEL_GAP, 0)
+		label:SetText("Scan when I open the auction house")
+		-- The label is clickable too, like Blizzard's.
+		autoCheck:SetHitRectInsets(0, -(label:GetStringWidth() + LABEL_GAP), 0, 0)
+		autoCheck:SetScript("OnClick", function(self) ns.Options.Set("autoScan", self:GetChecked()) end)
+		autoCheck:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:AddLine("Scan when I open the auction house", 1, 1, 1)
+			GameTooltip:AddLine("Only while your prices come from Craftonomics' scan, and at most once an hour.",
+				nil, nil, nil, true)
+			GameTooltip:Show()
+		end)
+		autoCheck:SetScript("OnLeave", GameTooltip_Hide)
+
+		helpText = contentFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		helpText:SetPoint("TOPLEFT", autoCheck, "BOTTOMLEFT", 4, -GAP)
+		helpText:SetWidth(compactWidth - 2 * PAD)
+		helpText:SetJustifyH("LEFT")
+		helpText:SetText(Color("muted", HELP_TEXT))
+
+		panel:SetScript("OnShow", refresh)
+		ns.PriceScan.Watch(refresh)
+	else
+		panel:SetParent(parent)
+		panel:ClearAllPoints()
+		panel:SetAllPoints()
+	end
+	applyLayout(width, embedded)
+	if panel:IsVisible() then refresh() end
 	return panel
+end
+
+function PricesTab.Create(parent, width, height)
+	return PricesTab.Attach(parent, width, height, false)
 end
 
 local events = CreateFrame("Frame")

@@ -25,7 +25,7 @@ local RESIZE_HIGHLIGHT = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight"
 local RESIZE_DOWN = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down"
 -- The tabs, in order, and the window's title on each.
 local TAB_KEYS = { "shop", "sell", "auctions", "prices" }
-local TAB_LABELS = { shop = "Shopping list", sell = "Sell", auctions = "My auctions", prices = "Prices" }
+local TAB_LABELS = { shop = "Shopping list", sell = "Sell", auctions = "My auctions", prices = "Craftonomics" }
 -- Where each tab but the shopping list is made (ns.Sell.Create...).
 local TAB_MODULES = { sell = "Sell", auctions = "Auctions", prices = "PricesTab" }
 local TAB_PADDING = 16   -- room beside a tab's label, so it's never cut short
@@ -94,9 +94,9 @@ end
 -- Opens the item's own page, as a click on it in the search results would. The
 -- page only searches when it appears, so the results page comes first. Stackable
 -- materials get the amount still to buy.
-local function showItem(auctionHouse, itemID, qty, isCommodity)
+local function showItem(auctionHouse, itemID, qty, isCommodity, itemKey)
 	auctionHouse:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
-	auctionHouse:SelectBrowseResult({ itemKey = C_AuctionHouse.MakeItemKey(itemID), minPrice = 0 })
+	auctionHouse:SelectBrowseResult({ itemKey = itemKey or C_AuctionHouse.MakeItemKey(itemID), minPrice = 0 })
 	if ns.AuctionSearch and ns.AuctionSearch.ClearDisplayModeTaint then
 		ns.AuctionSearch.ClearDisplayModeTaint(auctionHouse, true)
 	end
@@ -127,23 +127,24 @@ local function fallBack(auctionHouse, itemID, problem)
 end
 
 -- A click on a material: shows it at the auction house.
-local function search(itemID, qty)
+local function search(itemID, qty, itemKey)
 	local auctionHouse = auctionFrame()
 	if not auctionHouse then
 		ns.Shopping.Say(atAuctionHouse and "Switch to the game's own auction house window to search from the list."
 			or "Open the auction house, then click a material to search for it.")
 		return
 	end
-	local ok, info = pcall(C_AuctionHouse.GetItemKeyInfo, C_AuctionHouse.MakeItemKey(itemID))
+	local key = itemKey or C_AuctionHouse.MakeItemKey(itemID)
+	local ok, info = pcall(C_AuctionHouse.GetItemKeyInfo, key)
 	if not ok then return fallBack(auctionHouse, itemID, info) end
 	if info then
 		pending = nil
-		local shown, problem = pcall(showItem, auctionHouse, itemID, qty, info.isCommodity)
+		local shown, problem = pcall(showItem, auctionHouse, itemID, qty, info.isCommodity, key)
 		if not shown then fallBack(auctionHouse, itemID, problem) end
 		return
 	end
 	-- The game is loading the item's auction details, and says when it has them.
-	local waiting = { itemID = itemID, qty = qty }
+	local waiting = { itemID = itemID, qty = qty, itemKey = itemKey }
 	pending = waiting
 	C_Timer.After(INFO_WAIT, function()
 		if pending ~= waiting then return end
@@ -151,6 +152,11 @@ local function search(itemID, qty)
 		local current = auctionFrame()
 		if current then fallBack(current, itemID, "the item's auction details didn't load") end
 	end)
+end
+
+-- Opens an item on Blizzard's native Buy page (used by the embedded Shopping tab).
+function ShoppingList.BuyItem(itemID, qty, itemKey)
+	search(itemID, qty or 1, itemKey)
 end
 
 -- Testing: why the last click searched by name instead of opening the item.
@@ -332,7 +338,10 @@ local function rowTooltip(row)
 	GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
 	GameTooltip:SetItemByID(data.itemID)
 	GameTooltip:AddLine(" ")
-	if data.buyQty == 0 then
+	if data.isOutput then
+		GameTooltip:AddLine(Color("heading", "Crafted output item"))
+		GameTooltip:AddLine(Color("simulated", "Click: show it at the auction house"))
+	elseif data.buyQty == 0 then
 		GameTooltip:AddLine(BANK_ICON .. " " .. Color("simulated", format("In your bank (%d)", data.bankQty)))
 		if data.atThisBank then
 			GameTooltip:AddLine(Color("simulated", format("Click: take %d from your bank", data.bankQty)))
@@ -378,6 +387,8 @@ local function rowClick(row, mouseButton)
 		-- Shift-click links it in chat, as on any item.
 		local _, link = C_Item.GetItemInfo(data.itemID)
 		if link then HandleModifiedItemClick(link) end
+	elseif data.isOutput then
+		search(data.itemID, 1)
 	elseif data.atThisBank then
 		withdrawFromBank(data.itemID, data.bankQty)
 	elseif data.buyQty == 0 then
@@ -463,7 +474,9 @@ local function drawRow(row, data)
 		row.text:SetFontObject("GameFontHighlight")
 		local left = ns.Format.Item(data.itemID, data.qty)
 		local tags = {}
-		if data.bankQty > 0 then
+		if data.isOutput then
+			tags[#tags + 1] = Color("heading", "Output")
+		elseif data.bankQty > 0 then
 			if data.atThisBank then
 				tags[#tags + 1] = data.buyQty > 0
 					and (BANK_ICON .. " " .. Color("simulated", format("(%d in bank)", data.bankQty)))
@@ -576,6 +589,7 @@ local function tabShown(key)
 	end
 	return ns.UsesOwn(TAB_PARTS[key])
 end
+ShoppingList.TabShown = tabShown
 
 -- The first tab that's there, or nil when Auctionator does everything.
 local function firstTab()
@@ -673,8 +687,9 @@ end
 local function placeSideTab()
 	local auctionHouse = AuctionHouseFrame
 	if not (auctionHouse and atAuctionHouse) then return end
-	-- With Auctionator doing everything there's no window for it to open.
-	if not firstTab() then
+	-- With Auctionator doing everything or tabs embedded in AuctionHouseFrame,
+	-- there is no separate side window for this button to open.
+	if not firstTab() or (ns.db and ns.db.embedAHTabs) then
 		if sideTab then sideTab:Hide() end
 		return
 	end
@@ -709,6 +724,7 @@ end
 
 -- Draws every list that has something on it, and the total.
 function ShoppingList.Refresh()
+	if ns.AHTabs and ns.AHTabs.Refresh then ns.AHTabs.Refresh() end
 	if not (frame and frame:IsShown()) or tab ~= "shop" then return end
 	local rows, total, unpriced = {}, 0, 0
 	local itemCount, vendorCount, bankCount = 0, 0, 0
@@ -717,9 +733,10 @@ function ShoppingList.Refresh()
 		rows[#rows + 1] = { header = true, name = list.name, count = #list.items }
 		for index, item in ipairs(list.items) do
 			if not ns.Format.ItemName(item.itemID) then unnamed = item.itemID end
-			local inBank = (not ns.Model.CRAFTS_FROM_BANK) and select(2, ns.Model.InBags(item.itemID)) or 0
+			local isOutput = ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(list.name, item.itemID) or false
+			local inBank = (not isOutput and not ns.Model.CRAFTS_FROM_BANK) and select(2, ns.Model.InBags(item.itemID)) or 0
 			local bankQty = math.min(inBank, item.qty)
-			local buyQty = item.qty - bankQty
+			local buyQty = isOutput and 0 or (item.qty - bankQty)
 			local vendor = buyQty > 0 and ns.Prices.BuysAtVendor(item.itemID) or false
 			local atThisVendor = (atMerchant and vendor and merchantItems[item.itemID] ~= nil) or false
 			local atThisBank = (atBank and bankQty > 0) or false
@@ -731,9 +748,11 @@ function ShoppingList.Refresh()
 				local price = ns.Prices.Buy(item.itemID)
 				cost = price and price * buyQty
 				if cost then total = total + cost else unpriced = unpriced + 1 end
+			elseif isOutput then
+				cost = ns.Prices.Sale(nil, item.itemID)
 			end
 			rows[#rows + 1] = {
-				listName = list.name, itemID = item.itemID, qty = item.qty,
+				listName = list.name, itemID = item.itemID, qty = item.qty, isOutput = isOutput,
 				bankQty = bankQty, buyQty = buyQty, vendor = vendor, atThisVendor = atThisVendor,
 				atThisBank = atThisBank, cost = cost, stripe = index % 2 == 0,
 			}
@@ -787,8 +806,14 @@ local function setTab(key)
 		-- On any tab: putting an item up for sale switches to Sell.
 		if tabShown("sell") then ns.Sell.Follow() end
 	end
-	if not panels[key] then
-		panels[key] = ns[TAB_MODULES[key]].Create(frame, WIDTH, HEIGHT)
+	local moduleName = TAB_MODULES[key]
+	if moduleName then
+		local mod = ns[moduleName]
+		if mod.Attach then
+			panels[key] = mod.Attach(frame, WIDTH, HEIGHT, false)
+		elseif not panels[key] then
+			panels[key] = mod.Create(frame, WIDTH, HEIGHT)
+		end
 	end
 	for name, panel in pairs(panels) do panel:SetShown(name == key) end
 	frame.Inset:SetShown(key == "shop")
@@ -837,6 +862,7 @@ end
 local function create()
 	frame = CreateFrame("Frame", "CraftonomicsShoppingList", UIParent, "ButtonFrameTemplate")
 	ButtonFrameTemplate_HidePortrait(frame)
+	ns.StyleWindow(frame)
 	frame:SetTitle(TAB_LABELS.shop)
 	frame:SetSize(WIDTH, HEIGHT)
 	frame:SetPoint("CENTER")
@@ -956,6 +982,10 @@ function ShoppingList.Show(key)
 			ns.AH_LABEL))
 		return
 	end
+	if atAuctionHouse and ns.AHTabs and ns.AHTabs.IsActive and ns.AHTabs.IsActive() then
+		if frame and frame:IsShown() then frame:Hide() end
+		if ns.AHTabs.Select(key) then return end
+	end
 	if not frame then create() end
 	place()
 	frame:Show()
@@ -971,6 +1001,12 @@ end
 function ShoppingList.OptionsChanged()
 	if not atAuctionHouse then
 		if frame and frame:IsShown() then ShoppingList.Refresh() end
+		return
+	end
+	if ns.AHTabs and ns.AHTabs.Sync then ns.AHTabs.Sync() end
+	if ns.AHTabs and ns.AHTabs.IsActive and ns.AHTabs.IsActive() then
+		if frame and frame:IsShown() then frame:Hide() end
+		if sideTab then sideTab:Hide() end
 		return
 	end
 	placeSideTab()
@@ -989,12 +1025,21 @@ function ShoppingList.Toggle(key)
 			TAB_OPTIONS[key]))
 		return
 	end
+	if atAuctionHouse and ns.AHTabs and ns.AHTabs.IsActive and ns.AHTabs.IsActive() then
+		if frame and frame:IsShown() then frame:Hide() end
+		ns.AHTabs.Select(key)
+		return
+	end
 	if frame and frame:IsShown() and tab == key then frame:Hide() else ShoppingList.Show(key) end
 end
 
 -- Materials were just added: at the auction house the window opens for them.
 -- Elsewhere, chat says once how to open it.
 function ShoppingList.Added()
+	if atAuctionHouse and ns.AHTabs and ns.AHTabs.IsActive and ns.AHTabs.IsActive() then
+		if ns.AHTabs.Refresh then ns.AHTabs.Refresh() end
+		return
+	end
 	if frame and frame:IsShown() then return end
 	if atAuctionHouse then
 		openedByAuctionHouse = true
@@ -1024,6 +1069,15 @@ events:SetScript("OnEvent", function(_, event, itemID)
 		-- A moment later: the auction house window itself is opening on this event.
 		C_Timer.After(0, function()
 			if not atAuctionHouse then return end
+			if ns.AHTabs and ns.AHTabs.Sync then ns.AHTabs.Sync() end
+			if ns.AHTabs and ns.AHTabs.IsActive and ns.AHTabs.IsActive() then
+				if frame and frame:IsShown() then frame:Hide() end
+				if sideTab then sideTab:Hide() end
+				if ns.db.auctionWindow and ns.Shopping.ListTarget() == "own" and ns.Shopping.OwnHasItems() then
+					ns.AHTabs.Select("shop")
+				end
+				return
+			end
 			placeSideTab() -- before the window, which docks past it
 			if frame and frame:IsShown() then
 				place()
@@ -1100,6 +1154,6 @@ events:SetScript("OnEvent", function(_, event, itemID)
 	elseif pending and pending.itemID == itemID then
 		local waiting = pending
 		pending = nil
-		search(waiting.itemID, waiting.qty)
+		search(waiting.itemID, waiting.qty, waiting.itemKey)
 	end
 end)

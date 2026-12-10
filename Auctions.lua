@@ -42,7 +42,9 @@ local STATE_TEXT = {
 	sold = Color("heading", "Sold"),
 }
 
-local panel, body, away, emptyText, listBox, statusText, nextButton, stopScanButton
+local panel, body, away, emptyText, listBox, listInset, listView, headerBar, statusText, nextButton, stopScanButton
+local isEmbedded = false
+local EMBEDDED_ROW_HEIGHT = 28
 -- Your auctions, as drawn: { id, itemKey, itemID, link, qty, price, sold, ... }.
 local auctions = {}
 -- Whether the auction house has said what your auctions are since it opened.
@@ -204,7 +206,56 @@ local function cancelTooltip(button)
 	GameTooltip:Show()
 end
 
+local function layoutRow(row)
+	if row.embeddedMode == isEmbedded then return end
+	row.embeddedMode = isEmbedded
+	row.state:ClearAllPoints()
+	row.time:ClearAllPoints()
+	row.name:ClearAllPoints()
+	row.prices:ClearAllPoints()
+	row.others:ClearAllPoints()
+	local right = -(4 + CANCEL_WIDTH + 8)
+	if isEmbedded then
+		row.state:SetPoint("RIGHT", right, 0)
+		row.state:SetWidth(76)
+		row.state:SetJustifyH("RIGHT")
+		row.time:SetPoint("RIGHT", row.state, "LEFT", -8, 0)
+		row.time:SetWidth(66)
+		row.time:SetJustifyH("RIGHT")
+		row.others:SetPoint("RIGHT", row.time, "LEFT", -10, 0)
+		row.others:SetWidth(176)
+		row.others:SetJustifyH("RIGHT")
+		row.prices:SetPoint("RIGHT", row.others, "LEFT", -10, 0)
+		row.prices:SetWidth(124)
+		row.prices:SetJustifyH("RIGHT")
+		row.name:SetPoint("LEFT", 6, 0)
+		row.name:SetPoint("RIGHT", row.prices, "LEFT", -10, 0)
+		row.name:SetJustifyH("LEFT")
+	else
+		row.state:SetWidth(0)
+		row.state:SetPoint("TOPRIGHT", right, -LINE_TOP)
+		row.state:SetJustifyH("RIGHT")
+		row.time:SetWidth(0)
+		row.time:SetPoint("TOPRIGHT", right, -(LINE_TOP + LINE_STEP))
+		row.time:SetJustifyH("RIGHT")
+		row.name:SetPoint("TOPLEFT", 6, -LINE_TOP)
+		row.name:SetPoint("RIGHT", row.state, "LEFT", -6, 0)
+		row.name:SetJustifyH("LEFT")
+		row.prices:SetWidth(0)
+		row.prices:SetPoint("TOPLEFT", 6, -(LINE_TOP + LINE_STEP))
+		row.prices:SetPoint("RIGHT", row.time, "LEFT", -6, 0)
+		row.prices:SetJustifyH("LEFT")
+		row.others:SetWidth(0)
+		row.others:SetPoint("TOPLEFT", 6, -(LINE_TOP + 2 * LINE_STEP))
+		row.others:SetPoint("RIGHT", right, 0)
+		row.others:SetJustifyH("LEFT")
+	end
+end
+
 local function createRow(row)
+	row.stripe = row:CreateTexture(nil, "BACKGROUND")
+	row.stripe:SetAllPoints()
+	row.stripe:SetColorTexture(1, 1, 1, 0.035)
 	row.highlight = row:CreateTexture(nil, "HIGHLIGHT")
 	row.highlight:SetAllPoints()
 	row.highlight:SetColorTexture(1, 1, 1, 0.08)
@@ -214,28 +265,15 @@ local function createRow(row)
 	row.cancel:SetScript("OnClick", function() cancel(row.data) end)
 	row.cancel:SetScript("OnEnter", cancelTooltip)
 	row.cancel:SetScript("OnLeave", GameTooltip_Hide)
-	-- How it stands and the time left, at the ends of the first two lines.
-	local right = -(4 + CANCEL_WIDTH + 8)
 	row.state = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	row.state:SetPoint("TOPRIGHT", right, -LINE_TOP)
 	row.time = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	row.time:SetPoint("TOPRIGHT", right, -(LINE_TOP + LINE_STEP))
 	row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	row.name:SetPoint("TOPLEFT", 6, -LINE_TOP)
-	row.name:SetPoint("RIGHT", row.state, "LEFT", -6, 0)
-	row.name:SetJustifyH("LEFT")
 	row.name:SetWordWrap(false)
-	-- Your price, and under it what others ask.
 	row.prices = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	row.prices:SetPoint("TOPLEFT", 6, -(LINE_TOP + LINE_STEP))
-	row.prices:SetPoint("RIGHT", row.time, "LEFT", -6, 0)
-	row.prices:SetJustifyH("LEFT")
 	row.prices:SetWordWrap(false)
 	row.others = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	row.others:SetPoint("TOPLEFT", 6, -(LINE_TOP + 2 * LINE_STEP))
-	row.others:SetPoint("RIGHT", right, 0)
-	row.others:SetJustifyH("LEFT")
 	row.others:SetWordWrap(false)
+	layoutRow(row)
 	row:SetScript("OnClick", rowClick)
 	row:SetScript("OnEnter", rowTooltip)
 	row:SetScript("OnLeave", GameTooltip_Hide)
@@ -243,14 +281,16 @@ end
 
 local function drawRow(row, auction)
 	if not row.name then createRow(row) end
+	layoutRow(row)
 	row.data = auction
 	local state = stateOf(auction)
+	row.stripe:SetShown(isEmbedded and auction._stripe == true)
 	row.name:SetText(ns.Format.Sellable(auction.itemID, auction.link, auction.qty))
 	row.state:SetText(STATE_TEXT[state])
 	row.time:SetText(Color("muted", auction.sold and "" or timeText(auction.seconds)))
 	local prices, others = "", ""
 	if auction.price then
-		prices = "Yours " .. exact(auction.price)
+		prices = (isEmbedded and "" or "Yours ") .. exact(auction.price)
 		local check = checks[auction.key]
 		if not auction.sold and check and check.done and not check.failed then
 			local ahead, more = aheadOf(auction, check)
@@ -290,6 +330,7 @@ end
 -- Draws the list, the status line and the Cancel next undercut button.
 draw = function()
 	table.sort(auctions, byStateThenName)
+	for index, auction in ipairs(auctions) do auction._stripe = index % 2 == 0 end
 	listBox:SetDataProvider(CreateDataProvider(auctions), ScrollBoxConstants.RetainScrollPosition)
 	emptyText:SetShown(loaded and #auctions == 0)
 	local undercut, checking, up, notFirst = 0, 0, 0, 0
@@ -391,75 +432,133 @@ local function refresh()
 	end
 end
 
--- Makes the tab's frame inside the window. Called once, the first time the tab
--- is opened.
-function Auctions.Create(parent, width)
-	panel = CreateFrame("Frame", nil, parent)
-	panel:SetAllPoints()
-	panel:Hide()
-	away = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	away:SetPoint("CENTER")
-	away:SetWidth(width - 80)
-	away:SetText(AWAY_TEXT)
-	body = CreateFrame("Frame", nil, panel)
-	body:SetAllPoints()
+local function applyLayout(width, embedded)
+	isEmbedded = embedded == true
+	away:SetWidth(math.max(240, (width or 468) - 80))
+	listInset:ClearAllPoints()
+	if isEmbedded then
+		listInset:SetPoint("TOPLEFT", EDGE, -68)
+		listInset:SetPoint("BOTTOMRIGHT", -EDGE, BOTTOM)
+		if headerBar then headerBar:Show() end
+	else
+		listInset:SetPoint("TOPLEFT", EDGE, -TOP)
+		listInset:SetPoint("BOTTOMRIGHT", -EDGE, BOTTOM)
+		if headerBar then headerBar:Hide() end
+	end
+	if listView then listView:SetElementExtent(isEmbedded and EMBEDDED_ROW_HEIGHT or ROW_HEIGHT) end
+end
 
-	local inset = CreateFrame("Frame", nil, body, "InsetFrameTemplate")
-	inset:SetPoint("TOPLEFT", EDGE, -TOP)
-	inset:SetPoint("BOTTOMRIGHT", -EDGE, BOTTOM)
-	listBox = CreateFrame("Frame", nil, body, "WowScrollBoxList")
-	listBox:SetPoint("TOPLEFT", inset, "TOPLEFT", INSET_PAD, -INSET_PAD)
-	listBox:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -SCROLLBAR_ROOM, INSET_PAD)
-	local scrollBar = CreateFrame("EventFrame", nil, body, "MinimalScrollBar")
-	scrollBar:SetPoint("TOPLEFT", listBox, "TOPRIGHT", 6, 0)
-	scrollBar:SetPoint("BOTTOMLEFT", listBox, "BOTTOMRIGHT", 6, 0)
-	local view = CreateScrollBoxListLinearView()
-	view:SetElementExtent(ROW_HEIGHT)
-	view:SetElementInitializer("Button", drawRow)
-	ScrollUtil.InitScrollBoxListWithScrollBar(listBox, scrollBar, view)
-	emptyText = body:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	emptyText:SetPoint("CENTER", inset, "CENTER")
-	emptyText:SetText(EMPTY_TEXT)
+-- Makes the tab's frame inside the window, or re-parents it between the docked
+-- side window and the embedded auction house tab.
+function Auctions.Attach(parent, width, _, embedded)
+	if not panel then
+		panel = CreateFrame("Frame", nil, parent)
+		panel:SetAllPoints()
+		panel:Hide()
+		away = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		away:SetPoint("CENTER")
+		away:SetWidth((width or 468) - 80)
+		away:SetText(AWAY_TEXT)
+		body = CreateFrame("Frame", nil, panel)
+		body:SetAllPoints()
 
-	statusText = body:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	statusText:SetPoint("BOTTOMLEFT", PAD, 40)
-	statusText:SetPoint("RIGHT", -PAD, 0)
-	statusText:SetJustifyH("LEFT")
-	statusText:SetWordWrap(false)
-	-- At the end of that line while a price scan runs.
-	stopScanButton = ns.PricesTab.StopButton(body)
-	stopScanButton:SetPoint("RIGHT", body, "BOTTOMRIGHT", -PAD, 46)
+		listInset = CreateFrame("Frame", nil, body, "InsetFrameTemplate")
+		ns.StyleInset(listInset)
+		listInset:SetPoint("TOPLEFT", EDGE, -TOP)
+		listInset:SetPoint("BOTTOMRIGHT", -EDGE, BOTTOM)
 
-	local again = CreateFrame("Button", nil, body, "UIPanelButtonTemplate")
-	again:SetText("Check again")
-	again:SetSize(110, 24)
-	again:SetPoint("BOTTOMRIGHT", -PAD, 10)
-	again:SetScript("OnClick", function()
-		Search.Drop(OWNER)
-		checks, note = {}, nil
-		ask()
-		draw()
-	end)
-	nextButton = CreateFrame("Button", nil, body, "UIPanelButtonTemplate")
-	nextButton:SetHeight(24)
-	nextButton:SetPoint("BOTTOMLEFT", PAD, 10)
-	nextButton:SetPoint("RIGHT", again, "LEFT", -8, 0)
-	nextButton:SetScript("OnClick", function()
-		local auction = nextUndercut()
-		if auction then cancel(auction) end
-	end)
-	nextButton:SetScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:AddLine("Cancel next undercut", 1, 1, 1)
-		GameTooltip:AddLine("Cancels one undercut auction for each click. They come back in the mail, and you " ..
-			"don't get their deposits back.", nil, nil, nil, true)
-		GameTooltip:Show()
-	end)
-	nextButton:SetScript("OnLeave", GameTooltip_Hide)
+		headerBar = CreateFrame("Frame", nil, body)
+		headerBar:SetPoint("BOTTOMLEFT", listInset, "TOPLEFT", INSET_PAD, 2)
+		headerBar:SetPoint("BOTTOMRIGHT", listInset, "TOPRIGHT", -SCROLLBAR_ROOM, 2)
+		headerBar:SetHeight(18)
+		local right = -(4 + CANCEL_WIDTH + 8)
+		local function col(text, anchorTo, anchorPoint, x, w, justify)
+			local fs = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+			fs:SetPoint(anchorPoint, anchorTo, anchorPoint == "LEFT" and "LEFT" or "LEFT", x, 0)
+			if w then fs:SetWidth(w) end
+			fs:SetJustifyH(justify or "RIGHT")
+			fs:SetText(text)
+			return fs
+		end
+		local hState = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		hState:SetPoint("RIGHT", headerBar, "RIGHT", right, 0)
+		hState:SetWidth(76)
+		hState:SetJustifyH("RIGHT")
+		hState:SetText("Status")
+		local hTime = col("Time", hState, "RIGHT", -8, 66, "RIGHT")
+		local hOthers = col("Competition", hTime, "RIGHT", -10, 176, "RIGHT")
+		local hPrice = col("Your price", hOthers, "RIGHT", -10, 124, "RIGHT")
+		local hName = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		hName:SetPoint("LEFT", headerBar, "LEFT", 6, 0)
+		hName:SetPoint("RIGHT", hPrice, "LEFT", -10, 0)
+		hName:SetJustifyH("LEFT")
+		hName:SetText("Item")
+		headerBar:Hide()
 
-	panel:SetScript("OnShow", refresh)
-	panel:SetScript("OnHide", function() GameTooltip:Hide() end)
+		listBox = CreateFrame("Frame", nil, body, "WowScrollBoxList")
+		listBox:SetPoint("TOPLEFT", listInset, "TOPLEFT", INSET_PAD, -INSET_PAD)
+		listBox:SetPoint("BOTTOMRIGHT", listInset, "BOTTOMRIGHT", -SCROLLBAR_ROOM, INSET_PAD)
+		local scrollBar = CreateFrame("EventFrame", nil, body, "MinimalScrollBar")
+		scrollBar:SetPoint("TOPLEFT", listBox, "TOPRIGHT", 6, 0)
+		scrollBar:SetPoint("BOTTOMLEFT", listBox, "BOTTOMRIGHT", 6, 0)
+		listView = CreateScrollBoxListLinearView()
+		listView:SetElementExtent(ROW_HEIGHT)
+		listView:SetElementInitializer("Button", drawRow)
+		ScrollUtil.InitScrollBoxListWithScrollBar(listBox, scrollBar, listView)
+		emptyText = body:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		emptyText:SetPoint("CENTER", listInset, "CENTER")
+		emptyText:SetText(EMPTY_TEXT)
+
+		statusText = body:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		statusText:SetPoint("BOTTOMLEFT", PAD, 40)
+		statusText:SetPoint("RIGHT", -PAD, 0)
+		statusText:SetJustifyH("LEFT")
+		statusText:SetWordWrap(false)
+		-- At the end of that line while a price scan runs.
+		stopScanButton = ns.PricesTab.StopButton(body)
+		stopScanButton:SetPoint("RIGHT", body, "BOTTOMRIGHT", -PAD, 46)
+
+		local again = CreateFrame("Button", nil, body, "UIPanelButtonTemplate")
+		again:SetText("Check again")
+		again:SetSize(110, 24)
+		again:SetPoint("BOTTOMRIGHT", -PAD, 10)
+		again:SetScript("OnClick", function()
+			Search.Drop(OWNER)
+			checks, note = {}, nil
+			ask()
+			draw()
+		end)
+		nextButton = CreateFrame("Button", nil, body, "UIPanelButtonTemplate")
+		nextButton:SetHeight(24)
+		nextButton:SetPoint("BOTTOMLEFT", PAD, 10)
+		nextButton:SetPoint("RIGHT", again, "LEFT", -8, 0)
+		nextButton:SetScript("OnClick", function()
+			local auction = nextUndercut()
+			if auction then cancel(auction) end
+		end)
+		nextButton:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:AddLine("Cancel next undercut", 1, 1, 1)
+			GameTooltip:AddLine("Cancels one undercut auction for each click. They come back in the mail, and you " ..
+				"don't get their deposits back.", nil, nil, nil, true)
+			GameTooltip:Show()
+		end)
+		nextButton:SetScript("OnLeave", GameTooltip_Hide)
+
+		panel:SetScript("OnShow", refresh)
+		panel:SetScript("OnHide", function() GameTooltip:Hide() end)
+	else
+		panel:SetParent(parent)
+		panel:ClearAllPoints()
+		panel:SetAllPoints()
+	end
+	applyLayout(width, embedded)
+	if panel:IsVisible() then draw() end
 	return panel
+end
+
+function Auctions.Create(parent, width, height)
+	return Auctions.Attach(parent, width, height, false)
 end
 
 -- Testing: what the game says about your first auctions, to check the prices

@@ -15,6 +15,7 @@ local format = string.format
 local Search = ns.AuctionSearch
 
 local OWNER = "scan" -- the scan's name in the line of auction house questions
+local REFRESH_OWNER = "refresh" -- single-recipe live AH price refresh
 -- A scan that found fewer than this share of the items the last full scan did
 -- doesn't count as a full one: something cut it short.
 local SHRINK_LIMIT = 0.5
@@ -54,6 +55,8 @@ local historyVersion = 0
 -- `rows` is how many lines of the auction house's list it has read, `items` how
 -- many different items those were.
 local state
+-- Active single-recipe live AH refresh: { label, total, done, updated, onUpdate }.
+local refreshState
 -- What the last scan had to say, for the Prices tab.
 local lastMessage
 -- Whether a faction redraw from single-item lookups is already scheduled.
@@ -247,6 +250,7 @@ local function redraw()
 	ns.Panel.Refresh()
 	ns.BestCrafts.Reprice(true)
 	ns.BestCraftsList.Refresh()
+	if ns.AllRecipesWindow and ns.AllRecipesWindow.RefreshPrices then ns.AllRecipesWindow.RefreshPrices() end
 	if ns.RecipeProfit then ns.RecipeProfit.Refresh() end
 	ns.ShoppingList.Refresh()
 	if ns.API and ns.API.NotifyPricesChanged then ns.API.NotifyPricesChanged() end
@@ -645,6 +649,67 @@ function PriceScan.Stop()
 	if state then finish("The scan was stopped. The prices it read so far are kept.") end
 end
 
+-- Queries the live auction house for a single recipe's materials and output(s)
+-- without switching AH tabs, updating PriceScan + live override prices and
+-- redrawing My crafts, All recipes, and the crafting panel when done.
+function PriceScan.RefreshItems(itemIDs, label, onUpdate)
+	if not (Search and Search.IsOpen and Search.IsOpen()) then
+		return false, "Open the auction house to refresh prices."
+	end
+	if state then return false, "A full price scan is already running." end
+	if isNeutralAH() then return false, "Neutral AH prices don't update crafting prices." end
+	local list, seen = {}, {}
+	for _, id in ipairs(itemIDs or {}) do
+		if type(id) == "number" and id > 0 and not seen[id] then
+			seen[id] = true
+			local skipBound = ns.Prices and ns.Prices.IsBoundMaterial and ns.Prices.IsBoundMaterial(id)
+			local skipVendor = ns.Prices and ns.Prices.BuysAtVendor and ns.Prices.BuysAtVendor(id)
+			if not skipBound and not skipVendor then
+				list[#list + 1] = id
+			end
+		end
+	end
+	if #list == 0 then return false, "Nothing on the auction house to refresh for this recipe." end
+	Search.Drop(REFRESH_OWNER)
+	local cur = { label = label or "recipe", total = #list, done = 0, updated = 0, onUpdate = onUpdate }
+	refreshState = cur
+	if onUpdate then onUpdate(cur, false) end
+	tell()
+	for _, id in ipairs(list) do
+		local itemKey = { itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
+		local info = C_AuctionHouse and C_AuctionHouse.GetItemKeyInfo and C_AuctionHouse.GetItemKeyInfo(itemKey)
+		local commodity = info and info.isCommodity
+		Search.Request(REFRESH_OWNER, itemKey, commodity ~= true, function(results)
+			if refreshState ~= cur then return end
+			cur.done = cur.done + 1
+			if results and results.rows and results.rows[1] then
+				cur.updated = cur.updated + 1
+				if ns.Prices and ns.Prices.MarkLiveRefresh then ns.Prices.MarkLiveRefresh(id) end
+			end
+			if cur.done >= cur.total then
+				refreshState = nil
+				redraw()
+				if cur.onUpdate then cur.onUpdate(cur, true) end
+			elseif cur.onUpdate then
+				cur.onUpdate(cur, false)
+			end
+			tell()
+		end, commodity)
+	end
+	return true
+end
+
+function PriceScan.Refreshing()
+	return refreshState
+end
+
+function PriceScan.CancelRefresh()
+	if not refreshState then return end
+	refreshState = nil
+	Search.Drop(REFRESH_OWNER)
+	tell()
+end
+
 -- The scan that's running, as { items, pages }, or nil; and what the last one said.
 function PriceScan.State()
 	return state, lastMessage
@@ -716,6 +781,10 @@ events:SetScript("OnEvent", function(_, event)
 	if event == "MERCHANT_SHOW" then
 		readVendor()
 	elseif event == "AUCTION_HOUSE_CLOSED" then
+		if refreshState then
+			refreshState = nil
+			Search.Drop(REFRESH_OWNER)
+		end
 		if state then finish("The scan stopped when the auction house closed. The prices it read so far are kept.") end
 		-- The prices looked up one by one go into their own bucket's save.
 		for _, b in pairs(buckets) do

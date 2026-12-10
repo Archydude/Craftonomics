@@ -58,7 +58,7 @@ local function fix()
 	local _, name = priceAge()
 	if name then return format("Log in on %s, or another character with TSM, to update them.", name) end
 	if ns.Prices.Scanner() == "own" then
-		return "Scan from the Prices tab of Craftonomics' window the next time you're at the auction house."
+		return "Scan from the Craftonomics tab of Craftonomics' window the next time you're at the auction house."
 	end
 	return "Run a full scan with Auctionator the next time you're at the auction house."
 end
@@ -81,6 +81,6 @@ events:SetScript("OnEvent", function()
 	-- Craftonomics' own scan is about to start by itself: nothing to remind you of.
 	if own and ns.db.autoScan then return end
 	ns.Shopping.Say(ageWords() .. (name and format(": log in on %s to update them.", name)
-		or own and ": scan from the Prices tab (/crafto prices) so your profits are right."
+		or own and ": scan from the Craftonomics tab (/crafto prices) so your profits are right."
 		or ": run a full scan so your profits are right."))
 end)

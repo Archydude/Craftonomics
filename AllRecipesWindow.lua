@@ -97,6 +97,9 @@ local ROW2_OFFSET = 28      -- vertical gap between row 1 and row 2 of the top b
 local COLUMNS_BUTTON_WIDTH = 84
 local COLUMNS_BOX_WIDTH = 196
 local COLUMN_ROW_HEIGHT = 22
+local AH_SEARCH_SIZE = 16
+local AH_SEARCH_WIDTH = 22
+local AH_SEARCH_ICON = "Interface\\Common\\UI-Searchbox-Icon"
 
 local frame, pane, inset, host, scrollBox, scrollView, headerBar, footer, empty, searchBox, professionDropdown
 local expansionDropdown, rankDropdown -- Retail only
@@ -389,6 +392,37 @@ function AllRecipesWindow.VisibleColumns()
 	return keys
 end
 
+local function ahOpen()
+	return ns.AuctionSearch ~= nil and ns.AuctionSearch.IsOpen ~= nil and ns.AuctionSearch.IsOpen() == true
+end
+
+local function refreshRowPrices(row)
+	if not (row and ns.Shopping and ns.Shopping.SearchRecipe) then return end
+	local entries = {}
+	if row.itemID and row.itemID > 0 then
+		entries[#entries + 1] = { itemID = row.itemID, qty = 1, isOutput = true }
+	end
+	for _, material in ipairs(row.materials or {}) do
+		if material.itemID then
+			entries[#entries + 1] = { itemID = material.itemID, qty = math.max(material.qty or 1, 1) }
+		end
+	end
+	local label = row.name or row.recipeName or "recipe"
+	local ok, modeOrProblem = ns.Shopping.SearchRecipe(entries, label, function(cur, done)
+		if not (footer and isActive()) then return end
+		if done then
+			footer:SetText(Color("good", format("Refreshed AH prices for %s (%d/%d found).", cur.label, cur.updated, cur.total)))
+		else
+			footer:SetText(Color("heading", format("Refreshing AH prices for %s... (%d/%d)", cur.label, cur.done, cur.total)))
+		end
+	end)
+	if ok and modeOrProblem == "auctionator" and footer and isActive() then
+		footer:SetText(Color("heading", format("Searching AH for %s + materials in Auctionator...", label)))
+	elseif not ok and modeOrProblem and footer and isActive() then
+		footer:SetText(Color("warning", modeOrProblem))
+	end
+end
+
 -- Where each column sits in a row `width` wide; the name takes what the others
 -- leave. Uses compact widths in whole-gold / Forever modes and proportionally
 -- shrinks optional columns if many are enabled on a narrow window so nothing
@@ -396,7 +430,7 @@ end
 local function columnPlaces(width)
 	local m = hostMetrics()
 	local effectiveWidth = (width and width > 0) and width or (frame and frame.GetWidth and frame:GetWidth() > 0 and (frame:GetWidth() - 40)) or WIDTH
-	local avail = effectiveWidth - 4
+	local avail = effectiveWidth - 4 - (ahOpen() and AH_SEARCH_WIDTH or 0)
 	local nameX = 4 + m.iconSize + 6
 	local minName = math.floor(120 * m.scale + 0.5)
 	local widths, totalCols = {}, 0
@@ -641,6 +675,7 @@ end
 
 local function createRow(button)
 	button.cells = {}
+	button:RegisterForClicks("RightButtonUp")
 	local highlight = button:CreateTexture(nil, "HIGHLIGHT")
 	highlight:SetAllPoints()
 	highlight:SetColorTexture(1, 1, 1, 0.08)
@@ -651,6 +686,38 @@ local function createRow(button)
 	button.stripe = button:CreateTexture(nil, "BACKGROUND")
 	button.stripe:SetAllPoints()
 	button.stripe:SetColorTexture(1, 1, 1, 0.035)
+	local ahSearch = CreateFrame("Button", nil, button)
+	ahSearch:SetSize(AH_SEARCH_SIZE, AH_SEARCH_SIZE)
+	ahSearch:SetPoint("RIGHT", -3, 0)
+	local searchIcon = ahSearch:CreateTexture(nil, "ARTWORK")
+	searchIcon:SetAllPoints()
+	searchIcon:SetTexture(AH_SEARCH_ICON)
+	searchIcon:SetVertexColor(0.9, 0.82, 0.45)
+	ahSearch:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+	ahSearch:RegisterForClicks("LeftButtonUp")
+	ahSearch:SetScript("OnClick", function(self) refreshRowPrices(self.row) end)
+	ahSearch:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText("Search AH")
+		GameTooltip:AddLine("Creates a temporary shopping list with this item and its materials on the auction house, refreshing live prices for this craft.",
+			1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	ahSearch:SetScript("OnLeave", GameTooltip_Hide)
+	ahSearch:Hide()
+	button.ahSearch = ahSearch
+	button:SetScript("OnClick", function(self, mouseButton)
+		if mouseButton == "RightButton" and self.row and MenuUtil and MenuUtil.CreateContextMenu then
+			GameTooltip:Hide()
+			local row = self.row
+			MenuUtil.CreateContextMenu(self, function(_, root)
+				root:CreateTitle(row.name or row.recipeName or "?")
+				if ns.Shopping and ns.Shopping.SearchRecipe then
+					root:CreateButton("Search AH (item + materials)", function() refreshRowPrices(row) end):SetEnabled(ahOpen())
+				end
+			end)
+		end
+	end)
 	button:SetScript("OnEnter", showRowTooltip)
 	button:SetScript("OnLeave", GameTooltip_Hide)
 end
@@ -670,6 +737,8 @@ local function drawRow(button, row)
 	if not button.cells then createRow(button) end
 	local m = hostMetrics()
 	button.row = row
+	button.ahSearch.row = row
+	button.ahSearch:SetShown(ahOpen())
 	button.icon:SetSize(m.iconSize, m.iconSize)
 	local places = columnPlaces(scrollBox:GetWidth())
 	for i, cell in ipairs(button.cells) do cell:SetShown(i <= #columns) end
@@ -1010,7 +1079,10 @@ function AllRecipesWindow.Render()
 	local priced = #rows - unpriced
 	sortRows(list)
 	for index, row in ipairs(list) do row.stripe = index % 2 == 0 end
-	footer:SetText(footerText(#list, priced, unpriced))
+	local ref = ns.PriceScan and ns.PriceScan.Refreshing and ns.PriceScan.Refreshing()
+	footer:SetText(ref
+		and Color("heading", format("Refreshing AH prices for %s... (%d/%d)", ref.label, ref.done, ref.total))
+		or footerText(#list, priced, unpriced))
 	if #list == 0 then
 		showInstead(anyPrice and NO_MATCH or format(NO_PRICES, ns.Prices.SourceLabel()))
 		return
@@ -1446,6 +1518,7 @@ local function create()
 	else
 		frame = CreateFrame("Frame", "CraftonomicsAllRecipes", UIParent, "ButtonFrameTemplate")
 		ButtonFrameTemplate_HidePortrait(frame)
+		ns.StyleWindow(frame)
 		frame:SetTitle("All recipes")
 		frame:SetSize(WIDTH, HEIGHT)
 		frame:SetPoint("CENTER")
@@ -1543,6 +1616,16 @@ function AllRecipesWindow.OnHostResized()
 	if currentView() == "list" then
 		drawHeaders()
 		refresh()
+	else
+		AllRecipesWindow.Render()
+	end
+end
+
+-- Re-prices All recipes rows in place when live AH prices update while this tab is open.
+function AllRecipesWindow.RefreshPrices()
+	if not isActive() then return end
+	if ns.AllRecipes and ns.AllRecipes.Price then
+		ns.AllRecipes.Price(onPriced)
 	else
 		AllRecipesWindow.Render()
 	end

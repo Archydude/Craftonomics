@@ -24,6 +24,9 @@ local C = {
 	CELL_GAP = 10,
 	ICON_X_BASE = 20,
 	ACTIONS_SIZE = 18,
+	SEARCH_SIZE = 16,
+	SEARCH_GAP = 4,
+	SEARCH_ICON = "Interface\\Common\\UI-Searchbox-Icon",
 	ACTIONS_REACH_LEFT = 8, ACTIONS_REACH_RIGHT = 4,
 	ACTIONS_DOT = 3, ACTIONS_DOT_GAP = 5,
 	EMPTY_WIDTH = 460, EMPTY_LIFT = 30,
@@ -725,6 +728,52 @@ end
 -- Rows and column layout
 ---------------------------------------------------------------------------
 
+local function ahOpen()
+	return ns.AuctionSearch ~= nil and ns.AuctionSearch.IsOpen ~= nil and ns.AuctionSearch.IsOpen() == true
+end
+
+local function refreshRowEntries(row)
+	local list, entry = {}, row and row.entry
+	if not entry then return list end
+	for _, out in ipairs(entry.outputs or {}) do
+		if out.itemID then list[#list + 1] = { itemID = out.itemID, qty = 1, isOutput = true } end
+	end
+	if row.output and row.output.itemID then
+		list[#list + 1] = { itemID = row.output.itemID, qty = 1, isOutput = true }
+	end
+	for _, slot in ipairs(entry.slots or {}) do
+		local qty = math.max(slot.quantity or 1, 1)
+		for _, option in ipairs(slot.options or {}) do
+			if option.itemID then list[#list + 1] = { itemID = option.itemID, qty = qty } end
+		end
+	end
+	for _, other in ipairs(entry.others or {}) do
+		local qty = math.max(other.quantity or 1, 1)
+		for _, itemID in ipairs(other.itemIDs or {}) do
+			list[#list + 1] = { itemID = itemID, qty = qty }
+		end
+	end
+	return list
+end
+
+local function refreshRowPrices(row)
+	if not (row and ns.Shopping and ns.Shopping.SearchRecipe) then return end
+	local label = row.itemName or (row.entry and row.entry.name) or "recipe"
+	local ok, modeOrProblem = ns.Shopping.SearchRecipe(refreshRowEntries(row), label, function(cur, done)
+		if not (status and list and list:IsShown() and activeTab == "myCrafts") then return end
+		if done then
+			status:SetText(Color("good", format("Refreshed AH prices for %s (%d/%d found).", cur.label, cur.updated, cur.total)))
+		else
+			status:SetText(Color("heading", format("Refreshing AH prices for %s... (%d/%d)", cur.label, cur.done, cur.total)))
+		end
+	end)
+	if ok and modeOrProblem == "auctionator" and status and list and list:IsShown() and activeTab == "myCrafts" then
+		status:SetText(Color("heading", format("Searching AH for %s + materials in Auctionator...", label)))
+	elseif not ok and modeOrProblem and status and list and list:IsShown() and activeTab == "myCrafts" then
+		status:SetText(Color("warning", modeOrProblem))
+	end
+end
+
 -- Where each column sits in a row `width` wide: key -> { x, width }. Numeric
 -- columns scale with the chosen text size, and proportionally squeeze if many
 -- columns are enabled on a narrow window so nothing ever overlaps the item name.
@@ -734,12 +783,13 @@ local function columnLayout(width)
 	local avail = effectiveWidth - 4
 	local nameX = m.iconX + m.iconSize + 6
 	local minName = math.floor(120 * m.scale + 0.5)
+	local actionsWidth = ahOpen() and (C.ACTIONS_SIZE + C.SEARCH_SIZE + C.SEARCH_GAP) or C.ACTIONS_SIZE
 	local shown, widths, totalCols = {}, {}, 0
 	for _, column in ipairs(COLUMNS) do
 		if columnShown(column) then
 			local base = (not ns.QUALITY_CRAFTING and column.foreverWidth)
 				or (ns.db.precision == "gold" and column.goldWidth) or column.width
-			local w = column.key == "actions" and C.ACTIONS_SIZE or math.floor(base * m.scale + 0.5)
+			local w = column.key == "actions" and actionsWidth or math.floor(base * m.scale + 0.5)
 			shown[#shown + 1] = column
 			widths[#shown] = w
 			totalCols = totalCols + w
@@ -807,6 +857,11 @@ local function openActions(owner, row)
 	GameTooltip:Hide()
 	MenuUtil.CreateContextMenu(owner, function(_, root)
 		root:CreateTitle(row.itemName or row.entry.name or "?")
+		if ns.Shopping and ns.Shopping.SearchRecipe then
+			local refreshBtn = root:CreateButton("Search AH (item + materials)", function() refreshRowPrices(row) end)
+			refreshBtn:SetEnabled(ahOpen())
+			root:CreateDivider()
+		end
 		if ns.CraftQueue and ns.CraftQueue.Enabled() and ns.BestCrafts.IsMine(row.entry) then
 			root:CreateButton("Queue 1 craft", function() ns.CraftQueue.AddFromBestRow(row, 1) end)
 			ns.CraftQueue.AddQueueCounts(root:CreateButton("Queue more crafts"), ns.CraftQueue.BestRowInfo(row))
@@ -850,6 +905,27 @@ local function createRow(button)
 		if column.header then cellText(button, column.key, column.left and "LEFT" or (column.center and "CENTER" or "RIGHT")) end
 	end
 
+	-- One-click live AH price refresh button (only visible while the AH is open).
+	local ahSearch = CreateFrame("Button", nil, button)
+	ahSearch:SetSize(C.SEARCH_SIZE, C.SEARCH_SIZE)
+	local searchIcon = ahSearch:CreateTexture(nil, "ARTWORK")
+	searchIcon:SetAllPoints()
+	searchIcon:SetTexture(C.SEARCH_ICON)
+	searchIcon:SetVertexColor(0.9, 0.82, 0.45)
+	ahSearch:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+	ahSearch:RegisterForClicks("LeftButtonUp")
+	ahSearch:SetScript("OnClick", function(self) refreshRowPrices(self.row) end)
+	ahSearch:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText("Search AH")
+		GameTooltip:AddLine("Creates a temporary shopping list with this item and its materials on the auction house, refreshing live prices for this craft.",
+			1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	ahSearch:SetScript("OnLeave", GameTooltip_Hide)
+	ahSearch:Hide()
+	button.ahSearch = ahSearch
+
 	-- Three dots, the usual sign for "more actions", drawn so they stay sharp.
 	local actions = CreateFrame("Button", nil, button)
 	actions:SetSize(C.ACTIONS_SIZE, C.ACTIONS_SIZE)
@@ -890,6 +966,7 @@ local function drawRow(button, row)
 	local m = metrics()
 	button.row = row
 	button.actions.row = row
+	button.ahSearch.row = row
 	button.stripe:SetShown(row.stripe == true)
 	button.icon:SetSize(m.iconSize, m.iconSize)
 	button.icon:ClearAllPoints()
@@ -907,8 +984,16 @@ local function drawRow(button, row)
 			text:SetWidth(place.width)
 		end
 	end
+	local showSearch = ahOpen()
+	button.ahSearch:SetShown(showSearch)
 	button.actions:ClearAllPoints()
-	button.actions:SetPoint("LEFT", button, "LEFT", layout.actions.x, 0)
+	if showSearch then
+		button.ahSearch:ClearAllPoints()
+		button.ahSearch:SetPoint("LEFT", button, "LEFT", layout.actions.x, 0)
+		button.actions:SetPoint("LEFT", button.ahSearch, "RIGHT", C.SEARCH_GAP, 0)
+	else
+		button.actions:SetPoint("LEFT", button, "LEFT", layout.actions.x, 0)
+	end
 
 	local entry = row.entry
 	-- A recipe that makes no item (an enchant on WoW Forever) gets a scroll.
@@ -1052,6 +1137,10 @@ function BestCraftsList.ApplyFont()
 end
 
 local function statusText(count, total)
+	local ref = ns.PriceScan and ns.PriceScan.Refreshing and ns.PriceScan.Refreshing()
+	if ref then
+		return Color("heading", format("Refreshing AH prices for %s... (%d/%d)", ref.label, ref.done, ref.total))
+	end
 	local done, scanTotal = ns.BestCrafts.Progress()
 	if done then return format("Pricing %d of %d recipes...", done, scanTotal) end
 	local active = activeViewInfo()
@@ -1104,6 +1193,7 @@ end
 
 -- Redraws once shortly, however many times it's called.
 function BestCraftsList.Refresh()
+	if BestCraftsList.UpdateCraftingButtons then BestCraftsList.UpdateCraftingButtons() end
 	if refreshQueued or not (list and list:IsShown()) then return end
 	refreshQueued = true
 	C_Timer.After(C.REFRESH_DELAY, renderWhenIdle)
@@ -1659,6 +1749,7 @@ local function createList()
 	local m = metrics()
 	list = CreateFrame("Frame", "CraftonomicsBestCrafts", UIParent, "ButtonFrameTemplate")
 	if ButtonFrameTemplate_HidePortrait then ButtonFrameTemplate_HidePortrait(list) end
+	ns.StyleWindow(list)
 	list:SetTitle("Best crafts")
 	list:SetFrameStrata("HIGH")
 	list:SetToplevel(true)
@@ -1886,6 +1977,20 @@ local function ensureWatch()
 	if watched then return end
 	watched = true
 	ns.BestCrafts.Watch(BestCraftsList.Refresh, function() return list ~= nil and list:IsShown() end)
+	local ahEvents = CreateFrame("Frame")
+	ahEvents:RegisterEvent("AUCTION_HOUSE_SHOW")
+	ahEvents:RegisterEvent("AUCTION_HOUSE_CLOSED")
+	ahEvents:SetScript("OnEvent", function()
+		C_Timer.After(0, function()
+			if BestCraftsList.UpdateCraftingButtons then BestCraftsList.UpdateCraftingButtons() end
+			if not (list and list:IsShown()) then return end
+			if activeTab == "myCrafts" then
+				BestCraftsList.Render()
+			elseif ns.AllRecipesWindow and ns.AllRecipesWindow.OnHostResized then
+				ns.AllRecipesWindow.OnHostResized()
+			end
+		end)
+	end)
 end
 
 function BestCraftsList.ShowTab(tabKey)
@@ -1971,7 +2076,7 @@ function BestCraftsList.SearchFor(query, scope)
 	BestCraftsList.Render()
 end
 
-local itemBestButton, updateItemButton
+local itemBestButton, itemSearchButton, updateItemButton
 
 -- Lights the side button or not, and keeps the Craftonomics logo intact (Retail's
 -- LargeSideTabButtonTemplate blanks its icon and size when toggled).
@@ -2117,11 +2222,61 @@ local function selectedItemName()
 	if type(name) == "string" and name ~= "" then return name end
 end
 
+local function auctionatorCraftingButtonOn()
+	local auct = _G.Auctionator
+	if not auct then return false end
+	if auct.Config and auct.Config.Get and auct.Config.Options and auct.Config.Options.CRAFTING_INFO_SHOW then
+		local ok, shown = pcall(auct.Config.Get, auct.Config.Options.CRAFTING_INFO_SHOW)
+		if ok then return shown == true end
+	end
+	return true
+end
+
+local function collectCraftingPageSearchEntries()
+	local form = ProfessionsFrame and ProfessionsFrame.CraftingPage and ProfessionsFrame.CraftingPage.SchematicForm
+	local info = form and form.GetRecipeInfo and form:GetRecipeInfo()
+	if not (info and info.recipeID) then return nil end
+	local entries, seen = {}, {}
+	local function add(id, qty, isOutput)
+		if type(id) == "number" and id > 0 and not seen[id] then
+			seen[id] = true
+			entries[#entries + 1] = { itemID = id, qty = math.max(tonumber(qty) or 1, 1), isOutput = isOutput == true }
+		end
+	end
+	local raw = ns.Blizzard and ns.Blizzard.ReadCraftingPage and ns.Blizzard.ReadCraftingPage()
+	local model = raw and ns.Model and ns.Model.Build and ns.Model.Build(raw)
+	if model then
+		local outID = model.outputItemID or (ns.EnchantScrolls and ns.EnchantScrolls.ForRecipe and ns.EnchantScrolls.ForRecipe(info.recipeID))
+		add(outID, 1, true)
+		for _, mat in ipairs(model.materials or {}) do
+			add(mat.itemID, mat.qty or 1, false)
+		end
+	else
+		local schem = C_TradeSkillUI and C_TradeSkillUI.GetRecipeSchematic and C_TradeSkillUI.GetRecipeSchematic(info.recipeID, false)
+		local outID = (schem and schem.outputItemID)
+			or (ns.EnchantScrolls and ns.EnchantScrolls.ForRecipe and ns.EnchantScrolls.ForRecipe(info.recipeID))
+		add(outID, 1, true)
+		for _, slot in ipairs((schem and schem.reagentSlotSchematics) or {}) do
+			if slot.required ~= false and slot.reagents and slot.reagents[1] then
+				add(slot.reagents[1].itemID, slot.quantityRequired or 1, false)
+			end
+		end
+	end
+	return entries, selectedItemName() or info.name
+end
+
 updateItemButton = function()
 	if not itemBestButton then return end
 	local form = ProfessionsFrame and ProfessionsFrame.CraftingPage and ProfessionsFrame.CraftingPage.SchematicForm
 	local name = form and form:IsVisible() and ns.Blizzard.IsOwnProfession() and selectedItemName() or nil
 	itemBestButton:SetShown(name ~= nil)
+	if itemSearchButton then
+		local showSearch = name ~= nil
+			and ns.db ~= nil and ns.db.embedAHTabs == true
+			and ns.AuctionSearch ~= nil and ns.AuctionSearch.IsOpen ~= nil and ns.AuctionSearch.IsOpen()
+			and not auctionatorCraftingButtonOn()
+		itemSearchButton:SetShown(showSearch)
+	end
 	if not name then return end
 	itemBestButton:ClearAllPoints()
 	if form.TrackRecipeCheckbox and form.TrackRecipeCheckbox:IsShown() then
@@ -2131,7 +2286,12 @@ updateItemButton = function()
 	else
 		itemBestButton:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", 18, 12)
 	end
+	if itemSearchButton and itemSearchButton:IsShown() then
+		itemSearchButton:ClearAllPoints()
+		itemSearchButton:SetPoint("RIGHT", itemBestButton, "LEFT", -6, 0)
+	end
 end
+BestCraftsList.UpdateCraftingButtons = updateItemButton
 
 local function onSelectRecipe()
 	if list and list:IsShown() and canShow() and ns.Blizzard.ShownBaseProfession() ~= openFor then
@@ -2267,6 +2427,33 @@ local function createItemBestButton()
 	end)
 	itemBestButton:SetScript("OnLeave", GameTooltip_Hide)
 	itemBestButton:Hide()
+
+	itemSearchButton = CreateFrame("Button", "CraftonomicsCraftingAHSearchButton", form, "UIPanelButtonTemplate")
+	itemSearchButton:SetSize(24, 22)
+	local searchIcon = itemSearchButton:CreateTexture(nil, "ARTWORK")
+	searchIcon:SetSize(14, 14)
+	searchIcon:SetPoint("CENTER", 0, 0)
+	searchIcon:SetTexture(C.SEARCH_ICON)
+	searchIcon:SetVertexColor(1, 0.88, 0.45)
+	itemSearchButton:SetScript("OnClick", function()
+		local entries, label = collectCraftingPageSearchEntries()
+		if not (entries and #entries > 0) then return end
+		if ns.Shopping and ns.Shopping.SearchRecipe then
+			local ok, problem = ns.Shopping.SearchRecipe(entries, label)
+			if not ok and problem and ns.Shopping.Say then
+				ns.Shopping.Say(Color("warning", problem))
+			end
+		end
+	end)
+	itemSearchButton:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:SetText("Search AH")
+		GameTooltip:AddLine("Creates a temporary shopping list with this item and its materials in Craftonomics' Shopping tab and refreshes live prices.",
+			1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	itemSearchButton:SetScript("OnLeave", GameTooltip_Hide)
+	itemSearchButton:Hide()
 end
 
 -- Attaches the profession window tab, panel button, and crafting-page hooks once Blizzard_Professions loads.

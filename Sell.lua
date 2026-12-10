@@ -88,6 +88,8 @@ local filter = ""
 -- The columns' names over the bag list, by what each sorts by: "name", "price",
 -- "rate" (only with TSM) and "amount".
 local headers = {}
+-- Embedded AH tab widgets (kept in one table to stay well under Lua's upvalue limit).
+local emb = {}
 local scanTries = 0
 -- Why following the game's sell page failed last, for /craftonomics testsell.
 local nativeProblem
@@ -98,6 +100,14 @@ local followed = {}
 -- While Post hands the auction to the game, and whether the game refused it. What
 -- the last refusal looked like is kept for /craftonomics testsell.
 local calling, refused, lastRefusal = false, false, nil
+-- Polite lookahead prefetch & live session cache tuning for instant clicks.
+local PREFETCH = { owner = "sellPrefetch", count = 3, delay = 0.25, fresh = 20, stale = 60, gen = 0 }
+local schedulePrefetch
+
+local function cancelPrefetch()
+	PREFETCH.gen = PREFETCH.gen + 1
+	Search.Drop(PREFETCH.owner)
+end
 
 -- Copper as exact gold, silver and copper: a price to match can't be rounded.
 local function exact(copper)
@@ -368,14 +378,22 @@ end
 
 -- The auction house answered (or didn't) for the picked item: its listings, and
 -- the lowest one as the price, unless you typed one or a vendor pays more.
-local function onListings(results)
+-- `prefix` carries a status like "Posted ..."; `refreshing` is true when showing
+-- a recently cached price while a live refresh runs in the background.
+local function onListings(results, prefix, refreshing)
+	if not results and listings and #listings > 0 then
+		-- Background refresh timed out: keep the cached price we already showed.
+		if searchNote then searchNote = searchNote:gsub(" %(updating%.%.%.%)$", "") end
+		updateTotals()
+		return
+	end
 	listings = results and results.rows or {}
+	local note
 	if not results then
-		searchNote = "The auction house didn't answer. Pick the item again."
+		note = "The auction house didn't answer. Pick the item again."
 	elseif #listings == 0 then
-		searchNote = "None for sale right now."
+		note = "None for sale right now."
 	else
-		searchNote = nil
 		local best
 		for _, row in ipairs(listings) do
 			if not pick.equipment or pick.anyLevel or row.itemLevel == pick.itemLevel then
@@ -384,18 +402,26 @@ local function onListings(results)
 			end
 		end
 		if not best then
-			searchNote = "None of your item level for sale right now."
+			note = "None of your item level for sale right now."
 		elseif not priceTouched then
 			local vendor = vendorPays(selected.link)
 			if vendor and vendor > 0 and best.price < vendor then
-				searchNote = "The lowest price is under vendor price: none filled in."
+				note = "The lowest price is under vendor price: none filled in."
 			else
 				setPrice(best.price)
-				searchNote = format("Lowest: %s%s", exact(best.price), best.mine and " (yours)" or "")
+				note = format("Lowest: %s%s", exact(best.price), best.mine and " (yours)" or "")
 			end
 		end
 	end
+	if note and refreshing then note = note .. " (updating...)" end
+	if prefix and note then
+		searchNote = prefix .. " " .. note
+	else
+		searchNote = note or prefix
+	end
+	if emb.drawComp then emb.drawComp() end
 	updateTotals()
+	if not refreshing and schedulePrefetch then schedulePrefetch() end
 end
 
 ---------------------------------------------------------------------------
@@ -405,6 +431,16 @@ end
 local drawBags
 
 local function drawPicked()
+	if emb.pickedIcon then
+		if selected then
+			emb.pickedIcon:SetTexture(selected.icon or C_Item.GetItemIconByID(selected.itemID))
+			emb.pickedIcon:Show()
+			emb.pickedName:SetText(ns.Format.Sellable(selected.itemID, selected.link, available))
+		else
+			emb.pickedIcon:Hide()
+			emb.pickedName:SetText(Color("muted", PICK_TEXT))
+		end
+	end
 	if not selected then
 		eachText:SetText("")
 		ofText:SetText("")
@@ -426,9 +462,24 @@ local function scrollToPicked()
 	end)
 end
 
+-- Builds the AH search key for a bag line (equipment queries all item levels).
+local function searchKeyFor(entry)
+	local location = locationOf(entry)
+	local itemKey = C_AuctionHouse.GetItemKeyFromItem(location)
+	if not itemKey then return nil end
+	local info = C_AuctionHouse.GetItemKeyInfo(itemKey)
+	local equipment
+	if info then equipment = info.isEquipment else equipment = C_Item.IsEquippableItem(entry.link) end
+	equipment = not entry.commodity and equipment or false
+	if equipment then itemKey.itemLevel, itemKey.itemSuffix = 0, 0 end
+	return itemKey, equipment, location
+end
+
 -- Picks a line to sell (nil for none): the amount is all you have, and the
--- auction house is asked what it's listed for.
+-- auction house is asked what it's listed for (using a fresh live cache when
+-- available so clicks and post-to-post transitions are instant).
 local function choose(entry, said)
+	cancelPrefetch()
 	Search.Drop(OWNER)
 	local before = selected and selected.key
 	selected, pick, listings, priceTouched = entry, nil, nil, false
@@ -445,22 +496,26 @@ local function choose(entry, said)
 		searchNote = said
 		drawPicked()
 		drawBags()
+		if emb.drawComp then emb.drawComp() end
 		updateTotals()
 		return
 	end
-	local location = locationOf(entry)
+	local itemKey, equipment, location = searchKeyFor(entry)
+	if not itemKey then
+		available = 0
+		amountBox:SetText("")
+		searchNote = said
+		drawPicked()
+		drawBags()
+		if emb.drawComp then emb.drawComp() end
+		updateTotals()
+		return
+	end
 	available = math.max(C_AuctionHouse.GetAvailablePostCount(location) or 0, 1)
 	amountBox:SetText(tostring(available))
-	local itemKey = C_AuctionHouse.GetItemKeyFromItem(location)
-	-- Whether it's gear: the auction house says, once it has loaded the item. A
-	-- stackable item never is, even one you equip (ammunition): its auctions have
-	-- no item level to compare.
-	local info = C_AuctionHouse.GetItemKeyInfo(itemKey)
-	local equipment
-	if info then equipment = info.isEquipment else equipment = C_Item.IsEquippableItem(entry.link) end
 	pick = {
 		key = entry.key,
-		equipment = not entry.commodity and equipment or false,
+		equipment = equipment,
 		speciesID = itemKey.battlePetSpeciesID or 0,
 	}
 	if pick.equipment then
@@ -468,17 +523,29 @@ local function choose(entry, said)
 		-- does, and priced from the ones of its own level (any level for green items).
 		pick.itemLevel = C_Item.GetCurrentItemLevel(location)
 		pick.anyLevel = C_Item.GetItemQuality(location) == Enum.ItemQuality.Uncommon
-		itemKey.itemLevel, itemKey.itemSuffix = 0, 0
 	end
-	searchNote = (said and (said .. " ") or "") .. "Checking prices..."
 	local key = entry.key
-	Search.Request(OWNER, itemKey, not entry.commodity, function(results)
-		if selected and selected.key == key then onListings(results) end
-	end, entry.commodity)
+	local cached, age
+	if Search.Cached then cached, age = Search.Cached(itemKey, entry.commodity, PREFETCH.stale) end
 	drawPicked()
 	drawBags()
-	updateTotals()
 	scrollToPicked()
+	if cached then
+		local needsRefresh = (age or 0) > PREFETCH.fresh
+		onListings(cached, said, needsRefresh)
+		if needsRefresh then
+			Search.Request(OWNER, itemKey, not entry.commodity, function(results)
+				if selected and selected.key == key then onListings(results, said) end
+			end, entry.commodity)
+		end
+	else
+		searchNote = (said and (said .. " ") or "") .. "Checking prices..."
+		if emb.drawComp then emb.drawComp() end
+		Search.Request(OWNER, itemKey, not entry.commodity, function(results)
+			if selected and selected.key == key then onListings(results, said) end
+		end, entry.commodity)
+		updateTotals()
+	end
 end
 
 -- A name without the icons it can carry: an item's link has its quality icon
@@ -658,6 +725,49 @@ local function neighbor(key)
 	for index, entry in ipairs(shown) do
 		if entry.key == key then return shown[index + 1] or shown[index - 1] end
 	end
+end
+
+-- Quietly warms up the next few visible items in the Sell list at low priority
+-- while the auction house is idle so clicking or posting moves on with 0ms wait.
+schedulePrefetch = function()
+	if not (panel and panel:IsVisible() and Search.IsOpen()) then return end
+	if posting or ns.PriceScan.State() ~= nil then return end
+	PREFETCH.gen = PREFETCH.gen + 1
+	local gen = PREFETCH.gen
+	C_Timer.After(PREFETCH.delay, function()
+		if gen ~= PREFETCH.gen then return end
+		if not (panel and panel:IsVisible() and Search.IsOpen()) then return end
+		if posting or ns.PriceScan.State() ~= nil then return end
+		if Search.IsIdle and not Search.IsIdle() then return end
+		local shown = shownLines()
+		if #shown == 0 then return end
+		local start = 1
+		if selected then
+			for index, entry in ipairs(shown) do
+				if entry.key == selected.key then
+					start = index + 1
+					break
+				end
+			end
+		end
+		local checked = 0
+		for index = start, #shown do
+			if checked >= PREFETCH.count then break end
+			local entry = shown[index]
+			if C_Container.GetContainerItemID(entry.bag, entry.slot) == entry.itemID then
+				local ok, itemKey = pcall(searchKeyFor, entry)
+				if ok and itemKey then
+					checked = checked + 1
+					if not (Search.Cached and Search.Cached(itemKey, entry.commodity, PREFETCH.fresh)) then
+						Search.Request(PREFETCH.owner, itemKey, not entry.commodity, function()
+							if gen == PREFETCH.gen then schedulePrefetch() end
+						end, entry.commodity, false, true)
+						return
+					end
+				end
+			end
+		end
+	end)
 end
 
 local function bagTooltip(row)
@@ -942,6 +1052,7 @@ local function post()
 		return
 	end
 	local this = { key = entry.key, itemID = entry.itemID, link = entry.link, commodity = entry.commodity,
+		speciesID = pick and pick.speciesID or 0,
 		location = locationOf(entry), duration = ns.db.sellDuration, qty = amountBox:GetNumber(), price = getPrice() }
 	if this.qty < 1 or this.qty > available or this.price <= 0 then return end
 	posting = this
@@ -956,6 +1067,7 @@ local function post()
 		C_AuctionHouse.PostItem(this.location, this.duration, this.qty, nil, this.price)
 	end
 	calling = false
+	cancelPrefetch()
 	if refused then
 		local native = nativeShows()
 		lastRefusal = format("in combat: %s, on the game's sell page: %s", tostring(InCombatLockdown()), tostring(native))
@@ -975,6 +1087,9 @@ end
 local function posted()
 	local this = posting
 	posting = nil
+	if Search.Invalidate then
+		Search.Invalidate({ itemID = this.itemID, battlePetSpeciesID = this.speciesID or 0 }, this.commodity)
+	end
 	if not panel then return end
 	if selected and selected.key == this.key then
 		choose(this.after and byKey[this.after.key] or neighbor(this.key), postedText(this))
@@ -1064,7 +1179,11 @@ local function refresh()
 			if ok and key then adopt(key) end
 		end
 		-- A price check that was dropped when the tab was left is asked again.
-		if selected and not listings then choose(selected) end
+		if selected and not listings then
+			choose(selected)
+		elseif not selected then
+			schedulePrefetch()
+		end
 	end
 end
 
@@ -1094,6 +1213,7 @@ end
 
 local function scrollList(parent, y, rowHeight, rows, draw, width)
 	local inset = CreateFrame("Frame", nil, parent, "InsetFrameTemplate")
+	ns.StyleInset(inset)
 	inset:SetPoint("TOPLEFT", EDGE, y)
 	inset:SetSize(width - 2 * EDGE, rows * rowHeight + 2 * INSET_PAD)
 	local box = CreateFrame("Frame", nil, parent, "WowScrollBoxList")
@@ -1171,34 +1291,37 @@ local function createLists(width, y)
 	return y - BAG_HEIGHT - LIST_GAP
 end
 
--- The price, amount and duration, with the totals and the note under them, from
--- `y` down.
-local function createForm(y)
+-- The price, amount and duration, with the totals and the note under them,
+-- inside `emb.form` so compact and embedded modes can position the whole block.
+local function createForm()
+	local form = CreateFrame("Frame", nil, body)
+	emb.form = form
+	local y = 0
 	local function changed(_, userInput)
 		if userInput then priceTouched = true end
 		updateTotals()
 	end
-	label(body, "Price", y)
-	goldBox = numberBox(body, 70, 7)
+	label(form, "Price", y)
+	goldBox = numberBox(form, 70, 7)
 	goldBox:SetPoint("TOPLEFT", PAD + LABEL_WIDTH, y)
-	silverBox = numberBox(body, 30, 2)
-	silverBox:SetPoint("LEFT", coin(body, goldBox, "Gold"), "RIGHT", 10, 0)
-	local lastCoin = coin(body, silverBox, "Silver")
+	silverBox = numberBox(form, 30, 2)
+	silverBox:SetPoint("LEFT", coin(form, goldBox, "Gold"), "RIGHT", 10, 0)
+	local lastCoin = coin(form, silverBox, "Silver")
 	if usesCopper then
-		copperBox = numberBox(body, 30, 2)
+		copperBox = numberBox(form, 30, 2)
 		copperBox:SetPoint("LEFT", lastCoin, "RIGHT", 10, 0)
-		lastCoin = coin(body, copperBox, "Copper")
+		lastCoin = coin(form, copperBox, "Copper")
 	end
-	eachText = body:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	eachText = form:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	eachText:SetPoint("LEFT", lastCoin, "RIGHT", 8, 0)
 	y = y - LINE
 
-	label(body, "Amount", y)
-	amountBox = numberBox(body, 70, 6)
+	label(form, "Amount", y)
+	amountBox = numberBox(form, 70, 6)
 	amountBox:SetPoint("TOPLEFT", PAD + LABEL_WIDTH, y)
-	ofText = body:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	ofText = form:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	ofText:SetPoint("LEFT", amountBox, "RIGHT", 8, 0)
-	local all = CreateFrame("Button", nil, body, "UIPanelButtonTemplate")
+	local all = CreateFrame("Button", nil, form, "UIPanelButtonTemplate")
 	all:SetText("All")
 	all:SetSize(50, 22)
 	all:SetPoint("LEFT", ofText, "RIGHT", 10, 0)
@@ -1215,9 +1338,9 @@ local function createForm(y)
 		box:SetScript("OnTabPressed", function() boxes[index % #boxes + 1]:SetFocus() end)
 	end
 
-	label(body, "Lasts", y)
+	label(form, "Lasts", y)
 	for index, text in ipairs(DURATIONS) do
-		local button = CreateFrame("Button", nil, body, "UIPanelButtonTemplate")
+		local button = CreateFrame("Button", nil, form, "UIPanelButtonTemplate")
 		button:SetText(text)
 		button:SetSize(88, 22)
 		button:SetPoint("TOPLEFT", PAD + LABEL_WIDTH - 4 + (index - 1) * 92, y)
@@ -1230,7 +1353,7 @@ local function createForm(y)
 	end
 	y = y - LINE - 2
 
-	totalsText = body:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	totalsText = form:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	totalsText:SetPoint("TOPLEFT", PAD, y)
 	totalsText:SetPoint("RIGHT", -PAD, 0)
 	totalsText:SetJustifyH("LEFT")
@@ -1238,7 +1361,7 @@ local function createForm(y)
 	totalsText:SetWordWrap(false)
 	totalsText:SetHeight(NOTE_LINE) -- one line: the deposit, then what you get
 	y = y - NOTE_LINE - 2
-	noteText = body:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	noteText = form:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	noteText:SetPoint("TOPLEFT", PAD, y)
 	noteText:SetPoint("RIGHT", -PAD, 0)
 	noteText:SetJustifyH("LEFT")
@@ -1246,20 +1369,21 @@ local function createForm(y)
 	noteText:SetWordWrap(false) -- every message is written to fit one line
 	noteText:SetHeight(NOTE_LINE)
 	-- At the end of that line while a price scan runs.
-	stopScanButton = ns.PricesTab.StopButton(body)
+	stopScanButton = ns.PricesTab.StopButton(form)
 	stopScanButton:SetPoint("TOPRIGHT", -PAD, y + 2)
 end
 
--- Post and Skip, along the bottom.
+-- Post and Skip, along the bottom of `emb.form`.
 local function createButtons()
-	skipButton = CreateFrame("Button", nil, body, "UIPanelButtonTemplate")
+	local form = emb.form
+	skipButton = CreateFrame("Button", nil, form, "UIPanelButtonTemplate")
 	skipButton:SetText("Skip")
 	skipButton:SetSize(80, 24)
 	skipButton:SetPoint("BOTTOMRIGHT", -PAD, 10)
 	skipButton:SetScript("OnClick", function()
 		if selected then choose(neighbor(selected.key)) end
 	end)
-	postButton = CreateFrame("Button", nil, body, "UIPanelButtonTemplate")
+	postButton = CreateFrame("Button", nil, form, "UIPanelButtonTemplate")
 	postButton:SetText("Post")
 	postButton:SetHeight(24)
 	postButton:SetPoint("BOTTOMLEFT", PAD, 10)
@@ -1267,35 +1391,235 @@ local function createButtons()
 	postButton:SetScript("OnClick", post)
 end
 
--- Makes the tab's frame inside the window. Called once, the first time the tab
--- is opened.
-function Sell.Create(parent, width)
-	usesCopper = C_AuctionHouse.SupportsCopperValues ~= nil and C_AuctionHouse.SupportsCopperValues() == true
-	panel = CreateFrame("Frame", nil, parent)
-	panel:SetAllPoints()
-	panel:Hide()
-	away = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	away:SetPoint("CENTER")
-	away:SetWidth(width - 80)
-	away:SetText(AWAY_TEXT)
-	body = CreateFrame("Frame", nil, panel)
-	body:SetAllPoints()
-	createForm(createLists(width, -TOP))
-	createButtons()
+-- Embedded-only widgets: selected item banner + live competing auctions list.
+local function createEmbeddedExtras()
+	local picked = CreateFrame("Frame", nil, body)
+	picked:SetPoint("TOPLEFT", 408, -34)
+	picked:SetPoint("TOPRIGHT", -10, -34)
+	picked:SetHeight(24)
+	picked:Hide()
+	local pIcon = picked:CreateTexture(nil, "ARTWORK")
+	pIcon:SetSize(22, 22)
+	pIcon:SetPoint("LEFT", 0, 0)
+	pIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	pIcon:Hide()
+	local pName = picked:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+	pName:SetPoint("LEFT", pIcon, "RIGHT", 6, 0)
+	pName:SetPoint("RIGHT", picked, "RIGHT", 0, 0)
+	pName:SetJustifyH("LEFT")
+	pName:SetWordWrap(false)
+	emb.picked, emb.pickedIcon, emb.pickedName = picked, pIcon, pName
 
-	-- Never chosen here: the game's own choice, so filling in the game's sell page
-	-- doesn't change what you set there.
-	if not DURATIONS[ns.db.sellDuration] then
-		local own = tonumber(GetCVar("auctionHouseDurationDropdown"))
-		ns.db.sellDuration = DURATIONS[own] and own or 2
-	end
-	drawDurations()
-	panel:SetScript("OnShow", refresh)
-	panel:SetScript("OnHide", function()
-		Search.Drop(OWNER)
-		GameTooltip:Hide()
+	local wrap = CreateFrame("Frame", nil, body)
+	wrap:SetPoint("TOPLEFT", 404, -238)
+	wrap:SetPoint("BOTTOMRIGHT", -8, 8)
+	wrap:Hide()
+	local hdr = CreateFrame("Frame", nil, wrap)
+	hdr:SetPoint("TOPLEFT", 4, 0)
+	hdr:SetPoint("TOPRIGHT", -SCROLLBAR_ROOM, 0)
+	hdr:SetHeight(16)
+	local hPrice = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	hPrice:SetPoint("LEFT", 6, 0)
+	hPrice:SetWidth(130)
+	hPrice:SetJustifyH("LEFT")
+	hPrice:SetText("Unit Price")
+	local hQty = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	hQty:SetPoint("LEFT", hPrice, "RIGHT", 8, 0)
+	hQty:SetWidth(80)
+	hQty:SetJustifyH("RIGHT")
+	hQty:SetText("Available")
+	local hInfo = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	hInfo:SetPoint("LEFT", hQty, "RIGHT", 12, 0)
+	hInfo:SetPoint("RIGHT", -6, 0)
+	hInfo:SetJustifyH("RIGHT")
+	hInfo:SetText("Seller")
+
+	local inset = CreateFrame("Frame", nil, wrap, "InsetFrameTemplate")
+	ns.StyleInset(inset)
+	inset:SetPoint("TOPLEFT", 0, -18)
+	inset:SetPoint("BOTTOMRIGHT", 0, 0)
+	local box = CreateFrame("Frame", nil, wrap, "WowScrollBoxList")
+	box:SetPoint("TOPLEFT", inset, "TOPLEFT", INSET_PAD, -INSET_PAD)
+	box:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -SCROLLBAR_ROOM, INSET_PAD)
+	local bar = CreateFrame("EventFrame", nil, wrap, "MinimalScrollBar")
+	bar:SetPoint("TOPLEFT", box, "TOPRIGHT", 6, 0)
+	bar:SetPoint("BOTTOMLEFT", box, "BOTTOMRIGHT", 6, 0)
+	local view = CreateScrollBoxListLinearView()
+	view:SetElementExtent(22)
+	view:SetElementInitializer("Button", function(row, data)
+		if not row.price then
+			row.stripe = row:CreateTexture(nil, "BACKGROUND")
+			row.stripe:SetAllPoints()
+			row.stripe:SetColorTexture(1, 1, 1, 0.035)
+			row.mineBg = row:CreateTexture(nil, "BACKGROUND", nil, 1)
+			row.mineBg:SetAllPoints()
+			row.mineBg:SetColorTexture(1, 0.82, 0, 0.14)
+			row.hl = row:CreateTexture(nil, "HIGHLIGHT")
+			row.hl:SetAllPoints()
+			row.hl:SetColorTexture(1, 1, 1, 0.08)
+			row.price = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+			row.price:SetPoint("LEFT", 6, 0)
+			row.price:SetWidth(130)
+			row.price:SetJustifyH("LEFT")
+			row.qty = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+			row.qty:SetPoint("LEFT", row.price, "RIGHT", 8, 0)
+			row.qty:SetWidth(80)
+			row.qty:SetJustifyH("RIGHT")
+			row.info = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+			row.info:SetPoint("LEFT", row.qty, "RIGHT", 12, 0)
+			row.info:SetPoint("RIGHT", -6, 0)
+			row.info:SetJustifyH("RIGHT")
+			row:SetScript("OnClick", function(self)
+				local d = self.data
+				if not (d and d.price and selected) then return end
+				local step = usesCopper and 1 or 100
+				local target = IsShiftKeyDown() and math.max(step, d.price - step) or d.price
+				priceTouched = true
+				setPrice(target)
+				updateTotals()
+			end)
+			row:SetScript("OnEnter", function(self)
+				if not (self.data and self.data.price) then return end
+				GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+				GameTooltip:SetText(exact(self.data.price))
+				GameTooltip:AddLine(Color("simulated", "Click: match this price"))
+				GameTooltip:AddLine(Color("simulated", "Shift-click: undercut by 1" .. (usesCopper and "c" or "s")))
+				GameTooltip:Show()
+			end)
+			row:SetScript("OnLeave", GameTooltip_Hide)
+		end
+		row.data = data
+		row.stripe:SetShown(not data.mine and data.stripe == true)
+		row.mineBg:SetShown(data.mine == true)
+		row.price:SetText(data.price and exact(data.price) or "")
+		row.qty:SetText(BreakUpLargeNumbers(data.qty or 0))
+		local tag = data.mine and Color("heading", "Yours") or ""
+		if data.itemLevel and data.itemLevel > 0 then
+			tag = (tag ~= "" and (tag .. " · ") or "") .. Color("muted", "ilvl " .. data.itemLevel)
+		end
+		row.info:SetText(tag)
 	end)
+	ScrollUtil.InitScrollBoxListWithScrollBar(box, bar, view)
+	local empty = wrap:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	empty:SetPoint("CENTER", inset, "CENTER")
+	empty:SetText(Color("muted", "Current auctions appear here."))
+	emb.compWrap, emb.compBox, emb.compEmpty = wrap, box, empty
+
+	emb.drawComp = function()
+		if not (emb.compBox and emb.embedded) then return end
+		local rows = {}
+		if selected and listings then
+			for index, item in ipairs(listings) do
+				rows[#rows + 1] = {
+					price = item.price,
+					qty = item.qty,
+					mine = item.mine,
+					itemLevel = item.itemLevel,
+					stripe = index % 2 == 0,
+				}
+			end
+		end
+		emb.compBox:SetDataProvider(CreateDataProvider(rows))
+		if not selected then
+			emb.compEmpty:SetText(Color("muted", "Pick an item on the left to see current auctions."))
+		elseif not listings then
+			emb.compEmpty:SetText(Color("muted", "Checking current auctions..."))
+		elseif #rows == 0 then
+			emb.compEmpty:SetText(Color("muted", "No current auctions found."))
+		end
+		emb.compEmpty:SetShown(#rows == 0)
+	end
+end
+
+local function applyLayout(width, embedded)
+	local w = width or emb.compactWidth or 468
+	emb.embedded = embedded == true
+	away:SetWidth(math.max(240, w - 80))
+	searchBox:ClearAllPoints()
+	bagInset:ClearAllPoints()
+	emb.form:ClearAllPoints()
+	postButton:ClearAllPoints()
+	skipButton:ClearAllPoints()
+	if emb.embedded then
+		searchBox:SetPoint("TOPLEFT", 74, -36)
+		searchBox:SetSize(320, SEARCH_HEIGHT)
+		bagInset:SetPoint("TOPLEFT", EDGE, -80)
+		bagInset:SetPoint("BOTTOMLEFT", EDGE, 8)
+		bagInset:SetWidth(388)
+		emb.form:SetPoint("TOPLEFT", 398, -62)
+		emb.form:SetPoint("TOPRIGHT", -4, -62)
+		emb.form:SetHeight(168)
+		skipButton:SetPoint("BOTTOMRIGHT", -PAD, 4)
+		postButton:SetPoint("BOTTOMLEFT", PAD, 4)
+		postButton:SetPoint("RIGHT", skipButton, "LEFT", -8, 0)
+		emb.picked:Show()
+		emb.compWrap:Show()
+	else
+		local y = -TOP
+		searchBox:SetPoint("TOPLEFT", EDGE + 6, y)
+		searchBox:SetPoint("RIGHT", -EDGE - 2, 0)
+		searchBox:SetHeight(SEARCH_HEIGHT)
+		local insetY = y - SEARCH_ROOM - HEADER_ROOM
+		bagInset:SetPoint("TOPLEFT", EDGE, insetY)
+		bagInset:SetSize(w - 2 * EDGE, BAG_HEIGHT)
+		emb.form:SetPoint("TOPLEFT", 0, insetY - BAG_HEIGHT - LIST_GAP)
+		emb.form:SetPoint("BOTTOMRIGHT", 0, 0)
+		skipButton:SetPoint("BOTTOMRIGHT", -PAD, 10)
+		postButton:SetPoint("BOTTOMLEFT", PAD, 10)
+		postButton:SetPoint("RIGHT", skipButton, "LEFT", -8, 0)
+		emb.picked:Hide()
+		emb.compWrap:Hide()
+	end
+	drawHeaders()
+	drawPicked()
+	if emb.drawComp then emb.drawComp() end
+end
+
+-- Makes the tab's frame inside the window, or re-parents and lays it out when
+-- switching between the docked side window and the embedded auction house tab.
+function Sell.Attach(parent, width, _, embedded)
+	if not panel then
+		emb.compactWidth = width or 468
+		usesCopper = C_AuctionHouse.SupportsCopperValues ~= nil and C_AuctionHouse.SupportsCopperValues() == true
+		panel = CreateFrame("Frame", nil, parent)
+		panel:SetAllPoints()
+		panel:Hide()
+		away = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		away:SetPoint("CENTER")
+		away:SetWidth(emb.compactWidth - 80)
+		away:SetText(AWAY_TEXT)
+		body = CreateFrame("Frame", nil, panel)
+		body:SetAllPoints()
+		createLists(emb.compactWidth, -TOP)
+		createForm()
+		createButtons()
+		createEmbeddedExtras()
+
+		-- Never chosen here: the game's own choice, so filling in the game's sell page
+		-- doesn't change what you set there.
+		if not DURATIONS[ns.db.sellDuration] then
+			local own = tonumber(GetCVar("auctionHouseDurationDropdown"))
+			ns.db.sellDuration = DURATIONS[own] and own or 2
+		end
+		drawDurations()
+		panel:SetScript("OnShow", refresh)
+		panel:SetScript("OnHide", function()
+			cancelPrefetch()
+			Search.Drop(OWNER)
+			GameTooltip:Hide()
+		end)
+	else
+		panel:SetParent(parent)
+		panel:ClearAllPoints()
+		panel:SetAllPoints()
+	end
+	applyLayout(width, embedded)
+	if panel:IsVisible() then refresh() end
 	return panel
+end
+
+function Sell.Create(parent, width, height)
+	return Sell.Attach(parent, width, height, false)
 end
 
 local events = CreateFrame("Frame")
@@ -1319,6 +1643,7 @@ events:SetScript("OnEvent", function(_, event, numPosted, total)
 	end
 	if event == "AUCTION_HOUSE_CLOSED" then
 		-- Nothing picked or half posted outlives the auction house.
+		cancelPrefetch()
 		selected, pick, listings, posting, seenKey = nil, nil, nil, nil, nil
 		-- A search is as old as this visit to the auction house.
 		if searchBox then searchBox:SetText("") end

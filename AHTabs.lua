@@ -1,0 +1,1235 @@
+-- Craftonomics: optional embedded tabs inside Blizzard's AuctionHouseFrame
+-- (matching Auctionator's LibAHTab-1-0 integration). Off by default
+-- (`ns.db.embedAHTabs = false`). When enabled, adds Shopping, Sell, My auctions,
+-- and Craftonomics tabs along the bottom of AuctionHouseFrame using the full
+-- window width instead of the separate docked side window.
+local _, ns = ...
+
+local AHTabs = {}
+ns.AHTabs = AHTabs
+
+local format = string.format
+local Color = ns.Color
+local Search = ns.AuctionSearch
+
+local SHOP_OWNER = "ahtab_shop"
+local SEARCH_ICON = "Interface\\Common\\UI-Searchbox-Icon"
+local BANK_ICON = "|TInterface\\Minimap\\Tracking\\Banker:14|t"
+local VENDOR_ICON = "|TInterface\\GossipFrame\\VendorGossipIcon:14|t"
+local SORT_ARROW_ATLAS = "auctionhouse-ui-sortarrow"
+local SORT_ARROW_FILE = "Interface\\Buttons\\UI-SortArrow"
+local INSET_PAD = 4
+local SCROLLBAR_ROOM = 22
+local LEFT_WIDTH = 266
+local LIST_ROW_HEIGHT = 24
+local RESULT_ROW_HEIGHT = 26
+local HEADER_HEIGHT = 22
+local COL_PRICE_W = 136
+local COL_MKT_W = 58
+local COL_NEED_W = 54
+local COL_AVAIL_W = 58
+local COL_GAP = 8
+local TEMP_SUFFIX = " (temporary)"
+local TAB_OFFSET_X = 3
+local MIN_TAB_WIDTH = 70
+local TAB_PADDING = 20
+
+local TAB_ORDER = { "shop", "sell", "auctions", "prices" }
+local TAB_SPECS = {
+	shop = { id = "Craftonomics_Shopping", label = "Shopping", title = "Craftonomics - Shopping" },
+	sell = { id = "Craftonomics_Sell", label = "Sell", title = "Craftonomics - Sell" },
+	auctions = { id = "Craftonomics_Auctions", label = "My auctions", title = "Craftonomics - My auctions" },
+	prices = { id = "Craftonomics_Main", label = "Craftonomics", title = "Craftonomics" },
+}
+local TAB_MODULES = { sell = "Sell", auctions = "Auctions", prices = "PricesTab" }
+
+local holders = {}     -- key -> holder Frame parented to AuctionHouseFrame
+local buttons = {}     -- key -> LibAHTab tab Button
+local created = false
+local activeKey = nil
+local shopUI = {}      -- two-pane embedded Shopping tab widgets + state
+local backHooked = {}  -- buyFrame -> true once BackButton is hooked
+local returnToShop = false
+
+local function hookBuyBackButtons()
+	local ah = Search and Search.GameWindow and Search.GameWindow() or AuctionHouseFrame
+	if not ah then return end
+	for _, buyFrame in ipairs({ ah.CommoditiesBuyFrame, ah.ItemBuyFrame }) do
+		if buyFrame and not backHooked[buyFrame] then
+			backHooked[buyFrame] = true
+			if buyFrame.BackButton and buyFrame.BackButton.HookScript then
+				buyFrame.BackButton:HookScript("OnClick", function()
+					if not returnToShop then return end
+					returnToShop = false
+					C_Timer.After(0, function()
+						if AHTabs.IsActive() then AHTabs.Select("shop") end
+					end)
+				end)
+			end
+			if buyFrame.HookScript then
+				buyFrame:HookScript("OnHide", function()
+					if not returnToShop then return end
+					C_Timer.After(0, function() returnToShop = false end)
+				end)
+			end
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- LibAHTab-1-0 compatibility (shared with Auctionator when both are loaded)
+---------------------------------------------------------------------------
+
+local function selectTabButton(btn)
+	local fn = _G.PanelTemplates_SelectTab
+	if fn then fn(btn) end
+end
+
+local function deselectTabButton(btn)
+	local fn = _G.PanelTemplates_DeselectTab
+	if fn then fn(btn) end
+end
+
+local function getLibAHTab()
+	local libStub = _G.LibStub
+	if not libStub then return nil end
+	local lib = libStub:GetLibrary("LibAHTab-1-0", true)
+	if lib then return lib end
+	lib = libStub:NewLibrary("LibAHTab-1-0", 5)
+	if not lib then return libStub:GetLibrary("LibAHTab-1-0", true) end
+
+	function lib:DoesIDExist(tabID)
+		if type(tabID) ~= "string" then error("tabID should be a string") end
+		return lib.internalState and lib.internalState.usedIDs[tabID] ~= nil
+	end
+
+	function lib:CreateTab(tabID, attachedFrame, displayText, tabHeader)
+		if not AuctionHouseFrame then error("Wait for the AH to open before creating your tab") end
+		if type(tabID) ~= "string" then error("tabID should be a string") end
+		if type(attachedFrame) ~= "table" or (attachedFrame.IsObjectType and not attachedFrame:IsObjectType("Frame")) then
+			error("attachedFrame should be a frame")
+		end
+		if type(displayText) ~= "string" then error("displayText should be a string") end
+		if tabHeader ~= nil and type(tabHeader) ~= "string" then error("tabHeader should be a string") end
+
+		if not lib.internalState then
+			lib.internalState = { Tabs = {}, usedIDs = {}, selectedTab = nil }
+			lib.internalState.rootFrame = CreateFrame("Frame", nil, AuctionHouseFrame)
+			lib.internalState.rootFrame:SetSize(10, 10)
+			if AuctionHouseFrame.Tabs and #AuctionHouseFrame.Tabs > 0 then
+				lib.internalState.rootFrame:SetPoint("TOPLEFT", AuctionHouseFrame.Tabs[#AuctionHouseFrame.Tabs], "TOPRIGHT")
+			else
+				lib.internalState.rootFrame:SetPoint("TOPLEFT", AuctionHouseFrame, "BOTTOMLEFT", 12, 2)
+			end
+			hooksecurefunc(AuctionHouseFrame, "SetDisplayMode", function(_, mode)
+				if mode ~= nil and #mode > 0 then
+					for _, tab in ipairs(lib.internalState.Tabs) do
+						tab.frameRef:Hide()
+						deselectTabButton(tab)
+					end
+				end
+			end)
+		end
+
+		if lib:DoesIDExist(tabID) then error("The tab id already exists") end
+
+		local template = (C_XMLUtil and C_XMLUtil.GetTemplateInfo and C_XMLUtil.GetTemplateInfo("AuctionHouseFrameDisplayModeTabTemplate"))
+			and "AuctionHouseFrameDisplayModeTabTemplate" or "PanelTabButtonTemplate"
+		local newTab = CreateFrame("Button", "LibAHFrame-1.0-" .. tabID, lib.internalState.rootFrame, template)
+		table.insert(lib.internalState.Tabs, newTab)
+		newTab:SetText(displayText)
+		lib.internalState.usedIDs[tabID] = newTab
+		PanelTemplates_TabResize(newTab, TAB_PADDING, nil, MIN_TAB_WIDTH)
+		if #lib.internalState.Tabs > 1 then
+			newTab:SetPoint("TOPLEFT", lib.internalState.Tabs[#lib.internalState.Tabs - 1], "TOPRIGHT", TAB_OFFSET_X, 0)
+		else
+			newTab:SetPoint("TOPLEFT", lib.internalState.rootFrame, "TOPLEFT", TAB_OFFSET_X, 0)
+		end
+		deselectTabButton(newTab)
+		newTab.frameRef = attachedFrame
+		newTab.tabHeader = tabHeader or displayText
+		attachedFrame:Hide()
+		newTab:SetScript("OnClick", function() lib:SetSelected(tabID) end)
+	end
+
+	function lib:GetButton(tabID)
+		if type(tabID) ~= "string" then error("tabID should be a string") end
+		return lib.internalState and lib.internalState.usedIDs[tabID]
+	end
+
+	function lib:SetSelected(tabID)
+		if type(tabID) ~= "string" then error("tabID should be a string") end
+		if not lib.internalState or not lib:DoesIDExist(tabID) then error("Tab doesn't exist") end
+		AuctionHouseFrame:SetDisplayMode({})
+		AuctionHouseFrame.displayMode = nil
+		for _, tab in ipairs(lib.internalState.Tabs) do
+			tab.frameRef:Hide()
+			deselectTabButton(tab)
+		end
+		if AuctionHouseFrame.Tabs then
+			for _, tab in ipairs(AuctionHouseFrame.Tabs) do
+				deselectTabButton(tab)
+			end
+		end
+		local selectedTab = lib:GetButton(tabID)
+		selectTabButton(selectedTab)
+		AuctionHouseFrame:SetTitle(selectedTab.tabHeader)
+		selectedTab.frameRef:Show()
+	end
+
+	return lib
+end
+
+-- Re-anchors all visible LibAHTab buttons side-by-side so hiding Craftonomics
+-- tabs never leaves a gap before or after another addon's tabs.
+local function reflowTabs(lib)
+	local state = lib and lib.internalState
+	if not (state and state.Tabs and state.rootFrame) then return end
+	local prev
+	for _, tab in ipairs(state.Tabs) do
+		if tab:IsShown() then
+			tab:ClearAllPoints()
+			if prev then
+				tab:SetPoint("TOPLEFT", prev, "TOPRIGHT", TAB_OFFSET_X, 0)
+			else
+				tab:SetPoint("TOPLEFT", state.rootFrame, "TOPLEFT", TAB_OFFSET_X, 0)
+			end
+			prev = tab
+		end
+	end
+end
+
+local function tabTitle(key)
+	local title = TAB_SPECS[key] and TAB_SPECS[key].title or "Craftonomics"
+	if Search and Search.IsNeutral and Search.IsNeutral() then
+		title = title .. "  " .. Color("missing", "Neutral AH (15% cut)")
+	end
+	return title
+end
+
+local function tabEnabled(key)
+	if not (ns.db and ns.db.embedAHTabs) then return false end
+	if ns.ShoppingList and ns.ShoppingList.TabShown then
+		return ns.ShoppingList.TabShown(key)
+	end
+	return true
+end
+
+---------------------------------------------------------------------------
+-- Embedded two-pane Shopping tab (lists + live AH search & results table)
+---------------------------------------------------------------------------
+
+local function exact(copper)
+	return GetMoneyString(copper, true)
+end
+
+local function marketDiffPercent(itemID, livePrice)
+	if not (livePrice and livePrice > 0 and ns.Prices and ns.Prices.MarketValue) then return nil end
+	local market = ns.Prices.MarketValue("item:" .. itemID, itemID)
+	if not (market and market > 0) then return nil end
+	return math.floor((livePrice - market) * 100 / market + 0.5)
+end
+
+local function formatMarketDiff(diff)
+	if diff == nil then return Color("muted", "-") end
+	if diff <= -10 then return Color("profit", format("%d%%", diff)) end
+	if diff < 0 then return Color("good", format("%d%%", diff)) end
+	if diff == 0 then return Color("muted", "0%") end
+	if diff <= 15 then return format("+%d%%", diff) end
+	return Color("loss", format("+%d%%", diff))
+end
+
+local function shortListLabel(name)
+	if type(name) == "string" and name:sub(-#TEMP_SUFFIX) == TEMP_SUFFIX then
+		return name:sub(1, -#TEMP_SUFFIX - 1), true
+	end
+	return name, false
+end
+
+local function sortResults()
+	local rows = shopUI.results or {}
+	local col = shopUI.sortCol or "default"
+	local asc = shopUI.sortAsc ~= false
+	table.sort(rows, function(a, b)
+		if col == "default" then
+			if (a.isOutput == true) ~= (b.isOutput == true) then return a.isOutput == true end
+			return (a.order or 0) < (b.order or 0)
+		elseif col == "name" then
+			local na = (a.name or ""):lower()
+			local nb = (b.name or ""):lower()
+			if na ~= nb then
+				if asc then return na < nb else return na > nb end
+			end
+		elseif col == "mkt" then
+			local ma = a.mktDiff or (asc and math.huge or -math.huge)
+			local mb = b.mktDiff or (asc and math.huge or -math.huge)
+			if ma ~= mb then
+				if asc then return ma < mb else return ma > mb end
+			end
+		elseif col == "avail" then
+			local va, vb = a.available or -1, b.available or -1
+			if va ~= vb then
+				if asc then return va < vb else return va > vb end
+			end
+		else
+			local pa = a.price or math.huge
+			local pb = b.price or math.huge
+			if pa ~= pb then
+				if asc then return pa < pb else return pa > pb end
+			end
+		end
+		return (a.order or 0) < (b.order or 0)
+	end)
+end
+
+local function drawResultHeaders()
+	if not shopUI.headers then return end
+	if shopUI.hNeed and shopUI.hMkt and shopUI.hAvail then
+		local showNeed = shopUI.mode ~= "browse"
+		shopUI.hNeed:SetShown(showNeed)
+		shopUI.hMkt:ClearAllPoints()
+		shopUI.hMkt:SetPoint("RIGHT", showNeed and shopUI.hNeed or shopUI.hAvail, "LEFT", -COL_GAP, 0)
+	end
+	local col = shopUI.sortCol or "default"
+	local asc = shopUI.sortAsc ~= false
+	for key, header in pairs(shopUI.headers) do
+		local active = key == col
+		header.text:SetText(active and Color("heading", header.label) or header.label)
+		if header.arrow then
+			header.arrow:SetShown(active)
+			if active then
+				if asc then header.arrow:SetTexCoord(0, 1, 1, 0) else header.arrow:SetTexCoord(0, 1, 0, 1) end
+			end
+		end
+	end
+end
+
+local function drawResults()
+	if not shopUI.resultBox then return end
+	sortResults()
+	local rows = shopUI.results or {}
+	for index, row in ipairs(rows) do row.stripe = index % 2 == 0 end
+	shopUI.resultBox:SetDataProvider(CreateDataProvider(rows), ScrollBoxConstants.RetainScrollPosition)
+	if shopUI.resultEmpty then
+		if #rows == 0 then
+			shopUI.resultEmpty:SetText(shopUI.emptyMessage or Color("muted",
+				"Pick a shopping list on the left or search above to see live auction house prices."))
+			shopUI.resultEmpty:Show()
+		else
+			shopUI.resultEmpty:Hide()
+		end
+	end
+	if shopUI.stopButton then shopUI.stopButton:SetShown(shopUI.searching == true) end
+	if shopUI.status then
+		if shopUI.statusMessage then
+			shopUI.status:SetText(shopUI.statusMessage)
+		elseif #rows > 0 then
+			local matsCost, outputPrice, hasOutput = 0, nil, false
+			for _, row in ipairs(rows) do
+				if row.isOutput then
+					hasOutput = true
+					if row.price then outputPrice = row.price end
+				elseif row.price and row.need and row.need > 0 then
+					matsCost = matsCost + row.price * row.need
+				end
+			end
+			if hasOutput and outputPrice and matsCost > 0 then
+				local cut = (ns.db and ns.db.ahCut == false) and 0 or (Search.CutRate and Search.CutRate() or ns.AH_CUT or 0.05)
+				local net = math.floor(outputPrice * (1 - cut) + 0.5) - matsCost
+				local sign = net >= 0 and "+" or "-"
+				shopUI.status:SetText(
+					Color("muted", "Mats: ") .. ns.Format.Money(matsCost)
+					.. Color("muted", "  ·  Sells: ") .. ns.Format.Money(outputPrice)
+					.. Color("muted", "  ·  Net: ") .. Color(ns.AmountColor(net), sign .. ns.Format.Money(math.abs(net)))
+				)
+			elseif matsCost > 0 then
+				shopUI.status:SetText(format("%d item%s  ·  Total cost: %s",
+					#rows, #rows == 1 and "" or "s", ns.Format.Money(matsCost)))
+			else
+				shopUI.status:SetText(format("%d result%s  ·  %s",
+					#rows, #rows == 1 and "" or "s", Color("muted", "Click an item to open it in the Buy tab")))
+			end
+		else
+			shopUI.status:SetText("")
+		end
+	end
+	drawResultHeaders()
+end
+
+local function stopShopSearch(message)
+	shopUI.gen = (shopUI.gen or 0) + 1
+	shopUI.searching = false
+	Search.Drop(SHOP_OWNER)
+	if message then shopUI.statusMessage = message end
+	drawResults()
+end
+
+local function formatRowName(data)
+	local name = data.name
+	if not name or name == "" then return Color("muted", "Loading...") end
+	if data.quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[data.quality] then
+		return ITEM_QUALITY_COLORS[data.quality].hex .. name .. "|r"
+	end
+	return ns.Format.RarityColored(data.itemID, name)
+end
+
+local function resolveRowInfo(row)
+	if not row then return false end
+	local info = row.itemKey and C_AuctionHouse and C_AuctionHouse.GetItemKeyInfo and C_AuctionHouse.GetItemKeyInfo(row.itemKey)
+	if info then
+		if info.itemName and info.itemName ~= "" then
+			row.name = info.itemName
+			row.unnamed = false
+		end
+		if info.iconFileID then row.icon = info.iconFileID end
+		if info.quality ~= nil then row.quality = info.quality end
+	end
+	if row.unnamed ~= false then
+		local name = ns.Format and ns.Format.ItemName and ns.Format.ItemName(row.itemID)
+		if (not name or name == "") and C_Item and C_Item.GetItemNameByID then
+			name = C_Item.GetItemNameByID(row.itemID)
+		end
+		if name and name ~= "" then
+			row.name = name
+			row.unnamed = false
+		else
+			row.unnamed = true
+			if C_Item and C_Item.RequestLoadItemDataByID then
+				C_Item.RequestLoadItemDataByID(row.itemID)
+			end
+		end
+	end
+	if not row.icon and C_Item and C_Item.GetItemIconByID then
+		row.icon = C_Item.GetItemIconByID(row.itemID)
+	end
+	return not row.unnamed
+end
+
+local function resolveName(itemID, fallback)
+	local name = ns.Format and ns.Format.ItemName and ns.Format.ItemName(itemID)
+	if not name and C_Item and C_Item.GetItemNameByID then name = C_Item.GetItemNameByID(itemID) end
+	if (not name or name == "") and C_Item and C_Item.RequestLoadItemDataByID then
+		C_Item.RequestLoadItemDataByID(itemID)
+	end
+	return (name and name ~= "") and name or fallback or "Loading..."
+end
+
+local function summarizeListings(results)
+	if not (results and results.rows and results.rows[1]) then return nil, 0 end
+	local lowest, total = results.rows[1].price, 0
+	for _, row in ipairs(results.rows) do
+		total = total + (row.qty or 0)
+	end
+	return lowest, total
+end
+
+local function searchItems(items, label)
+	if not Search.IsOpen() then return end
+	stopShopSearch()
+	shopUI.mode = "list"
+	shopUI.sortCol, shopUI.sortAsc = "default", true
+	shopUI.results = {}
+	local pending = {}
+	for index, item in ipairs(items) do
+		local id = item.itemID
+		local isOutput = item.isOutput == true
+		local inBank = (not isOutput and not ns.Model.CRAFTS_FROM_BANK) and select(2, ns.Model.InBags(id)) or 0
+		local need = isOutput and 0 or math.max(0, (item.qty or 1) - math.min(inBank, item.qty or 1))
+		local row = {
+			itemID = id,
+			name = resolveName(id),
+			need = need,
+			isOutput = isOutput,
+			price = nil,
+			mktDiff = nil,
+			available = nil,
+			checking = true,
+			order = index,
+		}
+		shopUI.results[#shopUI.results + 1] = row
+		pending[#pending + 1] = row
+	end
+	if #pending == 0 then
+		shopUI.emptyMessage = Color("muted", "No auction house items in this list.")
+		shopUI.statusMessage = Color("muted", "Nothing to search on the auction house.")
+		drawResults()
+		return
+	end
+
+	local gen = (shopUI.gen or 0) + 1
+	shopUI.gen = gen
+	shopUI.searching = true
+	local total = #pending
+	local done = 0
+
+	local function finishOne(row, results)
+		if shopUI.gen ~= gen then return end
+		row.checking = false
+		row.name = resolveName(row.itemID, row.name)
+		local lowest, avail = summarizeListings(results)
+		row.price = lowest
+		row.mktDiff = marketDiffPercent(row.itemID, lowest)
+		row.available = avail
+		if lowest and ns.Prices and ns.Prices.MarkLiveRefresh then
+			ns.Prices.MarkLiveRefresh(row.itemID)
+		end
+		done = done + 1
+		if done >= total then
+			shopUI.searching = false
+			shopUI.statusMessage = nil
+			if ns.Panel and ns.Panel.Refresh then ns.Panel.Refresh() end
+			if ns.BestCraftsList and ns.BestCraftsList.Refresh then ns.BestCraftsList.Refresh() end
+			if ns.AllRecipesWindow and ns.AllRecipesWindow.RefreshPrices then ns.AllRecipesWindow.RefreshPrices() end
+		else
+			shopUI.statusMessage = Color("simulated", format("Searching %s (%d/%d)...", label or "list", done, total))
+		end
+		drawResults()
+	end
+
+	shopUI.statusMessage = Color("simulated", format("Searching %s (0/%d)...", label or "list", total))
+	drawResults()
+
+	for _, row in ipairs(pending) do
+		local itemKey = C_AuctionHouse.MakeItemKey(row.itemID)
+		local info = C_AuctionHouse.GetItemKeyInfo(itemKey)
+		local commodity = info and info.isCommodity
+		local cached = Search.Cached and Search.Cached(itemKey, commodity, 15)
+		if cached then
+			finishOne(row, cached)
+		else
+			Search.Request(SHOP_OWNER, itemKey, false, function(results)
+				finishOne(row, results)
+			end, commodity)
+		end
+	end
+end
+
+local function searchListByName(listName)
+	local lists = ns.Shopping and ns.Shopping.OwnLists and ns.Shopping.OwnLists() or {}
+	local items = {}
+	for _, list in ipairs(lists) do
+		if not listName or list.name == listName then
+			for _, item in ipairs(list.items) do
+				local isOutput = ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(list.name, item.itemID) or false
+				local skipVendor = not isOutput and ns.Prices and ns.Prices.BuysAtVendor and ns.Prices.BuysAtVendor(item.itemID)
+				if not skipVendor then
+					items[#items + 1] = { itemID = item.itemID, qty = item.qty, isOutput = isOutput }
+				end
+			end
+		end
+	end
+	shopUI.selectedList = listName
+	if shopUI.drawLists then shopUI.drawLists() end
+	local short = listName and shortListLabel(listName) or "all lists"
+	searchItems(items, short)
+end
+
+local function runBrowseSearch(term)
+	term = strtrim(term or "")
+	if term == "" then
+		if shopUI.selectedList then
+			searchListByName(shopUI.selectedList)
+		else
+			searchListByName(nil)
+		end
+		return
+	end
+	if not Search.IsOpen() then return end
+	stopShopSearch()
+	shopUI.mode = "browse"
+	shopUI.sortCol, shopUI.sortAsc = "price", true
+	shopUI.selectedList = nil
+	if shopUI.drawLists then shopUI.drawLists() end
+	shopUI.results = {}
+	local gen = (shopUI.gen or 0) + 1
+	shopUI.gen = gen
+	shopUI.searching = true
+	shopUI.emptyMessage = Color("simulated", format("Searching auction house for \"%s\"...", term))
+	shopUI.statusMessage = Color("simulated", format("Searching for \"%s\"...", term))
+	drawResults()
+
+	Search.BrowseQuery(SHOP_OWNER, term, function(browseResults)
+		if shopUI.gen ~= gen then return end
+		shopUI.searching = false
+		shopUI.results = {}
+		shopUI.hasUnnamed = false
+		if type(browseResults) == "table" then
+			for index, res in ipairs(browseResults) do
+				local key = res and res.itemKey
+				if key and key.itemID then
+					local info = index <= 40 and C_AuctionHouse.GetItemKeyInfo(key) or nil
+					local name = info and info.itemName
+					if not name or name == "" then
+						name = (ns.Format and ns.Format.ItemName and ns.Format.ItemName(key.itemID))
+							or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(key.itemID))
+					end
+					local unnamed = not (name and name ~= "")
+					if unnamed then shopUI.hasUnnamed = true end
+					local livePrice = res.minPrice and res.minPrice > 0 and res.minPrice or nil
+					shopUI.results[#shopUI.results + 1] = {
+						itemID = key.itemID,
+						itemKey = key,
+						name = name,
+						unnamed = unnamed,
+						quality = info and info.quality,
+						icon = info and info.iconFileID,
+						price = livePrice,
+						mktDiff = marketDiffPercent(key.itemID, livePrice),
+						available = res.totalQuantity or 0,
+						need = nil,
+						order = index,
+					}
+				end
+			end
+		end
+		if #shopUI.results == 0 then
+			shopUI.emptyMessage = Color("muted", format("No auctions found for \"%s\".", term))
+		end
+		shopUI.statusMessage = nil
+		drawResults()
+	end)
+end
+
+local function buildShoppingPane(parent)
+	if shopUI.built then return end
+	shopUI.built = true
+	shopUI.sortCol, shopUI.sortAsc = "price", true
+	shopUI.results = {}
+
+	-- Top bar (clears AuctionHouseFrame portrait on top-left).
+	local searchLabel = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	searchLabel:SetPoint("TOPLEFT", 76, -40)
+	searchLabel:SetText("Search:")
+
+	local searchBox = CreateFrame("EditBox", nil, parent, "SearchBoxTemplate")
+	searchBox:SetPoint("LEFT", searchLabel, "RIGHT", 10, 0)
+	searchBox:SetSize(240, 20)
+	searchBox:SetAutoFocus(false)
+	searchBox:SetMaxLetters(80)
+	searchBox:SetFontObject("GameFontHighlight")
+	if searchBox.Instructions then
+		searchBox.Instructions:SetFontObject("GameFontDisable")
+		searchBox.Instructions:SetText("Item name on auction house")
+	end
+	searchBox:SetScript("OnEnterPressed", function(self)
+		self:ClearFocus()
+		runBrowseSearch(self:GetText())
+	end)
+	shopUI.searchBox = searchBox
+
+	local searchBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+	searchBtn:SetText("Search")
+	searchBtn:SetSize(74, 22)
+	searchBtn:SetPoint("LEFT", searchBox, "RIGHT", 6, 0)
+	searchBtn:SetScript("OnClick", function()
+		searchBox:ClearFocus()
+		runBrowseSearch(searchBox:GetText())
+	end)
+
+	local searchAllBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+	searchAllBtn:SetText("Search all lists")
+	searchAllBtn:SetSize(116, 22)
+	searchAllBtn:SetPoint("LEFT", searchBtn, "RIGHT", 6, 0)
+	searchAllBtn:SetScript("OnClick", function() searchListByName(nil) end)
+
+	local stopBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+	stopBtn:SetText("Stop")
+	stopBtn:SetSize(58, 22)
+	stopBtn:SetPoint("LEFT", searchAllBtn, "RIGHT", 6, 0)
+	stopBtn:SetScript("OnClick", function() stopShopSearch(Color("muted", "Search stopped.")) end)
+	stopBtn:Hide()
+	shopUI.stopButton = stopBtn
+
+	-- Left pane: Craftonomics Shopping Lists.
+	local leftInset = CreateFrame("Frame", nil, parent, "InsetFrameTemplate")
+	ns.StyleInset(leftInset)
+	leftInset:SetPoint("TOPLEFT", 6, -66)
+	leftInset:SetPoint("BOTTOMLEFT", 6, 30)
+	leftInset:SetWidth(LEFT_WIDTH)
+
+	local listBox = CreateFrame("Frame", nil, parent, "WowScrollBoxList")
+	listBox:SetPoint("TOPLEFT", leftInset, "TOPLEFT", INSET_PAD, -INSET_PAD)
+	listBox:SetPoint("BOTTOMRIGHT", leftInset, "BOTTOMRIGHT", -SCROLLBAR_ROOM, INSET_PAD)
+	local listBar = CreateFrame("EventFrame", nil, parent, "MinimalScrollBar")
+	listBar:SetPoint("TOPLEFT", listBox, "TOPRIGHT", 6, 0)
+	listBar:SetPoint("BOTTOMLEFT", listBox, "BOTTOMRIGHT", 6, 0)
+	local listView = CreateScrollBoxListLinearView()
+	listView:SetElementExtent(LIST_ROW_HEIGHT)
+	listView:SetElementInitializer("Button", function(row, data)
+		if not row.text then
+			row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+			row.headerBg = row:CreateTexture(nil, "BACKGROUND")
+			row.headerBg:SetAllPoints()
+			row.headerBg:SetColorTexture(0.16, 0.13, 0.08, 0.72)
+			row.selBg = row:CreateTexture(nil, "BACKGROUND", nil, 1)
+			row.selBg:SetAllPoints()
+			row.selBg:SetColorTexture(0.85, 0.68, 0.20, 0.32)
+			row.stripe = row:CreateTexture(nil, "BACKGROUND")
+			row.stripe:SetAllPoints()
+			row.stripe:SetColorTexture(1, 1, 1, 0.03)
+			row.hl = row:CreateTexture(nil, "HIGHLIGHT")
+			row.hl:SetAllPoints()
+			row.hl:SetColorTexture(1, 0.85, 0.35, 0.10)
+			row.clear = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+			row.clear:SetText("×")
+			row.clear:SetSize(20, LIST_ROW_HEIGHT - 6)
+			row.clear:SetPoint("RIGHT", -3, 0)
+			row.clear:SetScript("OnClick", function()
+				local d = row.data
+				if d and d.header then
+					if shopUI.selectedList == d.name then shopUI.selectedList = nil end
+					ns.Shopping.ClearOwn(d.name)
+				end
+			end)
+			row.clear:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:SetText("Clear this list")
+				GameTooltip:Show()
+			end)
+			row.clear:SetScript("OnLeave", GameTooltip_Hide)
+
+			row.scan = CreateFrame("Button", nil, row)
+			row.scan:SetSize(18, 18)
+			row.scan:SetPoint("RIGHT", row.clear, "LEFT", -3, 0)
+			local sIcon = row.scan:CreateTexture(nil, "ARTWORK")
+			sIcon:SetSize(14, 14)
+			sIcon:SetPoint("CENTER")
+			sIcon:SetTexture(SEARCH_ICON)
+			sIcon:SetVertexColor(1, 0.85, 0.3)
+			local sHl = row.scan:CreateTexture(nil, "HIGHLIGHT")
+			sHl:SetAllPoints()
+			sHl:SetColorTexture(1, 0.85, 0.3, 0.25)
+			row.scan:SetScript("OnClick", function()
+				local d = row.data
+				if d and d.header then searchListByName(d.name) end
+			end)
+			row.scan:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:SetText("Search AH for this list")
+				GameTooltip:Show()
+			end)
+			row.scan:SetScript("OnLeave", GameTooltip_Hide)
+
+			row.tag = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+			row.tag:SetPoint("RIGHT", -4, 0)
+			row.tag:SetJustifyH("RIGHT")
+
+			row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+			row.text:SetJustifyH("LEFT")
+			row.text:SetWordWrap(false)
+
+			row:SetScript("OnClick", function(self, btn)
+				local d = self.data
+				if not d then return end
+				if d.header then
+					searchListByName(d.name)
+				elseif btn == "RightButton" then
+					GameTooltip:Hide()
+					ns.Shopping.RemoveOwn(d.listName, d.itemID)
+				elseif IsModifiedClick() then
+					local _, link = C_Item.GetItemInfo(d.itemID)
+					if link then HandleModifiedItemClick(link) end
+				else
+					searchItems({ { itemID = d.itemID, qty = d.qty } }, resolveName(d.itemID))
+				end
+			end)
+			row:SetScript("OnEnter", function(self)
+				local d = self.data
+				if not d then return end
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				if d.header then
+					GameTooltip:SetText(d.name)
+					GameTooltip:AddLine(Color("simulated", "Click: search AH for all items in this list"))
+				else
+					GameTooltip:SetItemByID(d.itemID)
+					GameTooltip:AddLine(" ")
+					if d.vendor then
+						GameTooltip:AddLine(VENDOR_ICON .. " " .. Color("simulated", "Sold by a vendor"))
+					elseif d.buyQty == 0 and d.bankQty > 0 then
+						GameTooltip:AddLine(BANK_ICON .. " " .. Color("simulated", format("All %d in your bank", d.bankQty)))
+					else
+						GameTooltip:AddLine(Color("simulated", "Click: check live AH price"))
+					end
+					GameTooltip:AddLine(Color("simulated", "Right-click: remove from list"))
+				end
+				GameTooltip:Show()
+			end)
+			row:SetScript("OnLeave", GameTooltip_Hide)
+		end
+		row.data = data
+		local header = data.header == true
+		row.headerBg:SetShown(header)
+		row.selBg:SetShown(header and shopUI.selectedList == data.name)
+		row.stripe:SetShown(not header and data.stripe == true)
+		row.clear:SetShown(header)
+		row.scan:SetShown(header)
+		row.tag:SetShown(not header)
+		row.text:ClearAllPoints()
+		row.text:SetPoint("LEFT", header and 6 or 12, 0)
+		if header then
+			row.text:SetPoint("RIGHT", row.scan, "LEFT", -4, 0)
+			row.text:SetFontObject("GameFontNormal")
+			local short, isTemp = shortListLabel(data.name)
+			local badge = isTemp and (" " .. Color("simulated", "Temp")) or ""
+			row.text:SetText(short .. badge .. " " .. Color("muted", format("(%d)", data.count or 0)))
+		else
+			row.text:SetPoint("RIGHT", row.tag, "LEFT", -4, 0)
+			row.text:SetFontObject("GameFontHighlight")
+			row.text:SetText(ns.Format.Item(data.itemID, data.qty))
+			local tag = ""
+			if data.isOutput then
+				tag = Color("heading", "Craft")
+			elseif data.buyQty == 0 and data.bankQty > 0 then
+				tag = BANK_ICON
+			elseif data.vendor then
+				tag = VENDOR_ICON
+			end
+			row.tag:SetText(tag)
+		end
+	end)
+	ScrollUtil.InitScrollBoxListWithScrollBar(listBox, listBar, listView)
+	local leftEmpty = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	leftEmpty:SetPoint("CENTER", leftInset, "CENTER")
+	leftEmpty:SetWidth(LEFT_WIDTH - 36)
+	leftEmpty:SetText(Color("muted", "No shopping lists yet.\n\nUse the Shopping list button on a recipe, or Search AH on Best crafts."))
+	local leftFooter = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	leftFooter:SetPoint("BOTTOMLEFT", 10, 8)
+	leftFooter:SetWidth(LEFT_WIDTH - 12)
+	leftFooter:SetJustifyH("LEFT")
+	shopUI.listBox, shopUI.leftEmpty, shopUI.leftFooter = listBox, leftEmpty, leftFooter
+
+	-- Right pane: Craftonomics live results table (Item | Price | vs Mkt | Need | Avail.).
+	local rightInset = CreateFrame("Frame", nil, parent, "InsetFrameTemplate")
+	ns.StyleInset(rightInset)
+	rightInset:SetPoint("TOPLEFT", leftInset, "TOPRIGHT", 6, 0)
+	rightInset:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -6, 30)
+
+	local headerBar = CreateFrame("Frame", nil, parent)
+	headerBar:SetPoint("TOPLEFT", rightInset, "TOPLEFT", INSET_PAD, -INSET_PAD)
+	headerBar:SetPoint("TOPRIGHT", rightInset, "TOPRIGHT", -SCROLLBAR_ROOM, -INSET_PAD)
+	headerBar:SetHeight(HEADER_HEIGHT)
+	local headerBg = headerBar:CreateTexture(nil, "BACKGROUND")
+	headerBg:SetAllPoints()
+	headerBg:SetColorTexture(0, 0, 0, 0.45)
+	local headerRule = headerBar:CreateTexture(nil, "ARTWORK")
+	headerRule:SetPoint("BOTTOMLEFT", 0, 0)
+	headerRule:SetPoint("BOTTOMRIGHT", 0, 0)
+	headerRule:SetHeight(1)
+	headerRule:SetColorTexture(0.66, 0.55, 0.32, 0.55)
+
+	shopUI.headers = {}
+	local function makeColHeader(key, label, justify, sortable)
+		local btn = CreateFrame("Button", nil, headerBar)
+		btn:SetHeight(HEADER_HEIGHT)
+		btn.label = label
+		btn.text = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		btn.text:SetPoint(justify == "LEFT" and "LEFT" or "RIGHT", 0, 0)
+		btn.text:SetText(label)
+		if sortable then
+			btn.arrow = btn:CreateTexture(nil, "OVERLAY")
+			btn.arrow:SetSize(10, 10)
+			if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(SORT_ARROW_ATLAS) then
+				btn.arrow:SetAtlas(SORT_ARROW_ATLAS)
+			else
+				btn.arrow:SetTexture(SORT_ARROW_FILE)
+			end
+			if justify == "LEFT" then
+				btn.arrow:SetPoint("LEFT", btn.text, "RIGHT", 3, 0)
+			else
+				btn.arrow:SetPoint("RIGHT", btn.text, "LEFT", -3, 0)
+			end
+			btn.arrow:Hide()
+			btn:SetScript("OnClick", function()
+				if shopUI.sortCol == key then
+					shopUI.sortAsc = not (shopUI.sortAsc ~= false)
+				else
+					shopUI.sortCol = key
+					shopUI.sortAsc = true
+				end
+				drawResults()
+			end)
+			shopUI.headers[key] = btn
+		end
+		return btn
+	end
+
+	local hAvail = makeColHeader("avail", "Avail.", "RIGHT", true)
+	hAvail:SetPoint("RIGHT", headerBar, "RIGHT", -6, 0)
+	hAvail:SetWidth(COL_AVAIL_W)
+	local hNeed = makeColHeader("need", "Need", "RIGHT", false)
+	hNeed:SetPoint("RIGHT", hAvail, "LEFT", -COL_GAP, 0)
+	hNeed:SetWidth(COL_NEED_W)
+	local hMkt = makeColHeader("mkt", "vs Mkt", "RIGHT", true)
+	hMkt:SetPoint("RIGHT", hNeed, "LEFT", -COL_GAP, 0)
+	hMkt:SetWidth(COL_MKT_W)
+	local hPrice = makeColHeader("price", "Price", "RIGHT", true)
+	hPrice:SetPoint("RIGHT", hMkt, "LEFT", -COL_GAP, 0)
+	hPrice:SetWidth(COL_PRICE_W)
+	local hName = makeColHeader("name", "Item", "LEFT", true)
+	hName:SetPoint("LEFT", headerBar, "LEFT", 8, 0)
+	hName:SetPoint("RIGHT", hPrice, "LEFT", -COL_GAP, 0)
+	shopUI.hAvail, shopUI.hNeed, shopUI.hMkt = hAvail, hNeed, hMkt
+
+	local resultBox = CreateFrame("Frame", nil, parent, "WowScrollBoxList")
+	resultBox:SetPoint("TOPLEFT", rightInset, "TOPLEFT", INSET_PAD, -(INSET_PAD + HEADER_HEIGHT))
+	resultBox:SetPoint("BOTTOMRIGHT", rightInset, "BOTTOMRIGHT", -SCROLLBAR_ROOM, INSET_PAD)
+	local resultBar = CreateFrame("EventFrame", nil, parent, "MinimalScrollBar")
+	resultBar:SetPoint("TOPLEFT", resultBox, "TOPRIGHT", 6, 0)
+	resultBar:SetPoint("BOTTOMLEFT", resultBox, "BOTTOMRIGHT", 6, 0)
+	local resultView = CreateScrollBoxListLinearView()
+	resultView:SetElementExtent(RESULT_ROW_HEIGHT)
+	resultView:SetElementInitializer("Button", function(row, data)
+		if not row.price then
+			row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+			row.stripe = row:CreateTexture(nil, "BACKGROUND")
+			row.stripe:SetAllPoints()
+			row.stripe:SetColorTexture(1, 1, 1, 0.035)
+			row.outputBg = row:CreateTexture(nil, "BACKGROUND", nil, 1)
+			row.outputBg:SetAllPoints()
+			row.outputBg:SetColorTexture(1, 0.82, 0.25, 0.08)
+			row.outputBar = row:CreateTexture(nil, "ARTWORK")
+			row.outputBar:SetPoint("TOPLEFT", 1, -2)
+			row.outputBar:SetPoint("BOTTOMLEFT", 1, 2)
+			row.outputBar:SetWidth(3)
+			row.outputBar:SetColorTexture(1, 0.82, 0.25, 0.85)
+			row.hl = row:CreateTexture(nil, "HIGHLIGHT")
+			row.hl:SetAllPoints()
+			row.hl:SetColorTexture(1, 0.85, 0.35, 0.12)
+
+			row.avail = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+			row.avail:SetPoint("RIGHT", -6, 0)
+			row.avail:SetWidth(COL_AVAIL_W)
+			row.avail:SetJustifyH("RIGHT")
+			row.avail:SetWordWrap(false)
+
+			row.need = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+			row.need:SetPoint("RIGHT", row.avail, "LEFT", -COL_GAP, 0)
+			row.need:SetWidth(COL_NEED_W)
+			row.need:SetJustifyH("RIGHT")
+			row.need:SetWordWrap(false)
+
+			row.mkt = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+			row.mkt:SetPoint("RIGHT", row.need, "LEFT", -COL_GAP, 0)
+			row.mkt:SetWidth(COL_MKT_W)
+			row.mkt:SetJustifyH("RIGHT")
+			row.mkt:SetWordWrap(false)
+
+			row.price = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+			row.price:SetPoint("RIGHT", row.mkt, "LEFT", -COL_GAP, 0)
+			row.price:SetWidth(COL_PRICE_W)
+			row.price:SetJustifyH("RIGHT")
+			row.price:SetWordWrap(false)
+
+			row.icon = row:CreateTexture(nil, "ARTWORK")
+			row.icon:SetSize(18, 18)
+			row.icon:SetPoint("LEFT", 8, 0)
+			row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+			row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+			row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+			row.name:SetPoint("RIGHT", row.price, "LEFT", -COL_GAP, 0)
+			row.name:SetJustifyH("LEFT")
+			row.name:SetWordWrap(false)
+
+			row:SetScript("OnClick", function(self)
+				local d = self.data
+				if not (d and d.itemID) then return end
+				if IsModifiedClick() then
+					local _, link = C_Item.GetItemInfo(d.itemID)
+					if link then HandleModifiedItemClick(link) end
+					return
+				end
+				if ns.ShoppingList and ns.ShoppingList.BuyItem then
+					hookBuyBackButtons()
+					returnToShop = true
+					ns.ShoppingList.BuyItem(d.itemID, (d.need and d.need > 0) and d.need or 1, d.itemKey)
+				end
+			end)
+			row:SetScript("OnEnter", function(self)
+				local d = self.data
+				if not (d and d.itemID) then return end
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:SetItemByID(d.itemID)
+				GameTooltip:AddLine(" ")
+				if d.isOutput then
+					GameTooltip:AddLine(Color("heading", "Crafted output item"))
+				elseif d.need and d.need > 0 and d.price then
+					GameTooltip:AddLine(Color("muted", format("Need %d  ·  Total: ", d.need)) .. exact(d.price * d.need))
+				end
+				if d.need and d.need > 0 then
+					GameTooltip:AddLine(Color("simulated", format("Click: open in Buy tab (%d pre-filled)", d.need)))
+				else
+					GameTooltip:AddLine(Color("simulated", "Click: open in Buy tab"))
+				end
+				GameTooltip:Show()
+			end)
+			row:SetScript("OnLeave", GameTooltip_Hide)
+		end
+		row.data = data
+		local showNeed = shopUI.mode ~= "browse"
+		if row.showNeed ~= showNeed then
+			row.showNeed = showNeed
+			row.need:SetShown(showNeed)
+			row.mkt:ClearAllPoints()
+			row.mkt:SetPoint("RIGHT", showNeed and row.need or row.avail, "LEFT", -COL_GAP, 0)
+		end
+		if data.unnamed then
+			if not resolveRowInfo(data) then shopUI.hasUnnamed = true end
+		end
+		local isOutput = data.isOutput == true
+		row.outputBg:SetShown(isOutput)
+		row.outputBar:SetShown(isOutput)
+		row.stripe:SetShown(not isOutput and data.stripe == true)
+		if data.checking then
+			row.price:SetText(Color("muted", "Checking..."))
+			row.mkt:SetText(Color("muted", "-"))
+		elseif data.price then
+			row.price:SetText(exact(data.price))
+			row.mkt:SetText(formatMarketDiff(data.mktDiff))
+		else
+			row.price:SetText(Color("muted", "None"))
+			row.mkt:SetText(Color("muted", "-"))
+		end
+		local icon = data.icon or (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(data.itemID))
+		row.icon:SetTexture(icon or ns.SCROLL_ICON)
+		row.name:SetText(formatRowName(data))
+		if showNeed then
+			if isOutput then
+				row.need:SetText(Color("heading", "Output"))
+			elseif data.need and data.need > 0 then
+				row.need:SetText(Color("heading", "x" .. BreakUpLargeNumbers(data.need)))
+			else
+				row.need:SetText("")
+			end
+		end
+		if data.checking then
+			row.avail:SetText(Color("muted", "-"))
+		else
+			row.avail:SetText(BreakUpLargeNumbers(data.available or 0))
+		end
+	end)
+	ScrollUtil.InitScrollBoxListWithScrollBar(resultBox, resultBar, resultView)
+
+	local resultEmpty = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	resultEmpty:SetPoint("CENTER", rightInset, "CENTER")
+	resultEmpty:SetWidth(380)
+	local status = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	status:SetPoint("BOTTOMLEFT", leftInset, "BOTTOMRIGHT", 10, -22)
+	status:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -10, 8)
+	status:SetJustifyH("LEFT")
+	shopUI.resultBox, shopUI.resultEmpty, shopUI.status = resultBox, resultEmpty, status
+
+	shopUI.drawLists = function()
+		if not shopUI.listBox then return end
+		local rows, total, itemCount = {}, 0, 0
+		for _, list in ipairs(ns.Shopping.OwnLists()) do
+			rows[#rows + 1] = { header = true, name = list.name, count = #list.items }
+			for index, item in ipairs(list.items) do
+				local isOutput = ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(list.name, item.itemID) or false
+				local inBank = (not isOutput and not ns.Model.CRAFTS_FROM_BANK) and select(2, ns.Model.InBags(item.itemID)) or 0
+				local bankQty = math.min(inBank, item.qty)
+				local buyQty = isOutput and 0 or (item.qty - bankQty)
+				local vendor = buyQty > 0 and ns.Prices.BuysAtVendor(item.itemID) or false
+				itemCount = itemCount + 1
+				if buyQty > 0 then
+					local price = ns.Prices.Buy(item.itemID)
+					if price then total = total + price * buyQty end
+				end
+				rows[#rows + 1] = {
+					listName = list.name,
+					itemID = item.itemID,
+					qty = item.qty,
+					isOutput = isOutput,
+					bankQty = bankQty,
+					buyQty = buyQty,
+					vendor = vendor,
+					stripe = index % 2 == 0,
+				}
+			end
+		end
+		shopUI.listBox:SetDataProvider(CreateDataProvider(rows), ScrollBoxConstants.RetainScrollPosition)
+		shopUI.leftEmpty:SetShown(#rows == 0)
+		if total > 0 then
+			shopUI.leftFooter:SetText("Total: " .. ns.Format.Money(total) .. Color("muted", format("  (%d)", itemCount)))
+		elseif itemCount > 0 then
+			shopUI.leftFooter:SetText(Color("muted", format("%d item%s", itemCount, itemCount == 1 and "" or "s")))
+		else
+			shopUI.leftFooter:SetText("")
+		end
+	end
+
+	drawResults()
+end
+
+---------------------------------------------------------------------------
+-- Creating, syncing, and selecting embedded tabs
+---------------------------------------------------------------------------
+
+local function attachTabContent(key, holder)
+	local w = holder:GetWidth()
+	if not w or w < 400 then w = 830 end
+	local h = holder:GetHeight()
+	if not h or h < 300 then h = 511 end
+	if key == "shop" then
+		buildShoppingPane(holder)
+		if shopUI.drawLists then shopUI.drawLists() end
+		return
+	end
+	local mod = ns[TAB_MODULES[key]]
+	if mod and mod.Attach then
+		local panel = mod.Attach(holder, w, h, true)
+		if panel then panel:Show() end
+	end
+end
+
+local function ensureCreated()
+	if created then return true end
+	local ah = Search.GameWindow()
+	if not ah then return false end
+	local lib = getLibAHTab()
+	if not lib then return false end
+	created = true
+
+	for _, key in ipairs(TAB_ORDER) do
+		local spec = TAB_SPECS[key]
+		local holder = CreateFrame("Frame", "CraftonomicsAHTab_" .. key, ah)
+		holder:SetPoint("TOP", ah, "TOP", 0, 0)
+		holder:SetPoint("LEFT", ah, "LEFT", 4, 0)
+		holder:SetPoint("BOTTOMRIGHT", ah, "BOTTOMRIGHT", -4, 27)
+		holder:Hide()
+		holder:SetScript("OnShow", function(self)
+			activeKey = key
+			if key == "shop" then returnToShop = false end
+			if ns.db then ns.db.auctionTab = key end
+			if tabEnabled("sell") and ns.Sell and ns.Sell.Follow then ns.Sell.Follow() end
+			local title = tabTitle(key)
+			if buttons[key] then buttons[key].tabHeader = title end
+			if ah.SetTitle then ah:SetTitle(title) end
+			attachTabContent(key, self)
+		end)
+		holder:SetScript("OnHide", function()
+			if activeKey == key then activeKey = nil end
+			if key == "shop" then stopShopSearch() end
+			GameTooltip:Hide()
+		end)
+		if not lib:DoesIDExist(spec.id) then
+			lib:CreateTab(spec.id, holder, spec.label, spec.title)
+		end
+		holders[key] = holder
+		buttons[key] = lib:GetButton(spec.id)
+	end
+	return true
+end
+
+function AHTabs.IsActive()
+	return ns.db ~= nil and ns.db.embedAHTabs == true and Search.IsOpen() and Search.GameWindow() ~= nil
+end
+
+function AHTabs.Sync()
+	if not Search.IsOpen() then return end
+	if not (ns.db and ns.db.embedAHTabs) then
+		if not created then return end
+		local lib = getLibAHTab()
+		local wasSelected = activeKey ~= nil
+		for _, key in ipairs(TAB_ORDER) do
+			if buttons[key] then buttons[key]:Hide() end
+			if holders[key] then holders[key]:Hide() end
+		end
+		activeKey = nil
+		reflowTabs(lib)
+		if wasSelected and AuctionHouseFrame and AuctionHouseFrameDisplayMode then
+			AuctionHouseFrame:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+			if Search.ClearDisplayModeTaint then Search.ClearDisplayModeTaint(AuctionHouseFrame, true) end
+		end
+		return
+	end
+
+	if not ensureCreated() then return end
+	local lib = getLibAHTab()
+	local activeHidden = false
+	for _, key in ipairs(TAB_ORDER) do
+		local shown = tabEnabled(key)
+		local btn = buttons[key]
+		if btn then
+			btn.tabHeader = tabTitle(key)
+			btn:SetShown(shown)
+		end
+		if not shown and holders[key] and holders[key]:IsShown() then
+			holders[key]:Hide()
+			activeHidden = true
+		end
+	end
+	reflowTabs(lib)
+	if activeHidden and AuctionHouseFrame and AuctionHouseFrameDisplayMode then
+		AuctionHouseFrame:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+		if Search.ClearDisplayModeTaint then Search.ClearDisplayModeTaint(AuctionHouseFrame, true) end
+	end
+end
+
+function AHTabs.Select(key)
+	if not AHTabs.IsActive() then return false end
+	AHTabs.Sync()
+	key = (TAB_SPECS[key] and tabEnabled(key)) and key or nil
+	if not key then
+		for _, candidate in ipairs(TAB_ORDER) do
+			if tabEnabled(candidate) then
+				key = candidate
+				break
+			end
+		end
+	end
+	if not key then return false end
+	local lib = getLibAHTab()
+	if not (lib and buttons[key]) then return false end
+	buttons[key].tabHeader = tabTitle(key)
+	lib:SetSelected(TAB_SPECS[key].id)
+	return true
+end
+
+function AHTabs.Refresh()
+	if shopUI.drawLists and holders.shop and holders.shop:IsShown() then
+		shopUI.drawLists()
+	end
+end
+
+-- Switches to the embedded Shopping tab, selects `listName`, and live-searches
+-- its auctionable items right inside the two-pane results table.
+function AHTabs.SearchShoppingList(listName)
+	if not AHTabs.IsActive() then return false end
+	if not tabEnabled("shop") then return false end
+	if not AHTabs.Select("shop") then return false end
+	searchListByName(listName)
+	return true
+end
+
+local events = CreateFrame("Frame")
+events:RegisterEvent("AUCTION_HOUSE_CLOSED")
+events:RegisterEvent("ITEM_KEY_ITEM_INFO_RECEIVED")
+events:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+events:SetScript("OnEvent", function(_, event)
+	if event == "AUCTION_HOUSE_CLOSED" then
+		stopShopSearch()
+		shopUI.results = {}
+		shopUI.selectedList = nil
+		shopUI.statusMessage = nil
+		shopUI.hasUnnamed = false
+		returnToShop = false
+		activeKey = nil
+		return
+	end
+	if not (holders.shop and holders.shop:IsShown()) then return end
+	if not shopUI.hasUnnamed or shopUI.nameRefreshDue then return end
+	shopUI.nameRefreshDue = true
+	C_Timer.After(0.15, function()
+		shopUI.nameRefreshDue = false
+		if not (holders.shop and holders.shop:IsShown()) then return end
+		local stillUnnamed, changed = false, false
+		for _, row in ipairs(shopUI.results or {}) do
+			if row.unnamed then
+				if resolveRowInfo(row) then changed = true else stillUnnamed = true end
+			end
+		end
+		shopUI.hasUnnamed = stillUnnamed
+		if changed then drawResults() end
+	end)
+end)

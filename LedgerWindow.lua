@@ -2015,6 +2015,7 @@ end
 local function create()
 	frame = CreateFrame("Frame", "CraftonomicsLedger", UIParent, "ButtonFrameTemplate")
 	ButtonFrameTemplate_HidePortrait(frame)
+	ns.StyleWindow(frame)
 	frame:SetTitle("Ledger")
 	frame:SetSize(WIDTH, HEIGHT)
 	frame:SetPoint("CENTER")

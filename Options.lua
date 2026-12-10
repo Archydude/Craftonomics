@@ -267,7 +267,7 @@ function Options.Create()
 		"count as a newer TSM price.\n\n" ..
 		"Market metrics (Market Value, Trend, Sale Rate, Sold per Day, and Heatmap) use the Market metrics " ..
 		"setting below.\n\n" ..
-		"The scan runs from the Prices tab of Craftonomics' window at the auction house (/crafto prices).")
+		"The scan runs from the Craftonomics tab of Craftonomics' window at the auction house (/crafto prices).")
 	local metricsTip = "Where Market Value, Historical Price, Trend, Lowest vs Market, Sale Rate, Sold per Day, " ..
 		"and the Heatmap come from:\n\n"
 	for _, choice in ipairs(ns.METRICS_SOURCE_CHOICES) do
@@ -281,7 +281,7 @@ function Options.Create()
 		"Only while your prices come from that scan (not from TSM or Auctionator), or with Freshest prices " ..
 		"as the price addon, and at most once an hour. " ..
 		"Chat says when it starts and when it's done.\n\n" ..
-		"Off: you start it with Scan now on the Prices tab, or /crafto scan.")
+		"Off: you start it with Scan now on the Craftonomics tab, or /crafto scan.")
 	dropdown("matSource", "TSM price for materials", ns.TSM_SOURCES,
 		"What you'd pay for materials. Market value smooths out spikes; lowest auction is what you'd pay right now. " ..
 		"The higher of the two is the careful choice: it won't underestimate material cost when auctions spike or dip. " ..
@@ -503,14 +503,24 @@ function Options.Create()
 			"cancels them.\n\n" ..
 			"Auctionator: no My auctions tab.")
 		dropdown("ahPrice", "Price with", ns.AH_CHOICES,
-			"Craftonomics: its window has the Prices tab, and with Scan when I open the auction house on, its price " ..
+			"Craftonomics: its window has the Craftonomics tab, and with Scan when I open the auction house on, its price " ..
 			"scan starts by itself when Price addon uses it or is set to Freshest prices.\n\n" ..
-			"Auctionator: no Prices tab, and Craftonomics' scan doesn't start by itself. /crafto scan still " ..
+			"Auctionator: no Craftonomics tab, and Craftonomics' scan doesn't start by itself. /crafto scan still " ..
 			"starts one.\n\n" ..
 			"Price addon on the Prices page is the master setting for which prices are used (Automatic always uses " ..
 			"TSM, then Auctionator, then Craftonomics' scan).")
 	end
 	header("Auction house window")
+	checkbox("embedAHTabs", "Embed tabs in the auction house window",
+		"Adds Craftonomics' tabs (Shopping, Sell, My auctions, Craftonomics) directly along the bottom of " ..
+		"Blizzard's auction house window, just like Auctionator, using the full window width instead of opening " ..
+		"a separate side window.\n\n" ..
+		"Shopping gets a two-pane layout with a live search box, your shopping lists on the left, and live auction " ..
+		"house prices on the right. Sell shows live competing auctions beside the posting form, and My auctions " ..
+		"shows a wider table.\n\n" ..
+		"Away from the auction house (and at vendors or banks), /crafto shop still opens the standalone Shopping " ..
+		"list window.\n\n" ..
+		"Off (default): Craftonomics uses its docked side window beside the auction house.")
 	checkbox("auctionWindow", "Open at the auction house",
 		"Craftonomics' own window opens beside the auction house. There it has four tabs:\n\n" ..
 		"Shopping list: what you still have to buy. A click on a material shows it at the auction house.\n\n" ..
@@ -519,7 +529,7 @@ function Options.Create()
 		"is filled in with the same auction; a price, amount or duration you change there is changed here too.\n\n" ..
 		"My auctions: your auctions, which of them are undercut, and a button that cancels those. The " ..
 		"game's own Auctions tab opens beside it.\n\n" ..
-		"Prices: when the auction house was last scanned for prices, and the button that scans it.\n\n" ..
+		"Craftonomics: when the auction house was last scanned for prices, and the button that scans it.\n\n" ..
 		(hasAuctionator and "It only has the tabs for what Craftonomics does (see the choices above).\n\n" ..
 			"It opens by itself beside the game's own auction house window, when Sell with is Craftonomics or " ..
 			"Craftonomics' shopping list has something on it. "
@@ -883,6 +893,7 @@ StaticPopupDialogs.CRAFTONOMICS_RESET_ALL_BAGS = {
 
 local function buildBagWindow()
 	local w = CreateFrame("Frame", BAG_WINDOW_NAME, UIParent, "BasicFrameTemplateWithInset")
+	ns.StyleWindow(w)
 	w:SetSize(540, 460)
 	w:SetPoint("CENTER")
 	w:SetFrameStrata("DIALOG")

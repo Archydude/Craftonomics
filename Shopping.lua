@@ -518,8 +518,11 @@ local function clearOwn(names)
 	end
 end
 
+local listOutputs = {} -- listName -> { [itemID] = true } for recipe output items
+
 -- Empties one of Craftonomics' own lists: the Clear button beside its name.
 function Shopping.ClearOwn(listName)
+	if listName then listOutputs[listName] = nil end
 	clearOwn({ listName })
 end
 
@@ -1215,3 +1218,147 @@ function Shopping.Click(model, owner, menu, ctrl, crafts)
 		addForCrafts(model, crafts or 1)
 	end
 end
+
+local TEMP_SUFFIX = " (temporary)"
+local activeTempList
+
+function Shopping.IsOutput(listName, itemID)
+	local outputs = listName and listOutputs[listName]
+	return outputs ~= nil and outputs[itemID] == true
+end
+
+local function cleanLabelText(text)
+	if type(text) ~= "string" then return nil end
+	local clean = strtrim((text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|A.-|a", ""):gsub("|T.-|t", "")))
+	return clean ~= "" and clean or nil
+end
+
+local function cleanSearchName(itemID)
+	local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID)
+	if not name and C_Item and C_Item.GetItemInfo then name = C_Item.GetItemInfo(itemID) end
+	if not name or name == "" then
+		if C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(itemID) end
+		return nil
+	end
+	return strtrim((name:gsub('["%^;]', "")))
+end
+
+-- Searches the live auction house for a recipe's crafted item(s) + materials in
+-- a temporary shopping list named after the item (Auctionator's MultiSearch when
+-- using Auctionator, or Craftonomics' own "<Item> (temporary)" list + live
+-- PriceScan refresh otherwise). Kept for the session and cleared on logout.
+-- `entries`: { { itemID, qty, isOutput } ... }.
+function Shopping.SearchRecipe(entries, label, onUpdate)
+	if not (ns.AuctionSearch and ns.AuctionSearch.IsOpen and ns.AuctionSearch.IsOpen()) then
+		return false, "Open the auction house to search."
+	end
+	local filtered, seenID = {}, {}
+	for _, entry in ipairs(entries or {}) do
+		local id = entry and entry.itemID
+		if type(id) == "number" and id > 0 and not seenID[id] then
+			seenID[id] = true
+			local skipBound = ns.Prices and ns.Prices.IsBoundMaterial and ns.Prices.IsBoundMaterial(id)
+			local skipVendor = not entry.isOutput and ns.Prices and ns.Prices.BuysAtVendor and ns.Prices.BuysAtVendor(id)
+			if not skipBound and not skipVendor then
+				filtered[#filtered + 1] = {
+					itemID = id,
+					qty = math.max(tonumber(entry.qty) or 1, 1),
+					isOutput = entry.isOutput == true,
+					order = #filtered + 1,
+				}
+			end
+		end
+	end
+	if #filtered == 0 then return false, "Nothing on the auction house to search for this recipe." end
+
+	-- Put crafted output item(s) first, then reagents in original order (matches Auctionator's Search button).
+	table.sort(filtered, function(a, b)
+		if a.isOutput ~= b.isOutput then return a.isOutput end
+		return a.order < b.order
+	end)
+
+	local searchTitle = cleanLabelText(label) or cleanSearchName(filtered[1].itemID) or ADDON_NAME
+	local choice = ns.db and ns.db.listAddon
+	local api = Auctionator and Auctionator.API and Auctionator.API.v1
+	if choice ~= "own" and choice ~= "tsm" and api and (api.MultiSearchAdvanced or api.MultiSearchExact) then
+		local terms, names, seenName = {}, {}, {}
+		for _, item in ipairs(filtered) do
+			local clean = cleanSearchName(item.itemID)
+			if clean and clean ~= "" then
+				local low = clean:lower()
+				if not seenName[low] then
+					seenName[low] = true
+					terms[#terms + 1] = { searchString = clean, isExact = true, quantity = item.isOutput and 0 or item.qty }
+					names[#names + 1] = clean
+				end
+			end
+		end
+		if #terms > 0 then
+			local ok
+			if api.MultiSearchAdvanced then
+				ok = pcall(api.MultiSearchAdvanced, searchTitle, terms)
+			else
+				ok = pcall(api.MultiSearchExact, searchTitle, names)
+			end
+			if ok then return true, "auctionator" end
+		end
+	end
+
+	-- Craftonomics' own temporary shopping list named "<Item> (temporary)" + live AH price refresh.
+	local ids = {}
+	if ns.db and choice ~= "tsm" then
+		ns.db.ownLists = ns.db.ownLists or {}
+		local listName = searchTitle .. TEMP_SUFFIX
+		if activeTempList and activeTempList ~= listName then
+			ns.db.ownLists[activeTempList] = nil
+			listOutputs[activeTempList] = nil
+		end
+		activeTempList = listName
+		local list, outputs = {}, {}
+		for _, item in ipairs(filtered) do
+			list[item.itemID] = item.qty
+			if item.isOutput then outputs[item.itemID] = true end
+			lastCount[item.itemID] = countForCheckOff(item.itemID)
+			ids[#ids + 1] = item.itemID
+		end
+		ns.db.ownLists[listName] = list
+		listOutputs[listName] = next(outputs) and outputs or nil
+		ownChanged()
+		if ns.AHTabs and ns.AHTabs.IsActive and ns.AHTabs.IsActive() and ns.UsesOwn and ns.UsesOwn("listAddon") then
+			if ns.AHTabs.SearchShoppingList(listName) then return true, "own" end
+		end
+		if ns.ShoppingList and ns.ShoppingList.Show and ns.UsesOwn and ns.UsesOwn("listAddon") then
+			ns.ShoppingList.Show("shop")
+		end
+	else
+		for _, item in ipairs(filtered) do ids[#ids + 1] = item.itemID end
+	end
+	if ns.PriceScan and ns.PriceScan.RefreshItems then
+		local ok, problem = ns.PriceScan.RefreshItems(ids, searchTitle, onUpdate)
+		if ok then return true, "own" end
+		return false, problem
+	end
+	return true, "own"
+end
+
+local tempCleanup = CreateFrame("Frame")
+tempCleanup:RegisterEvent("PLAYER_LOGOUT")
+tempCleanup:RegisterEvent("PLAYER_ENTERING_WORLD")
+tempCleanup:SetScript("OnEvent", function(_, event, isInitialLogin)
+	if event == "PLAYER_ENTERING_WORLD" and not isInitialLogin then return end
+	if not (ns.db and ns.db.ownLists) then return end
+	local removed = false
+	if activeTempList and ns.db.ownLists[activeTempList] then
+		ns.db.ownLists[activeTempList] = nil
+		removed = true
+	end
+	activeTempList = nil
+	wipe(listOutputs)
+	for name in pairs(ns.db.ownLists) do
+		if type(name) == "string" and name:sub(-#TEMP_SUFFIX) == TEMP_SUFFIX then
+			ns.db.ownLists[name] = nil
+			removed = true
+		end
+	end
+	if removed and event ~= "PLAYER_LOGOUT" then ownChanged() end
+end)

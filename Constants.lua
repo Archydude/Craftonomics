@@ -80,6 +80,32 @@ function ns.AmountColor(amount)
 	return amount >= 0 and "profit" or "loss"
 end
 
+-- Replaces Blizzard's mottled rock/marble window and inset backgrounds with the
+-- smooth Auction House slate textures used by Auctionator's tabs.
+local AH_INSET_ATLAS = "auctionhouse-background-index"
+local AH_FRAME_ATLAS = "auctionhouse-background-sell-right"
+
+local function applyBackgroundAtlas(texture, atlas)
+	if not (texture and texture.SetAtlas) then return end
+	if not (C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas)) then return end
+	texture:SetAtlas(atlas, false)
+	if texture.SetHorizTile then texture:SetHorizTile(false) end
+	if texture.SetVertTile then texture:SetVertTile(false) end
+	if texture.SetVertexColor then texture:SetVertexColor(1, 1, 1, 1) end
+end
+
+function ns.StyleInset(inset)
+	if not inset then return end
+	applyBackgroundAtlas(inset.Bg or inset.InsetBg, AH_INSET_ATLAS)
+end
+
+function ns.StyleWindow(frame)
+	if not frame then return end
+	applyBackgroundAtlas(frame.Bg, AH_FRAME_ATLAS)
+	if frame.Inset then ns.StyleInset(frame.Inset) end
+	if frame.InsetBg then applyBackgroundAtlas(frame.InsetBg, AH_INSET_ATLAS) end
+end
+
 -- Saved settings and their defaults.
 ns.DEFAULTS = {
 	crafting = true,      -- show on the normal crafting page
@@ -119,8 +145,9 @@ ns.DEFAULTS = {
 	-- Which of the two does the rest of the auction house: "auctionator" | "own" (see ns.UsesOwn)
 	ahSell = "auctionator",    -- selling: "own" shows the Sell tab
 	ahCancel = "auctionator",  -- canceling: "own" shows the My auctions tab
-	ahPrice = "auctionator",   -- prices: whose come first with both (after TSM's); "own" shows the Prices tab and lets the scan start by itself
+	ahPrice = "auctionator",   -- prices: whose come first with both (after TSM's); "own" shows the Craftonomics tab and lets the scan start by itself
 	auctionWindow = true,    -- Craftonomics' window opens by itself at the auction house (see ShoppingList.lua)
+	embedAHTabs = false,     -- embed Craftonomics' tabs inside Blizzard's auction house window (like Auctionator) instead of a separate side window
 	auctionTab = "sell",       -- the tab it was last on at the auction house: "shop" | "sell" | "auctions" | "prices"
 	sellDuration = 0,          -- how long auctions posted from the Sell tab last, by the game's number for it (0: not chosen yet, so the game's own choice)
 	sellDefault = "last",      -- what a newly picked item starts on: "last" | "1" | "2" | "3" (see ns.SELL_DEFAULT_CHOICES)

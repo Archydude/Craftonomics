@@ -11,7 +11,7 @@ ns.AuctionSearch = Search
 -- one item, and for a page of the whole auction house's list.
 local RESULT_WAIT, BROWSE_WAIT = 6, 20
 -- How soon the line is tried again while the auction house is busy, in seconds.
-local BUSY_WAIT = 0.5
+local BUSY_WAIT = 0.15
 -- Listings read from one answer: the cheapest ones are all that's needed.
 local MAX_ROWS = 40
 -- Zones hosting Goblin Neutral Auction Houses (Classic / WoW Forever, plus Cata+ map IDs):
@@ -23,8 +23,45 @@ local NEUTRAL_AH_SUBZONES = { ["Booty Bay"] = true, ["Gadgetzan"] = true, ["Ever
 local open, neutral = false, false
 local queue, active = {}, nil
 local retryDue = false
+-- Live search results cached for this AH visit: key -> { time, commodity, rows }.
+local cache = {}
 -- Why the last question failed, for /craftonomics testauctions.
 Search.lastProblem = nil
+
+local function cacheKey(itemKey, commodity)
+	if not (itemKey and itemKey.itemID) then return nil end
+	if commodity then return "c:" .. itemKey.itemID end
+	return "i:" .. itemKey.itemID .. ":" .. (itemKey.battlePetSpeciesID or 0)
+end
+
+local function storeCache(itemKey, commodity, rows)
+	local key = cacheKey(itemKey, commodity)
+	if not key then return end
+	cache[key] = { time = GetTime(), commodity = commodity == true, rows = rows }
+end
+
+-- Returns { commodity, rows }, ageSeconds when live results from this AH visit
+-- are still within `maxAge` seconds; nil otherwise.
+function Search.Cached(itemKey, commodity, maxAge)
+	if not open then return nil end
+	local key = cacheKey(itemKey, commodity)
+	local entry = key and cache[key]
+	if not entry then return nil end
+	local age = GetTime() - entry.time
+	if maxAge and age > maxAge then return nil end
+	return { commodity = entry.commodity, rows = entry.rows }, age
+end
+
+-- Drops one item's cached live search results (e.g. after posting it).
+function Search.Invalidate(itemKey, commodity)
+	local key = cacheKey(itemKey, commodity)
+	if key then cache[key] = nil end
+end
+
+-- Whether no active or queued auction house search is currently pending.
+function Search.IsIdle()
+	return (not active or active.dropped == true) and queue[1] == nil
+end
 
 -- Reputation-safe Neutral AH detection (never uses UnitReaction, as players may be
 -- Friendly/Honored/Exalted with Steamwheedle Cartel). Only applies outside Retail.
@@ -149,8 +186,14 @@ end
 
 local function send(job)
 	if job.browse == "start" then
-		-- Everything on the auction house: an empty search with no filters.
-		C_AuctionHouse.SendBrowseQuery({ searchString = "", sorts = {}, filters = {}, itemClassFilters = {} })
+		-- Everything on the auction house (empty search), or a specific text query.
+		local term = job.searchString or ""
+		C_AuctionHouse.SendBrowseQuery({
+			searchString = term,
+			sorts = term ~= "" and priceSorts() or {},
+			filters = {},
+			itemClassFilters = {},
+		})
 	elseif job.browse then
 		C_AuctionHouse.RequestMoreBrowseResults()
 	elseif job.owned then
@@ -164,7 +207,8 @@ end
 
 -- Sends the next question, when the auction house is ready for one.
 pump = function()
-	if active or not open or not queue[1] then return end
+	if active and not active.dropped then return end
+	if not open or not queue[1] then return end
 	if not C_AuctionHouse.IsThrottledMessageSystemReady() then
 		-- The game says when it's ready again; this is for the times it doesn't.
 		if not retryDue then
@@ -193,7 +237,19 @@ end
 
 local function add(job)
 	if not open then return end
-	queue[#queue + 1] = job
+	if job.lowPriority then
+		queue[#queue + 1] = job
+	else
+		-- Normal-priority user requests run ahead of background prefetches.
+		local pos = #queue + 1
+		for index = 1, #queue do
+			if queue[index].lowPriority then
+				pos = index
+				break
+			end
+		end
+		table.insert(queue, pos, job)
+	end
 	pump()
 end
 
@@ -202,10 +258,11 @@ end
 -- when the auction house didn't answer. `owner` names who asked, for Search.Drop.
 -- `commodity` says whether it's stackable, when the asker knows (else the game is
 -- asked), and `separate` asks for your own auctions apart from the rest, as the
--- game's Auctions tab does and its sell page doesn't.
-function Search.Request(owner, itemKey, sell, callback, commodity, separate)
+-- game's Auctions tab does and its sell page doesn't. `lowPriority` queues behind
+-- user clicks (used for background prefetching).
+function Search.Request(owner, itemKey, sell, callback, commodity, separate, lowPriority)
 	add({ owner = owner, itemKey = itemKey, sell = sell, callback = callback, commodity = commodity,
-		separate = separate == true })
+		separate = separate == true, lowPriority = lowPriority == true })
 end
 
 -- Asks for your auctions again. `callback` gets true once the game has them
@@ -223,12 +280,21 @@ function Search.Browse(owner, more, callback)
 	add({ owner = owner, browse = more and "more" or "start", callback = callback })
 end
 
+-- Searches the auction house by item name (returns the first page of browse results
+-- via `callback`, or nil on failure).
+function Search.BrowseQuery(owner, searchString, callback)
+	add({ owner = owner, browse = "start", searchString = tostring(searchString or ""), callback = callback })
+end
+
 -- Forgets the questions `owner` still has waiting.
 function Search.Drop(owner)
 	for index = #queue, 1, -1 do
 		if queue[index].owner == owner then table.remove(queue, index) end
 	end
-	if active and active.owner == owner then active.dropped = true end
+	if active and active.owner == owner then
+		active.dropped = true
+		if queue[1] then C_Timer.After(0, pump) end
+	end
 end
 
 -- How many questions `owner` still has waiting.
@@ -298,13 +364,16 @@ events:SetScript("OnEvent", function(_, event, arg)
 		open = true
 		neutral = detectNeutralAH()
 	elseif event == "AUCTION_HOUSE_CLOSED" then
-		open, neutral, queue, active = false, false, {}, nil
+		open, neutral, queue, active, cache = false, false, {}, nil, {}
 		Search.onBrowseAdded, Search.onBrowseReplaced = nil, nil
 		Search.ClearDisplayModeTaint(AuctionHouseFrame, true)
 	elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
 		pump()
 	elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
 		if active and active.browse == "start" then
+			if active.searchString and active.searchString ~= "" and Search.onBrowseReplaced then
+				Search.onBrowseReplaced()
+			end
 			finish(active, C_AuctionHouse.GetBrowseResults())
 		elseif Search.onBrowseReplaced then
 			Search.onBrowseReplaced()
@@ -324,6 +393,7 @@ events:SetScript("OnEvent", function(_, event, arg)
 		-- waiting their turn here are answered by the same listings.
 		local rows = readCommodity(arg)
 		local itemKey = { itemID = arg }
+		storeCache(itemKey, true, rows)
 		learned(itemKey, rows)
 		for index = #queue, 1, -1 do
 			local job = queue[index]
@@ -340,6 +410,7 @@ events:SetScript("OnEvent", function(_, event, arg)
 		-- The game's own Sell page answered for a non-commodity item while our queue
 		-- was waiting or idle: fulfill matching non-separate requests and refresh Sell.
 		local rows = readItem(arg)
+		if (arg.itemLevel or 0) == 0 then storeCache(arg, false, rows) end
 		learned(arg, rows, (arg.itemLevel or 0) == 0)
 		for index = #queue, 1, -1 do
 			local job = queue[index]
@@ -361,6 +432,7 @@ events:SetScript("OnEvent", function(_, event, arg)
 	elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
 		if arg == active.itemKey.itemID then
 			local rows = readCommodity(arg)
+			storeCache(active.itemKey, true, rows)
 			learned(active.itemKey, rows)
 			notifySellResults(active.itemKey, true, rows)
 			finish(active, { commodity = true, rows = rows })
@@ -368,6 +440,9 @@ events:SetScript("OnEvent", function(_, event, arg)
 	elseif event == "ITEM_SEARCH_RESULTS_UPDATED" and type(arg) == "table" and arg.itemID == active.itemKey.itemID
 		and sameSpecies(arg, active.itemKey) then
 		local rows = readItemWithFallback(arg, active.itemKey)
+		if not active.separate and (active.sell or (arg.itemLevel or 0) == 0) then
+			storeCache(active.itemKey, false, rows)
+		end
 		learned(arg, rows, active.sell or (arg.itemLevel or 0) == 0)
 		notifySellResults(arg, false, rows)
 		finish(active, { commodity = false, rows = rows })

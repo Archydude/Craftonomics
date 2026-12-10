@@ -114,6 +114,33 @@ local historyCache, historyCacheStamp
 -- Item dbKey -> time() when Auctionator last recorded a live scan/search price.
 local auctionatorSeenAt = {}
 local auctionatorHooked, auctionatorRefreshDue = false, false
+-- ItemID -> time() explicitly refreshed at the AH via Refresh AH prices (wins over
+-- stale TSM/Auctionator prices during this AH visit, up to LIVE_REFRESH_TTL seconds).
+local LIVE_REFRESH_TTL = 900
+local liveRefreshed = {}
+
+-- Marks `itemID` as freshly checked on the live AH so its live PriceScan price
+-- immediately takes effect regardless of the chosen Price addon.
+function Prices.MarkLiveRefresh(itemID)
+	if not itemID then return end
+	liveRefreshed[itemID] = time()
+	Prices.ClearCache()
+end
+
+local function liveRefreshMaterial(itemID)
+	local at = itemID and liveRefreshed[itemID]
+	if not (at and time() - at <= LIVE_REFRESH_TTL) then return end
+	local value = ns.PriceScan and ns.PriceScan.Material and ns.PriceScan.Material(itemID)
+	if value then return value, "own" end
+end
+
+local function liveRefreshSale(link, itemID)
+	local id = itemID or (type(link) == "string" and tonumber(link:match("item:(%d+)")))
+	local at = id and liveRefreshed[id]
+	if not (at and time() - at <= LIVE_REFRESH_TTL) then return end
+	local value = ns.PriceScan and ns.PriceScan.Sale and ns.PriceScan.Sale(link, itemID)
+	if value then return value, "own" end
+end
 
 -- Clears cached TSM lookups, history stats and freshness.
 function Prices.ClearCache()
@@ -134,6 +161,7 @@ local function refreshFromAuctionator()
 	if ns.Panel and ns.Panel.Refresh then ns.Panel.Refresh() end
 	if ns.BestCrafts and ns.BestCrafts.Reprice then ns.BestCrafts.Reprice(true) end
 	if ns.BestCraftsList and ns.BestCraftsList.Refresh then ns.BestCraftsList.Refresh() end
+	if ns.AllRecipesWindow and ns.AllRecipesWindow.RefreshPrices then ns.AllRecipesWindow.RefreshPrices() end
 	if ns.RecipeProfit and ns.RecipeProfit.Refresh then ns.RecipeProfit.Refresh() end
 	if ns.ShoppingList and ns.ShoppingList.Refresh then ns.ShoppingList.Refresh() end
 	if ns.API and ns.API.NotifyPricesChanged then ns.API.NotifyPricesChanged() end
@@ -164,6 +192,7 @@ hookEvents:RegisterEvent("AUCTION_HOUSE_SHOW")
 hookEvents:RegisterEvent("AUCTION_HOUSE_CLOSED")
 hookEvents:SetScript("OnEvent", function(_, event, arg1)
 	if event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED" then
+		if event == "AUCTION_HOUSE_CLOSED" then wipe(liveRefreshed) end
 		Prices.ClearCache()
 	elseif event == "PLAYER_LOGIN" or arg1 == "Auctionator" then
 		Prices.HookAuctionator()
@@ -380,6 +409,8 @@ end
 -- What a material costs on the auction house, in copper, and where that price came
 -- from ("tsm" | "saved" | "auctionator" | "own"). Nil if nobody knows.
 local function auctionPriceFrom(itemID)
+	local live, liveFrom = liveRefreshMaterial(itemID)
+	if live then return live, liveFrom end
 	local api, own = auctionatorAPI(), ownScan()
 	-- Freshest prices: the newest source that has it. Failing that, as with Automatic.
 	local fresh, freshFrom = freshMaterial(itemID)
@@ -502,6 +533,8 @@ end
 -- "tsm", "saved" (TSM prices saved for alts), "auctionator" or "own" (Craft
 -- Profit's scan). Uses the full link so quality and item level count.
 function Prices.SaleFrom(link, itemID)
+	local live, liveFrom = liveRefreshSale(link, itemID)
+	if live then return live, liveFrom end
 	-- Freshest prices: the newest source that has it. Failing that, as with Automatic.
 	local fresh, from = freshSale(link, itemID)
 	if fresh then return fresh, from end

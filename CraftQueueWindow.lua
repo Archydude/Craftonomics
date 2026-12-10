@@ -500,6 +500,7 @@ end
 local function create()
 	frame = CreateFrame("Frame", "CraftonomicsCraftQueue", UIParent, "ButtonFrameTemplate")
 	ButtonFrameTemplate_HidePortrait(frame)
+	ns.StyleWindow(frame)
 	frame:SetTitle("Craft Queue")
 	frame:SetSize(DEFAULT_WIDTH, DEFAULT_HEIGHT)
 	frame:SetPoint("CENTER")
