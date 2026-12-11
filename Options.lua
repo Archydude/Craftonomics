@@ -698,6 +698,10 @@ function Options.Create()
 		"A profession's recipes count once you've opened its profession window on this character. " ..
 		"Recipes with no price for what they make, or for one of their materials, are left out. " ..
 		"The line only shows when that recipe makes a profit.")
+	checkbox("tipBestDisenchant", "Include disenchanting in best craft",
+		"When picking the Best Craft on a material's tooltip, also consider crafting gear to disenchant it " ..
+		"(treated as a 100% sale rate when disenchanting beats selling on the auction house or to a vendor).\n\n" ..
+		"Off by default because not every player has an enchanter.")
 	checkbox("tipBestWeigh", "Weigh best craft by sale rate",
 		"When the best craft is picked, a recipe's profit counts in full when what it makes has a " ..
 		"sale rate of 70% or more, and for less below that, in proportion: at 35% it counts for half, at 7% for " ..

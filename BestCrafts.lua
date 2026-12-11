@@ -1134,19 +1134,24 @@ local MAX_RETURN_WEIGHT = 4
 
 -- What a craft's profit counts for when the best craft is picked: the profit,
 -- or with those options on, less of it the worse what it makes sells, and more
--- or less of it with its return on `cost`, its materials'. A loss counts as it
--- is, and the sale rate leaves a profit as it is when TSM has no rate for it.
-local function scoreOf(profit, saleRate, cost, rateFrom, rateTotal)
+-- or less of it with its return on `cost`, its materials'. Crafts whose
+-- recommended disposal is Vendor or Disenchant always clear immediately (100%
+-- sale rate). A loss counts as it is, and the sale rate leaves a profit as it
+-- is when TSM has no rate for it.
+local function scoreOf(profit, saleRate, cost, rateFrom, rateTotal, disposal)
 	if profit <= 0 then return profit end
 	local score = profit
+	local method = disposal and disposal.method
+	local instantSale = method == "vendor" or method == "disenchant"
+	local effRate = instantSale and 1 or saleRate
 	local minSamples = ns.Sales and ns.Sales.MIN_DECISION_SAMPLES or 3
 	local minRate = ns.db and tonumber(ns.db.tipBestMinRate) or 0
 	if minRate > 0 and (not (ns.Prices and ns.Prices.HasSaleRate) or ns.Prices.HasSaleRate()) then
-		if not saleRate or (rateFrom ~= "tsm" and (rateTotal or 0) < minSamples) then return nil end
-		if math.floor(saleRate * 100 + 0.5) < minRate then return nil end
+		if not effRate or (not instantSale and rateFrom ~= "tsm" and (rateTotal or 0) < minSamples) then return nil end
+		if math.floor(effRate * 100 + 0.5) < minRate then return nil end
 	end
-	if ns.db.tipBestWeigh and saleRate and (rateFrom == "tsm" or (rateTotal or 0) >= minSamples) then
-		score = score * math.min(saleRate / FULL_SALE_RATE, 1)
+	if ns.db.tipBestWeigh and effRate and (instantSale or rateFrom == "tsm" or (rateTotal or 0) >= minSamples) then
+		score = score * math.min(effRate / FULL_SALE_RATE, 1)
 	end
 	if ns.db.tipBestReturn then
 		local weight = (cost or 0) > 0 and profit / cost / EVEN_RETURN or MAX_RETURN_WEIGHT
@@ -1181,7 +1186,22 @@ local function bestFrom(itemID, unitCost, onPath, pathSteps, found)
 		local made = row.output and row.output.itemID
 		if row.unpriced == 0 and not (made and onPath[made]) then
 			local stepCost, stepProfit, resAdjust, usable = row.cost or 0, nil, 0, true
-			local baseProfit = ns.db.countProcs and row.expected or row.profit
+			local useDE = ns.db.tipBestDisenchant == true
+				and row.disposal and row.disposal.method == "disenchant" and row.disposal.deValue ~= nil
+			local tipDisposal = row.disposal
+			if tipDisposal and tipDisposal.method == "disenchant" and not useDE then
+				local fallbackMethod = row.saleInfo and row.saleInfo.soldToVendor and "vendor"
+					or (row.sale and "ah" or nil)
+				tipDisposal = fallbackMethod and { method = fallbackMethod } or nil
+			end
+			local baseProfit
+			if useDE then
+				baseProfit = row.effectiveProfit ~= nil and row.effectiveProfit
+					or (row.disposal.deValue - (row.cost or 0)
+						+ (ns.db.countProcs and row.procs and row.procs.resourcefulness or 0))
+			else
+				baseProfit = ns.db.countProcs and row.expected or row.profit
+			end
 			if unitCost == nil then
 				stepProfit = baseProfit
 			else
@@ -1201,8 +1221,8 @@ local function bestFrom(itemID, unitCost, onPath, pathSteps, found)
 				end
 			end
 			if usable then
-				-- Crafted and sold.
-				local score = stepProfit and scoreOf(stepProfit, row.saleRate, stepCost, row.saleRateFrom, row.saleRateTotal)
+				-- Crafted and sold (or disenchanted when tipBestDisenchant is enabled).
+				local score = stepProfit and scoreOf(stepProfit, row.saleRate, stepCost, row.saleRateFrom, row.saleRateTotal, tipDisposal)
 				if score and beats(score, depth, found) then
 					local steps = {}
 					for i = 1, depth - 1 do steps[i] = pathSteps[i] end
@@ -1210,6 +1230,7 @@ local function bestFrom(itemID, unitCost, onPath, pathSteps, found)
 					found = { profit = stepProfit, cost = stepCost, score = score,
 						saleRate = row.saleRate, saleRateFrom = row.saleRateFrom,
 						saleRateSold = row.saleRateSold, saleRateTotal = row.saleRateTotal,
+						disposal = tipDisposal,
 						steps = steps }
 				end
 				-- Or crafted and put into another craft.

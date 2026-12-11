@@ -193,6 +193,7 @@ ns.DEFAULTS = {
 	tipTrend = true,      -- item tooltips: market value against historical price (TSM or scan history)
 	tipLowest = true,     -- item tooltips: lowest auction against market value, with Cheap or Expensive
 	tipBestCraft = true,  -- item tooltips: for a material, your most profitable recipe that takes it
+	tipBestDisenchant = false, -- picking that recipe, also consider crafting gear to disenchant it (100% sale rate)
 	tipBestRate = "shift", -- that recipe's TSM sale rate under it: while holding "shift" | "always" | "never"
 	tipBestWeigh = false, -- picking that recipe, a profit counts for less the worse what it makes sells (TSM sale rate under 70%)
 	tipBestMinRate = 0,   -- picking that recipe, skip recipes whose sale rate is below this percent (0 = off)

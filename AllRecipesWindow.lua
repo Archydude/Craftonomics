@@ -946,8 +946,10 @@ local function inView(rows)
 		if profitable and not (row.net and row.net >= 0.5) then return false end
 		if netMin and not (row.net and math.floor(row.net + 0.5) >= netMin) then return false end
 		if rateMin or rateMax then
-			if not row.saleRate then return false end
-			local percent = math.floor(row.saleRate * 100 + 0.5)
+			local m = row.disposal and row.disposal.method
+			local rate = (m == "vendor" or m == "disenchant") and 1 or row.saleRate
+			if not rate then return false end
+			local percent = math.floor(rate * 100 + 0.5)
 			if (rateMin and percent < rateMin) or (rateMax and percent > rateMax) then return false end
 		end
 		if sellFilter and sellMethodOf(row) ~= sellFilter then return false end

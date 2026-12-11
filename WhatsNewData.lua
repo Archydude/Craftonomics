@@ -2,10 +2,15 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.40.3",
+	version = "5.41.0",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.41.0",
+			"|cffffd100Recommended sell icons & 100% Vendor/Disenchant sale rate on Best Craft tooltips:|r |cffffd100Best Craft|r and |cffffd100Recipe Profit|r item tooltips now show the recommended disposal icon (|cffffd100Auction House|r, |cffffd100Vendor|r, or |cffffd100Disenchant|r) beside the profit (matching the profession recipe list). Crafts recommended to |cffffd100Vendor|r or |cffffd100Disenchant|r now count as a |cffffd100100% sale rate|r in Best Craft scoring (|cffffd100Weigh best craft by sale rate|r / |cffffd100Minimum sale rate|r), tooltip display (|cffffd100100% (Vendor)|r / |cffffd100100% (Disenchant)|r), and recipe sale-rate filters, so profitable vendor crafts like bombs beat lower-profit AH crafts even when their AH sale rate is low.",
+			"|cffffd100Optional Disenchant recommendations in Best Craft (|cffffd100Include disenchanting in best craft|r, off by default):|r added under |cffffd100Options → Craftonomics → Tooltips|r so |cffffd100Best Craft|r only recommends crafting gear to disenchant (with real DE profit and 100% sale rate) when opted in.",
+			"|cffffd100Fixed Shopping list commodity quantity pre-fill:|r clicking a commodity in the |cffffd100Shopping|r tab or |cffffd100Shopping list|r now updates |cffffd100CommoditiesBuyFrame.ItemList|r alongside |cffffd100BuyDisplay|r so the needed quantity stays pre-filled and highlighted after live listings load.",
+		},
 		{ "5.40.3",
 			"|cffffd100Fixed |cffffd100ADDON_ACTION_FORBIDDEN|r on Bank open (|cffffd100PurchaseBankTab|r) after using Craftonomics' Auction House tabs or Shopping list:|r embedded Auction House tabs now render as a taint-free overlay above Blizzard's content subframes (and below the portrait, title bar, border, and dialogs) without ever calling |cffffd100AuctionHouseFrame:SetDisplayMode()|r or writing |cffffd100AuctionHouseFrame.displayMode|r / |cffffd100selectedTab|r, and clicking a Shopping list item opens Blizzard's |cffffd100CommoditiesBuyFrame|r / |cffffd100ItemBuyFrame|r directly over a backing cover (dismissed cleanly on |cffffd100Back|r, tab switch, or AH close) so |cffffd100AuctionHouseFrame:OnShow()|r → |cffffd100OpenAllBags()|r stays 100% secure.",
 		},
@@ -35,11 +40,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "5.36.1",
 			"|cffffd100Fixed Retail top bar overlap and column spacing in the unified crafting window:|r Retail's |cffffd100All recipes|r tab now automatically splits its top bar onto two rows when narrower than |cffffd1001140px|r (collapsing back to one row when widened); tightened |cffffd100All recipes|r column headers and whole-gold/Forever widths (|cffffd100Sale rate|r, |cffffd100Sells/day|r, |cffffd100Profession|r, and gold columns) to match |cffffd100My crafts|r; added proportional column squeezing on narrow windows in both tabs so columns never overlap the item icon or spill past the left edge; and clamped the |cffffd100All recipes|r footer cleanly to the left of the |cffffd100(i)|r button and |cffffd100List|r dropdown.",
-		},
-		{ "5.36.0",
-			"|cffffd100Profit per second crafting (|cffffd100List: Profit/sec|r & |cffffd100Profit/s|r column):|r added a new |cffffd100Profit per second|r mode to the profession window's |cffffd100List:|r button (and Options dropdown) plus a sortable |cffffd100|cffffd100Profit/s|r|r column in both |cffffd100My crafts|r and |cffffd100All recipes|r (with total craft time and gold/hour on hover). Under |cffffd100Craft myself|r and |cffffd100Cheapest way|r, total craft time automatically includes all intermediate crafts along the chain, and when |cffffd100Disenchant|r is recommended, uses Disenchant profit and cast time.",
-			"|cffffd100Unified tabbed crafting window (|cffffd100My crafts|r || |cffffd100All recipes|r) with full parity:|r merged |cffffd100Best crafts|r and |cffffd100All recipes|r into one movable, resizable window (|cffffd10012pt|r–|cffffd10020pt|r text size, including live Heatmap resizing) with bottom tabs. |cffffd100All recipes|r now shows full Blizzard item tooltips (|cffffd100SetHyperlink|r) with the Craftonomics breakdown and removes the old column cap; |cffffd100My crafts|r adds a |cffffd100|cffffd100Columns|r|r picker button and unlocks |cffffd100|cffffd100Gold/day|r|r, |cffffd100|cffffd100Sells/day|r|r, |cffffd100|cffffd100Listed|r|r, |cffffd100|cffffd100Sale Each|r|r, and |cffffd100|cffffd100Exp. Deposit|r|r on WoW Forever.",
-			"|cffffd100Recommended Sell-method column & filter:|r added a sortable |cffffd100|cffffd100Sell|r|r icon column (Auction House / Vendor / Disenchant) and |cffffd100|cffffd100Sell to|r|r filter to both |cffffd100My crafts|r and |cffffd100All recipes|r, matching the profession window's recipe list.",
 		},
 	},
 })

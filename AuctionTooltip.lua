@@ -394,8 +394,12 @@ local function onItem(tooltip, data)
 			1, 0.82, 0, 1, 1, 1)
 	end
 	if best then
-		-- What one craft of the last recipe in the chain makes.
-		tooltip:AddDoubleLine("  Best Craft", ns.Color("profit", "+" .. money(best.profit)), 1, 0.82, 0, 1, 1, 1)
+		-- What one craft of the last recipe in the chain makes, with its recommended
+		-- disposal icon (Auction House / Vendor / Disenchant) beside the profit.
+		local sellIcon = best.disposal and best.disposal.method and ns.CraftMetrics
+			and ns.CraftMetrics.DisposalIcon(best.disposal.method, 14)
+		local bestVal = ns.Color("profit", "+" .. money(best.profit)) .. (sellIcon and (" " .. sellIcon) or "")
+		tooltip:AddDoubleLine("  Best Craft", bestVal, 1, 0.82, 0, 1, 1, 1)
 		-- Under it, the chain of crafts that gets there, each set in further than the
 		-- one before: its profession's icon and what it makes (by the item's own
 		-- name once the game has it).
@@ -410,38 +414,55 @@ local function onItem(tooltip, data)
 		if share then
 			tooltip:AddDoubleLine("    Return", ns.Format.Return(share), 0.53, 0.53, 0.53, 1, 1, 1)
 		end
-		-- How well what it makes sells, from TSM or your own auction mail history.
-		if best.saleRate and shown(db.tipBestRate) then
-			local tsm = best.saleRateFrom == "tsm"
-				or (best.saleRateFrom == nil and ns.Prices.SaleRateSource and ns.Prices.SaleRateSource() == "tsm")
-			local label = tsm and "    TSM Sale Rate" or "    Your Sale Rate"
-			local value = ns.Format.SaleRate(best.saleRate)
-			if not tsm and best.saleRateSold and best.saleRateTotal then
-				value = value .. " " .. ns.Color("muted", format("(%d/%d)", best.saleRateSold, best.saleRateTotal))
+		-- How well what it makes sells: vendor/DE disposal is 100%, else TSM or mail history.
+		if shown(db.tipBestRate) then
+			local dispMethod = best.disposal and best.disposal.method
+			if dispMethod == "vendor" or dispMethod == "disenchant" then
+				local tag = dispMethod == "vendor" and "(Vendor)" or "(Disenchant)"
+				tooltip:AddDoubleLine("    Sale Rate",
+					ns.Format.SaleRate(1) .. " " .. ns.Color("muted", tag), 0.53, 0.53, 0.53, 1, 1, 1)
+			elseif best.saleRate then
+				local tsm = best.saleRateFrom == "tsm"
+					or (best.saleRateFrom == nil and ns.Prices.SaleRateSource and ns.Prices.SaleRateSource() == "tsm")
+				local label = tsm and "    TSM Sale Rate" or "    Your Sale Rate"
+				local value = ns.Format.SaleRate(best.saleRate)
+				if not tsm and best.saleRateSold and best.saleRateTotal then
+					value = value .. " " .. ns.Color("muted", format("(%d/%d)", best.saleRateSold, best.saleRateTotal))
+				end
+				tooltip:AddDoubleLine(label, value, 0.53, 0.53, 0.53, 1, 1, 1)
 			end
-			tooltip:AddDoubleLine(label, value, 0.53, 0.53, 0.53, 1, 1, 1)
 		end
 	end
 	if recipe then
 		-- What one craft of it makes or loses, and under it what it makes, as Best Craft
 		-- shows a craft. The return and sale rate follow Best Craft's choices.
 		local net = recipe.net
-		tooltip:AddDoubleLine("  Recipe Profit", ns.Color(ns.AmountColor(net), (net > 0 and "+" or "") .. money(net)),
-			1, 0.82, 0, 1, 1, 1)
+		local sellIcon = recipe.disposal and recipe.disposal.method and ns.CraftMetrics
+			and ns.CraftMetrics.DisposalIcon(recipe.disposal.method, 14)
+		local netVal = ns.Color(ns.AmountColor(net), (net > 0 and "+" or "") .. money(net))
+			.. (sellIcon and (" " .. sellIcon) or "")
+		tooltip:AddDoubleLine("  Recipe Profit", netVal, 1, 0.82, 0, 1, 1, 1)
 		local icon = professionIcon(recipe.professionID)
 		tooltip:AddLine("    " .. (icon and format("|T%s:0|t ", icon) or "")
 			.. ns.Format.RarityColored(recipe.itemID, recipe.name), 1, 1, 1)
 		local share = shown(db.tipBestShowReturn) and ns.Format.ReturnShare(net, recipe.cost)
 		if share then tooltip:AddDoubleLine("    Return", ns.Format.Return(share), 0.53, 0.53, 0.53, 1, 1, 1) end
-		if recipe.saleRate and shown(db.tipBestRate) then
-			local tsm = recipe.saleRateFrom == "tsm"
-				or (recipe.saleRateFrom == nil and ns.Prices.SaleRateSource and ns.Prices.SaleRateSource() == "tsm")
-			local label = tsm and "    TSM Sale Rate" or "    Your Sale Rate"
-			local value = ns.Format.SaleRate(recipe.saleRate)
-			if not tsm and recipe.saleRateSold and recipe.saleRateTotal then
-				value = value .. " " .. ns.Color("muted", format("(%d/%d)", recipe.saleRateSold, recipe.saleRateTotal))
+		if shown(db.tipBestRate) then
+			local dispMethod = recipe.disposal and recipe.disposal.method
+			if dispMethod == "vendor" or dispMethod == "disenchant" then
+				local tag = dispMethod == "vendor" and "(Vendor)" or "(Disenchant)"
+				tooltip:AddDoubleLine("    Sale Rate",
+					ns.Format.SaleRate(1) .. " " .. ns.Color("muted", tag), 0.53, 0.53, 0.53, 1, 1, 1)
+			elseif recipe.saleRate then
+				local tsm = recipe.saleRateFrom == "tsm"
+					or (recipe.saleRateFrom == nil and ns.Prices.SaleRateSource and ns.Prices.SaleRateSource() == "tsm")
+				local label = tsm and "    TSM Sale Rate" or "    Your Sale Rate"
+				local value = ns.Format.SaleRate(recipe.saleRate)
+				if not tsm and recipe.saleRateSold and recipe.saleRateTotal then
+					value = value .. " " .. ns.Color("muted", format("(%d/%d)", recipe.saleRateSold, recipe.saleRateTotal))
+				end
+				tooltip:AddDoubleLine(label, value, 0.53, 0.53, 0.53, 1, 1, 1)
 			end
-			tooltip:AddDoubleLine(label, value, 0.53, 0.53, 0.53, 1, 1, 1)
 		end
 	end
 	if waylaid then

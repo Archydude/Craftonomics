@@ -214,6 +214,11 @@ local function showItem(auctionHouse, itemID, qty, isCommodity, itemKey)
 				and buyFrame.BuyDisplay.ItemDisplay.FavoriteButton
 			if fav and fav.SetItemKey then fav:SetItemKey(key) end
 			buyFrame:Show()
+			-- Update ItemList before BuyDisplay so when COMMODITY_SEARCH_RESULTS_UPDATED
+			-- fires, ItemList preserves `qty` instead of resetting BuyDisplay back to 1.
+			if buyFrame.ItemList and buyFrame.ItemList.SetQuantitySelected then
+				buyFrame.ItemList:SetQuantitySelected(qty)
+			end
 			if buyFrame.BuyDisplay and buyFrame.BuyDisplay.SetQuantitySelected then
 				buyFrame.BuyDisplay:SetQuantitySelected(qty)
 			elseif buyFrame.BuyDisplay and buyFrame.BuyDisplay.QuantityInput and buyFrame.BuyDisplay.QuantityInput.SetQuantity then

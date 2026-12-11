@@ -67,17 +67,22 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.40.3.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.41.0.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.40.3
+Craftonomics 5.41.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.41.0
+- **Recommended sell icons & 100% Vendor/Disenchant sale rate on Best Craft tooltips:** **Best Craft** and **Recipe Profit** item tooltips now show the recommended disposal icon (**Auction House**, **Vendor**, or **Disenchant**) beside the profit (matching the profession recipe list). Crafts recommended to **Vendor** or **Disenchant** now count as a **100% sale rate** in Best Craft scoring (**Weigh best craft by sale rate** / **Minimum sale rate**), tooltip display (`100% (Vendor)` / `100% (Disenchant)`), and recipe sale-rate filters, so profitable vendor crafts like bombs beat lower-profit AH crafts even when their AH sale rate is low.
+- **Optional Disenchant recommendations in Best Craft (`Include disenchanting in best craft`, off by default):** added under **Options → Craftonomics → Tooltips** so **Best Craft** only recommends crafting gear to disenchant (with real DE profit and 100% sale rate) when opted in.
+- **Fixed Shopping list commodity quantity pre-fill:** clicking a commodity in the **Shopping** tab or **Shopping list** now updates `CommoditiesBuyFrame.ItemList` alongside `BuyDisplay` so the needed quantity stays pre-filled and highlighted after live listings load.
+
 5.40.3
 - **Fixed `ADDON_ACTION_FORBIDDEN` on Bank open (`PurchaseBankTab`) after using Craftonomics' Auction House tabs or Shopping list:** embedded Auction House tabs now render as a taint-free overlay above Blizzard's content subframes (and below the portrait, title bar, border, and dialogs) without ever calling `AuctionHouseFrame:SetDisplayMode()` or writing `AuctionHouseFrame.displayMode` / `selectedTab`, and clicking a Shopping list item opens Blizzard's `CommoditiesBuyFrame` / `ItemBuyFrame` directly over a backing cover (dismissed cleanly on **Back**, tab switch, or AH close) so `AuctionHouseFrame:OnShow()` → `OpenAllBags()` stays 100% secure.
 
