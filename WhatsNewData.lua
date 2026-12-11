@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.40.0",
+	version = "5.40.1",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.40.1",
+			"|cffffd100Bind on Pickup crafted outputs now use vendor sell price:|r BoP items (such as enchanting rods and soulbound crafts) no longer show |cffffd100no price|r / |cffffd100-100%|r in |cffffd100Sale proceeds|r, |cffffd100Net profit/loss|r, |cffffd100My crafts|r, or the recipe list — they now price directly from their vendor sell value with |cffffd1000|r AH fees, hide irrelevant AH |cffffd100Break-even price|r and AH |cffffd100Market details|r (|cffffd100Sale rate|r, |cffffd100Trend|r, |cffffd100Deposit|r) on the crafting panel, and show clear BoP explanations in the |cffffd100Sale proceeds|r and |cffffd100Recommended|r tooltips.",
+		},
 		{ "5.40.0",
 			"|cffffd100Check off shopping list items on auction purchase (new default, optional mailbox mode):|r items bought on the auction house (both commodities and single-item buyouts) now come off your Craftonomics and Auctionator shopping lists (plus active temporary recipe lists) the moment the purchase succeeds, updating the embedded |cffffd100Shopping|r tab's |cffffd100Need|r column live (showing green |cffffd100|cffffd100Done|r|r once fulfilled). Per-character mail credits ensure looting those same items from the mailbox later never checks them off a second time, while farming, crafting, and vendor buys still check off normally. Prefer the old behavior? Switch |cffffd100Check off auction buys|r to |cffffd100When taken from the mailbox|r under |cffffd100Options → Craftonomics → Shopping list|r.",
 			"|cffffd100Updated WoW Forever recipe & skill-up data:|r refreshed |cffffd100ForeverRecipes.lua|r and |cffffd100Forever.lua|r from Blizzard's latest |cffffd100wowf|r tables — updated materials for Tailoring bags (|cffffd100Green/Red Woolen Bag|r, |cffffd100Green/Black Silk Pack|r, |cffffd100Red Mageweave Bag|r), Cooking (|cffffd100Skywall Souffle|r, |cffffd100Pincer Bites|r), and Engineering (|cffffd100SAF-T Tabs|r, |cffffd100SAF-T Copper Bomb|r); added |cffffd100Centaur Hoofwarmers|r and newly tradeable |cffffd100Swiftfeather Arrow|r / |cffffd100Swiftstrike Shot|r; and updated skill requirements (|cffffd100Orcish War Leggings|r, |cffffd100Tanning Rack|r) and portable crafting station skill-up brackets.",
@@ -37,9 +40,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "5.35.3",
 			"|cffffd100Fixed |cffffd100ADDON_ACTION_FORBIDDEN|r on bag item clicks (|cffffd100UseContainerItem|r) and Bank/Vendor frames after using the Auction House:|r removed all writes into Blizzard's native sell/auctions frames (|cffffd100AuctionHouseFrame:SetPostItem|r, |cffffd100ClearPostItem|r, |cffffd100SetDisplayMode|r, and sell-form setters in |cffffd100Sell.lua|r and |cffffd100Auctions.lua|r) that left |cffffd100CommoditiesSellFrame|r/|cffffd100ItemSellFrame|r tainted when |cffffd100AuctionHouseFrame:OnHide()|r ran |cffffd100ClearPostItem()|r before |cffffd100CloseAllBags()|r, and cleared both |cffffd100displayMode|r and |cffffd100selectedTab|r immediately after Shopping List searches on the Buy tab. Craftonomics' |cffffd100Sell|r tab now follows items you right-click onto Blizzard's sell page read-only and displays |cffffd100Lowest: <price>|r directly in its status line.",
-		},
-		{ "5.35.2",
-			"|cffffd100Fixed Freshest prices on WoW Forever and with Hoard Value:|r items priced for |cffffd100Hoard Value|r (including bank items) now reliably pick up Auctionator's newest scan; |cffffd100Freshest prices|r keeps comparing Auctionator and Craftonomics' scan even when |cffffd100Save TSM prices for alts|r is enabled or TSM has no desktop app download time; TSM desktop app download times are now recognized on WoW Forever; and Craftonomics now shares its active price source and live scan updates with |cffffd100Hoard Value|r.",
 		},
 	},
 })

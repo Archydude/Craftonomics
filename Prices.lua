@@ -506,18 +506,25 @@ end
 -- Bind types that can be traded on the auction house (None, BoE, BoU).
 local TRADEABLE_BINDS = { [0] = true, [2] = true, [3] = true }
 
+-- Whether an item is bound (Bind on Pickup, quest, warbound) and therefore
+-- cannot be sold on the auction house.
+function Prices.IsBindOnPickup(link, itemID)
+	local ref = link or itemID
+	if not ref then return false end
+	if itemID and ns.BOP_MATERIALS and ns.BOP_MATERIALS[itemID] then return true end
+	if C_Item and C_Item.GetItemInfo then
+		local bindType = select(14, C_Item.GetItemInfo(ref))
+		if bindType ~= nil then return not TRADEABLE_BINDS[bindType] end
+		if itemID and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(itemID) end
+	end
+	return false
+end
+
 -- Whether a reagent item is bound (BoP, quest, warbound) and therefore cannot
 -- be bought on the auction house. Checks the Forever static set first so rows
 -- price immediately before C_Item.GetItemInfo caches the item.
 function Prices.IsBoundMaterial(itemID)
-	if not itemID then return false end
-	if ns.BOP_MATERIALS and ns.BOP_MATERIALS[itemID] then return true end
-	if C_Item and C_Item.GetItemInfo then
-		local bindType = select(14, C_Item.GetItemInfo(itemID))
-		if bindType ~= nil then return not TRADEABLE_BINDS[bindType] end
-		if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(itemID) end
-	end
-	return false
+	return Prices.IsBindOnPickup(nil, itemID)
 end
 
 -- With "Buy from AH" on: when the auction house asks more for a material than a
@@ -752,12 +759,32 @@ function Prices.ExpectedDepositFee(link, itemID, made)
 end
 
 -- Net proceeds for `made` items given per-unit `unitAHPrice`:
--- subtracts the 5% AH cut (when enabled) and expected AH deposit (when enabled),
--- then floors at vendor sell price (with 0 AH fees) when vendorFloor is on and vendor > AH net.
--- Returns `nil` when `unitAHPrice` is missing/non-positive (unpriced items stay unpriced).
-function Prices.NetProceeds(link, itemID, unitAHPrice, made)
-	if not (unitAHPrice and unitAHPrice > 0) then return nil end
+-- for Bind on Pickup items (`isBoP` or detected via item bind type), always uses
+-- the vendor sell price with 0 AH fees since they cannot be listed on the AH.
+-- For tradeable items, subtracts the 5% AH cut (when enabled) and expected AH
+-- deposit (when enabled), then floors at vendor sell price when vendorFloor is on
+-- and vendor > AH net. Returns `nil` when unpriced.
+function Prices.NetProceeds(link, itemID, unitAHPrice, made, isBoP)
 	made = made or 1
+	local bop = isBoP == true or Prices.IsBindOnPickup(link, itemID)
+	if bop then
+		local vendorUnit = Prices.VendorSell(link, itemID)
+		if not (vendorUnit and vendorUnit > 0) then return nil end
+		local vendorProceeds = vendorUnit * made
+		return vendorProceeds, {
+			gross = vendorProceeds,
+			ahCut = 0,
+			expectedDeposit = 0,
+			ahNet = nil,
+			rawAhCut = 0,
+			rawExpectedDeposit = 0,
+			vendorProceeds = vendorProceeds,
+			soldToVendor = true,
+			bop = true,
+			net = vendorProceeds,
+		}
+	end
+	if not (unitAHPrice and unitAHPrice > 0) then return nil end
 	local gross = unitAHPrice * made
 	local ahCut = (ns.db and ns.db.ahCut) and (gross * (ns.AH_CUT or 0.05)) or 0
 	local expectedDeposit, saleRate, rateFrom, duration, rateSold, rateTotal = 0, nil, nil, nil, nil, nil

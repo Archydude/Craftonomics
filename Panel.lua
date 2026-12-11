@@ -1645,7 +1645,8 @@ local function drawDisenchant(model)
 	local output = model.output
 	if not (output and output.link) then return end
 	local info, made = output.saleInfo, output.made or 1
-	local ahNet = (info and info.ahNet) or (output.sale and (output.sale - (output.ahCut or 0) - (output.expectedDeposit or 0)))
+	local isBoP = output.bop == true or (info and info.bop == true)
+	local ahNet = not isBoP and ((info and info.ahNet) or (output.sale and (output.sale - (output.ahCut or 0) - (output.expectedDeposit or 0)))) or nil
 	local vendor = info and info.vendorProceeds
 	if not vendor and ns.Prices and ns.Prices.VendorSell then
 		local v = ns.Prices.VendorSell(output.link, output.itemID)
@@ -1702,6 +1703,11 @@ local function drawDisenchant(model)
 					Money((deValue - bestSellVal) * count)), 1, 1, 1, true)
 			elseif deWins then
 				tip:AddLine("No auction or vendor price to compare with; disenchanting is the only priced option.", 0.53, 0.53, 0.53, true)
+			elseif bestSell == "Vendor" and isBoP and deValue then
+				tip:AddLine(format("Bind on Pickup — cannot be sold on the auction house. Vendor pays %s more than disenchanting.",
+					Money((vendor - deValue) * count)), 1, 1, 1, true)
+			elseif bestSell == "Vendor" and isBoP then
+				tip:AddLine("Bind on Pickup — cannot be sold on the auction house; vendor sell price is used.", 1, 1, 1, true)
 			elseif bestSell == "Vendor" and ahNet then
 				tip:AddLine(format("Vendor pays %s more than selling on the auction house after fees.",
 					Money((vendor - ahNet) * count)), 1, 1, 1, true)
@@ -1802,9 +1808,11 @@ local function drawMarket(model, disenchantDetails)
 		end
 		if marketExpanded then addRow(...) end
 	end
-	drawDemand(model.output, marketRow)
-	drawDeposit(model, marketRow)
-	drawExpectedDeposit(model, marketRow)
+	if not (model.output and model.output.bop) then
+		drawDemand(model.output, marketRow)
+		drawDeposit(model, marketRow)
+		drawExpectedDeposit(model, marketRow)
+	end
 	if disenchantDetails then disenchantDetails(marketRow) end
 end
 
@@ -1823,6 +1831,13 @@ local function saleProceedsTooltip(output)
 	if not info or (not info.soldToVendor and (info.rawAhCut or 0) <= 0 and (info.rawExpectedDeposit or 0) <= 0) then return end
 	return function(tip)
 		tip:SetText("Sale proceeds")
+		if info.bop then
+			tip:AddDoubleLine("Vendor sell price", Money(info.vendorProceeds * count), 1, 1, 1, 1, 1, 1)
+			tip:AddLine(" ")
+			tip:AddLine("Bind on Pickup items cannot be sold on the auction house, so the vendor sell price is used with no AH fees.",
+				0.53, 0.53, 0.53, true)
+			return
+		end
 		tip:AddDoubleLine("Auction house price", Money(output.sale * count), 1, 1, 1, 1, 1, 1)
 		if info.rawAhCut and info.rawAhCut > 0 then
 			tip:AddDoubleLine(format("Auction house cut (%d%%)", ns.AH_CUT * 100),
@@ -1894,12 +1909,14 @@ local function drawCraft(model)
 		if output.sale then
 			local net = output.net or (output.sale - (output.ahCut or 0) - (output.expectedDeposit or 0))
 			addRow(saleProceedsLabel(output), Money(net * count), nil, nop, saleProceedsTooltip(output))
+		elseif output.bop then
+			addRow("Sale proceeds", Color("muted", "Bind on Pickup"))
 		else
 			addRow("Sale proceeds", Color("warning", "no price"))
 		end
 	end
 	if #model.materials > 0 then addRow("Material cost", Money(-model.cost * count)) end
-	if output then
+	if output and not output.bop then
 		local breakEvenDeposit = ns.db.subtractExpectedDeposit and output.saleInfo and output.saleInfo.rawExpectedDeposit or nil
 		local breakEven, breakEvenProcs = ns.Model.BreakEven(model.cost, output.made, ns.db.ahCut, model.procs, breakEvenDeposit)
 		if breakEven then

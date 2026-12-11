@@ -819,7 +819,11 @@ end
 -- }
 local function priceEntry(entry)
 	local sales = {}
-	for rank, output in pairs(entry.outputs) do sales[rank] = salePrice(output.link, output.itemID) end
+	for rank, output in pairs(entry.outputs) do
+		if not (ns.Prices.IsBindOnPickup and ns.Prices.IsBindOnPickup(output.link, output.itemID)) then
+			sales[rank] = salePrice(output.link, output.itemID)
+		end
+	end
 	local prices, cappedBy, saleDetails = ns.Planner.RankPrices(sales, entry.maxRank, entry.schematic, entry.outputs)
 
 	local options = {}
@@ -895,6 +899,9 @@ local function priceEntry(entry)
 
 	row.output = row.quality and entry.outputs[row.quality] or entry.outputs[entry.maxRank] or entry.outputs[1]
 	row.saleEach = row.quality and sales[row.quality] or (row.output and salePrice(row.output.link, row.output.itemID))
+	if row.saleInfo and row.saleInfo.bop and row.output and ns.Prices.VendorSell then
+		row.saleEach = ns.Prices.VendorSell(row.output.link, row.output.itemID)
+	end
 	row.group = groupOf(row.output and row.output.itemID)
 	if row.output then
 		local found = marketOf(row.output.link)

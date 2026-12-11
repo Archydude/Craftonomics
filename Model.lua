@@ -579,15 +579,33 @@ function Model.Craft(ctx)
 
 	if link then
 		local qtyMin, qtyMax = sold.quantityMin or 1, sold.quantityMax or 1
-		local price, cappedBy, listed = cappedSale(ctx, link, itemID, quality)
-		if cappedBy then notes[#notes + 1] = Model.CappedNote(recipeInfo.recipeID, cappedBy, listed) end
+		local bop = (recipeInfo and recipeInfo.bopOutput == true)
+			or (ns.Prices and ns.Prices.IsBindOnPickup and ns.Prices.IsBindOnPickup(link, itemID)) or false
+		local price, cappedBy, listed
+		if not bop then
+			price, cappedBy, listed = cappedSale(ctx, link, itemID, quality)
+			if cappedBy then notes[#notes + 1] = Model.CappedNote(recipeInfo.recipeID, cappedBy, listed) end
+		end
+		local made = (qtyMin + qtyMax) / 2
 		local output = {
-			link = link, itemID = itemID, made = (qtyMin + qtyMax) / 2,
+			link = link, itemID = itemID, made = made, bop = bop,
 			qtyText = qtyMin == qtyMax and tostring(qtyMin) or (qtyMin .. "-" .. qtyMax),
 		}
 		model.output = output
-		if price then
-			local made = (qtyMin + qtyMax) / 2
+		if bop and ns.Prices.NetProceeds then
+			local net, info = ns.Prices.NetProceeds(link, itemID, nil, made, true)
+			if net and info then
+				output.sale = info.gross
+				output.soldToVendor = true
+				output.vendorProceeds = info.vendorProceeds
+				output.saleInfo = info
+				output.net = net
+				model.total = net
+				if qtyMin ~= qtyMax then notes[#notes + 1] = "Average amount used for the sale price." end
+			else
+				notes[#notes + 1] = "Crafted item is Bind on Pickup and cannot be sold."
+			end
+		elseif price then
 			if ns.Prices.NetProceeds then
 				local net, info = ns.Prices.NetProceeds(link, itemID, price, made)
 				output.sale = info.gross
@@ -616,7 +634,7 @@ function Model.Craft(ctx)
 	else
 		notes[#notes + 1] = "Nothing to sell from this recipe: the loss is what the materials cost."
 	end
-	if recipeInfo and recipeInfo.bopOutput then
+	if recipeInfo and recipeInfo.bopOutput and not (model.output and model.output.bop and not model.output.sale) then
 		notes[#notes + 1] = "Crafted item is Bind on Pickup."
 	end
 
