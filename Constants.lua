@@ -142,6 +142,7 @@ ns.DEFAULTS = {
 	listPerCharacter = true,   -- a separate shopping list for each character
 	listPerProfession = true,  -- and/or for each profession
 	checkOff = true,           -- take materials off the shopping list as you get them
+	checkOffWhen = "buy",      -- when auction purchases come off the list: "buy" (immediately on AH purchase) | "mailbox" (when looted from mailbox)
 	-- Which of the two does the rest of the auction house: "auctionator" | "own" (see ns.UsesOwn)
 	ahSell = "auctionator",    -- selling: "own" shows the Sell tab
 	ahCancel = "auctionator",  -- canceling: "own" shows the My auctions tab
@@ -431,6 +432,12 @@ ns.LIST_ADDON_CHOICES = {
 	{ "auctionator", "Auctionator" },
 	{ "tsm", "TSM search to copy" },
 	{ "own", "Craftonomics" },
+}
+
+-- When auction house purchases are checked off the shopping list.
+ns.CHECK_OFF_WHEN_CHOICES = {
+	{ "buy", "When bought on the auction house" },
+	{ "mailbox", "When taken from the mailbox" },
 }
 
 -- The shopping list the missing materials button adds to, when the list isn't

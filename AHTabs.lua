@@ -998,6 +998,8 @@ local function buildShoppingPane(parent)
 				row.need:SetText(Color("heading", "Output"))
 			elseif data.need and data.need > 0 then
 				row.need:SetText(Color("heading", "x" .. BreakUpLargeNumbers(data.need)))
+			elseif data.boughtDone then
+				row.need:SetText(Color("profit", "Done"))
 			else
 				row.need:SetText("")
 			end
@@ -1065,6 +1067,35 @@ end
 -- Creating, syncing, and selecting embedded tabs
 ---------------------------------------------------------------------------
 
+local function syncResultNeeds()
+	if shopUI.mode ~= "list" or not (shopUI.results and #shopUI.results > 0) then return false end
+	local lists = ns.db and ns.db.ownLists or {}
+	local targetList = shopUI.selectedList
+	local changed = false
+	for _, row in ipairs(shopUI.results) do
+		if not row.isOutput then
+			local listQty = 0
+			if targetList then
+				listQty = (lists[targetList] and lists[targetList][row.itemID]) or 0
+			else
+				for name, items in pairs(lists) do
+					if not (ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(name, row.itemID)) then
+						listQty = listQty + (items[row.itemID] or 0)
+					end
+				end
+			end
+			local inBank = (not ns.Model.CRAFTS_FROM_BANK) and select(2, ns.Model.InBags(row.itemID)) or 0
+			local newNeed = math.max(0, listQty - math.min(inBank, listQty))
+			if newNeed ~= (row.need or 0) then
+				if (row.need or 0) > 0 and newNeed == 0 then row.boughtDone = true end
+				row.need = newNeed
+				changed = true
+			end
+		end
+	end
+	return changed
+end
+
 local function attachTabContent(key, holder)
 	local w = holder:GetWidth()
 	if not w or w < 400 then w = 830 end
@@ -1072,7 +1103,9 @@ local function attachTabContent(key, holder)
 	if not h or h < 300 then h = 511 end
 	if key == "shop" then
 		buildShoppingPane(holder)
+		syncResultNeeds()
 		if shopUI.drawLists then shopUI.drawLists() end
+		if shopUI.results and #shopUI.results > 0 then drawResults() end
 		return
 	end
 	local mod = ns[TAB_MODULES[key]]
@@ -1187,8 +1220,10 @@ function AHTabs.Select(key)
 end
 
 function AHTabs.Refresh()
-	if shopUI.drawLists and holders.shop and holders.shop:IsShown() then
-		shopUI.drawLists()
+	local updated = syncResultNeeds()
+	if holders.shop and holders.shop:IsShown() then
+		if shopUI.drawLists then shopUI.drawLists() end
+		if updated then drawResults() end
 	end
 end
 

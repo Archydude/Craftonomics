@@ -519,6 +519,60 @@ local function clearOwn(names)
 end
 
 local listOutputs = {} -- listName -> { [itemID] = true } for recipe output items
+local activeTempList
+local MAIL_CREDIT_TTL = 7 * 86400 -- prune uncollected mail credits after 7 days
+local MAIL_GRACE_SECONDS = 2
+local atMailbox, mailboxUntil = false, 0
+local pendingCommodity
+local pendingBids = {}
+
+local function inMailboxWindow()
+	return atMailbox or GetTime() <= mailboxUntil
+end
+
+local function mailCreditStore()
+	CraftonomicsCharDB = CraftonomicsCharDB or {}
+	local store = CraftonomicsCharDB.shoppingMailCredit
+	if type(store) ~= "table" then
+		store = {}
+		CraftonomicsCharDB.shoppingMailCredit = store
+	end
+	return store
+end
+
+local function pruneMailCredits()
+	local store = CraftonomicsCharDB and CraftonomicsCharDB.shoppingMailCredit
+	if type(store) ~= "table" then return end
+	local cutoff = time() - MAIL_CREDIT_TTL
+	for itemID, entry in pairs(store) do
+		if type(entry) ~= "table" or (entry.qty or 0) <= 0 or (entry.at or 0) < cutoff then
+			store[itemID] = nil
+		end
+	end
+end
+
+local function addMailCredit(itemID, qty)
+	if not (itemID and qty and qty > 0) then return end
+	local store = mailCreditStore()
+	local entry = store[itemID]
+	if type(entry) ~= "table" then
+		store[itemID] = { qty = qty, at = time() }
+	else
+		entry.qty = (entry.qty or 0) + qty
+		entry.at = time()
+	end
+end
+
+local function consumeMailCredit(itemID, delta)
+	if not (itemID and delta and delta > 0) then return delta end
+	local store = CraftonomicsCharDB and CraftonomicsCharDB.shoppingMailCredit
+	local entry = type(store) == "table" and store[itemID]
+	if type(entry) ~= "table" or (entry.qty or 0) <= 0 then return delta end
+	local used = math.min(delta, entry.qty)
+	entry.qty = entry.qty - used
+	if entry.qty <= 0 then store[itemID] = nil end
+	return delta - used
+end
 
 -- Empties one of Craftonomics' own lists: the Clear button beside its name.
 function Shopping.ClearOwn(listName)
@@ -589,13 +643,52 @@ end
 local function checkOffOwn(listName, gained)
 	local items = {}
 	for itemID in pairs(ns.db.ownLists[listName] or {}) do
-		if (gained[itemID] or 0) > 0 then items[#items + 1] = { itemID = itemID, qty = gained[itemID] } end
+		local outputs = listOutputs[listName]
+		if not (outputs and outputs[itemID]) and (gained[itemID] or 0) > 0 then
+			items[#items + 1] = { itemID = itemID, qty = gained[itemID] }
+		end
 	end
 	if #items == 0 then return end
 	local removed, left = removeFromOwn(listName, items)
 	for _, item in ipairs(removed) do gained[item.itemID] = gained[item.itemID] - item.qty end
 	say(format("Checked off the \"%s\" shopping list: %s.%s", listName, itemList(removed),
 		left == 0 and " That's everything on it." or ""))
+end
+
+local function checkOffLists(lists)
+	if activeTempList and ns.db and ns.db.ownLists and ns.db.ownLists[activeTempList] then
+		local seen = false
+		for _, name in ipairs(lists) do
+			if name == activeTempList then seen = true break end
+		end
+		if not seen then lists[#lists + 1] = activeTempList end
+	end
+	return lists
+end
+
+local function applyGained(api, lists, gained)
+	for _, listName in ipairs(lists) do
+		checkOffOwn(listName, gained)
+		local tracked = api and ns.db.listItems[listName]
+		if tracked then checkOffList(api, listName, tracked, gained) end
+	end
+end
+
+-- Checks off what you just bought on the auction house (when checkOffWhen == "buy").
+-- Credits the checked-off quantity against future mailbox looting so taking the
+-- same items from the mailbox later never checks them off twice.
+local function checkOffPurchased(itemID, qty)
+	if not (itemID and qty and qty > 0) then return end
+	if not (ns.db and ns.db.checkOff) then return end
+	if (ns.db.checkOffWhen or "buy") ~= "buy" then return end
+	local api = auctionatorAPI()
+	local lists = checkOffLists(myLists())
+	local gained = { [itemID] = qty }
+	applyGained(api, lists, gained)
+	local checkedQty = qty - (gained[itemID] or 0)
+	if checkedQty > 0 then
+		addMailCredit(itemID, checkedQty)
+	end
 end
 
 -- Checks off what you got since the last count, on this character's lists:
@@ -608,24 +701,26 @@ local function checkOff(settling)
 	end
 	local api = auctionatorAPI()
 	settling = settling or GetTime() < settledAt
-	local lists, gained, anyGained = myLists(), {}, false
+	local lists = checkOffLists(myLists())
+	local gained, anyGained = {}, false
+	local absorbMail = (not settling) and (ns.db.checkOffWhen or "buy") == "buy" and inMailboxWindow()
 	local function count(itemID)
 		if gained[itemID] ~= nil then return end
 		local now, before = countForCheckOff(itemID), lastCount[itemID]
 		lastCount[itemID] = now
-		gained[itemID] = (not settling and before and now > before) and now - before or 0
-		anyGained = anyGained or gained[itemID] > 0
+		local delta = (not settling and before and now > before) and (now - before) or 0
+		if delta > 0 and absorbMail then
+			delta = consumeMailCredit(itemID, delta)
+		end
+		gained[itemID] = delta
+		anyGained = anyGained or delta > 0
 	end
 	for _, listName in ipairs(lists) do
 		for itemID in pairs(ns.db.ownLists[listName] or {}) do count(itemID) end
 		for itemID in pairs(api and ns.db.listItems[listName] or {}) do count(itemID) end
 	end
 	if not anyGained then return end
-	for _, listName in ipairs(lists) do
-		checkOffOwn(listName, gained)
-		local tracked = api and ns.db.listItems[listName]
-		if tracked then checkOffList(api, listName, tracked, gained) end
-	end
+	applyGained(api, lists, gained)
 end
 
 -- Craftonomics' own lists that have something on them, this character's first:
@@ -750,14 +845,64 @@ local function moveOldLists()
 	end
 end
 
+if C_AuctionHouse and hooksecurefunc then
+	if C_AuctionHouse.StartCommoditiesPurchase then
+		hooksecurefunc(C_AuctionHouse, "StartCommoditiesPurchase", function(itemID, qty)
+			pendingCommodity = { itemID = itemID, qty = math.max(tonumber(qty) or 1, 1) }
+		end)
+	end
+	if C_AuctionHouse.ConfirmCommoditiesPurchase then
+		hooksecurefunc(C_AuctionHouse, "ConfirmCommoditiesPurchase", function(itemID, qty)
+			pendingCommodity = { itemID = itemID, qty = math.max(tonumber(qty) or 1, 1) }
+		end)
+	end
+	if C_AuctionHouse.PlaceBid then
+		hooksecurefunc(C_AuctionHouse, "PlaceBid", function(auctionID)
+			if not auctionID then return end
+			local ok, info = pcall(C_AuctionHouse.GetAuctionInfoByID, auctionID)
+			local link = ok and info and info.itemLink
+			local itemID = (link and C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(link))
+				or (ok and info and info.itemKey and info.itemKey.itemID)
+			local qty = math.max(tonumber(ok and info and info.quantity) or 1, 1)
+			if itemID then pendingBids[auctionID] = { itemID = itemID, qty = qty } end
+		end)
+	end
+end
+
 local counter = CreateFrame("Frame")
 counter:RegisterEvent("PLAYER_ENTERING_WORLD")
 counter:RegisterEvent("BAG_UPDATE_DELAYED")
-counter:SetScript("OnEvent", function(_, event, isInitialLogin, isReload)
-	if event == "PLAYER_ENTERING_WORLD" then
-		if isInitialLogin or isReload then
+counter:RegisterEvent("MAIL_SHOW")
+counter:RegisterEvent("MAIL_CLOSED")
+counter:RegisterEvent("COMMODITY_PURCHASE_SUCCEEDED")
+counter:RegisterEvent("COMMODITY_PURCHASE_FAILED")
+counter:RegisterEvent("AUCTION_HOUSE_PURCHASE_COMPLETED")
+counter:SetScript("OnEvent", function(_, event, arg1, arg2)
+	if event == "MAIL_SHOW" then
+		atMailbox = true
+		return
+	elseif event == "MAIL_CLOSED" then
+		atMailbox = false
+		mailboxUntil = GetTime() + MAIL_GRACE_SECONDS
+		return
+	elseif event == "COMMODITY_PURCHASE_SUCCEEDED" then
+		local bought = pendingCommodity
+		pendingCommodity = nil
+		if bought then checkOffPurchased(bought.itemID, bought.qty) end
+		return
+	elseif event == "COMMODITY_PURCHASE_FAILED" then
+		pendingCommodity = nil
+		return
+	elseif event == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
+		local bid = arg1 and pendingBids[arg1]
+		if arg1 then pendingBids[arg1] = nil end
+		if bid then checkOffPurchased(bid.itemID, bid.qty) end
+		return
+	elseif event == "PLAYER_ENTERING_WORLD" then
+		if arg1 or arg2 then
 			moveOldLists()
 			if ns.db then pruneSources() end
+			pruneMailCredits()
 		end
 		settledAt = GetTime() + SETTLE_SECONDS
 		C_Timer.After(SETTLE_SECONDS, function() checkOff(true) end)
@@ -1220,7 +1365,6 @@ function Shopping.Click(model, owner, menu, ctrl, crafts)
 end
 
 local TEMP_SUFFIX = " (temporary)"
-local activeTempList
 
 function Shopping.IsOutput(listName, itemID)
 	local outputs = listName and listOutputs[listName]

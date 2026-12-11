@@ -67,17 +67,21 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.39.0.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.40.0.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.39.0
+Craftonomics 5.40.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.40.0
+- **Check off shopping list items on auction purchase (new default, optional mailbox mode):** items bought on the auction house (both commodities and single-item buyouts) now come off your Craftonomics and Auctionator shopping lists (plus active temporary recipe lists) the moment the purchase succeeds, updating the embedded **Shopping** tab's **Need** column live (showing green **`Done`** once fulfilled). Per-character mail credits ensure looting those same items from the mailbox later never checks them off a second time, while farming, crafting, and vendor buys still check off normally. Prefer the old behavior? Switch **Check off auction buys** to **When taken from the mailbox** under **Options → Craftonomics → Shopping list**.
+- **Updated WoW Forever recipe & skill-up data:** refreshed `ForeverRecipes.lua` and `Forever.lua` from Blizzard's latest `wowf` tables — updated materials for Tailoring bags (**Green/Red Woolen Bag**, **Green/Black Silk Pack**, **Red Mageweave Bag**), Cooking (**Skywall Souffle**, **Pincer Bites**), and Engineering (**SAF-T Tabs**, **SAF-T Copper Bomb**); added **Centaur Hoofwarmers** and newly tradeable **Swiftfeather Arrow** / **Swiftstrike Shot**; and updated skill requirements (**Orcish War Leggings**, **Tanning Rack**) and portable crafting station skill-up brackets.
+
 5.39.0
 - **Optional embedded Auction House tabs (off by default):** added **Embed tabs in the auction house window** under **Options → Craftonomics → Auction house** (switches live without a `/reload`) and renamed the **Prices** tab to **Craftonomics**. When enabled, **Shopping**, **Sell**, **My auctions**, and **Craftonomics** embed directly along the bottom of Blizzard's auction house window (via shared `LibAHTab-1-0`) with full-width layouts: **Shopping** gets a two-pane layout with a live search bar, your shopping lists on the left, a sortable **`Item | Price | vs Mkt | Need | Avail.`** results table on the right (with color-coded **`vs Mkt`** percentages, crafted **`Output`** highlighting, live **`Mats / Sells / Net`** profit bar on recipe searches, and Blizzard's **Back** button returning straight to the **Shopping** tab); **Sell** adds a live **Current auctions** competition table (click to match, Shift-click to undercut); **My auctions** widens to a clean single-line table; and **Craftonomics** adds quick-launch buttons for **Best crafts**, **All recipes**, **Ledger**, **Craft Queue**, and **Options**.
 - **One-click `Search AH` (item + materials) in My crafts, All recipes, and the crafting page:** while at the auction house, each row in **My crafts** and **All recipes** shows a magnifying glass button (also in the right-click/`...` menu, and on the crafting page beside **Best crafts** when embedded tabs are on without Auctionator's search button) that creates a temporary **`<Item Name> (temporary)`** shopping list (cleared on logout) with the crafted item and its auctionable reagents in Auctionator or Craftonomics' Shopping tab, refreshing live prices and profits in place across all price-addon modes.

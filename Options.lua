@@ -436,6 +436,12 @@ function Options.Create()
 		"Materials come off the shopping list, Auctionator's or Craftonomics' own, as you get them: bought, " ..
 		"looted, from the mailbox or crafted. Chat says what came off, and when the list is done.\n\n" ..
 		"Only what Craftonomics put on the list. Moving things between your bags and banks doesn't count.")
+	dropdown("checkOffWhen", "Check off auction buys", ns.CHECK_OFF_WHEN_CHOICES,
+		"When bought on the auction house (default): materials come off your shopping list the moment you buy " ..
+		"them at the auction house, so you immediately see what's left to buy without visiting the mailbox first. " ..
+		"Taking those same items from the mailbox later won't check them off a second time.\n\n" ..
+		"When taken from the mailbox: auction purchases stay on your shopping list until you loot them from " ..
+		"your mailbox into your bags.")
 	button("Shopping list", "Clear", function() ns.Shopping.Clear() end,
 		"Empties the shopping list. Ctrl-click the Shopping list button does the same.\n\n" ..
 		"With one list per profession, this clears the list of the profession window that's open, " ..
