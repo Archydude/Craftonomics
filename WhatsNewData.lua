@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.40.1",
+	version = "5.40.2",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.40.2",
+			"|cffffd100Fixed frequent |cffffd100\"The auction house is busy. Try again in a moment.\"|r errors when posting from the Sell tab:|r removed background lookahead prefetch queries that consumed Blizzard's shared Auction House throttle right before clicking |cffffd100Post|r (keeping the live session search cache and faster queue preemption), auto-cleared the busy notice on |cffffd100AUCTION_HOUSE_THROTTLED_SYSTEM_READY|r, and fixed a duplicate item icon in the embedded Sell tab's selected-item header.",
+		},
 		{ "5.40.1",
 			"|cffffd100Bind on Pickup crafted outputs now use vendor sell price:|r BoP items (such as enchanting rods and soulbound crafts) no longer show |cffffd100no price|r / |cffffd100-100%|r in |cffffd100Sale proceeds|r, |cffffd100Net profit/loss|r, |cffffd100My crafts|r, or the recipe list — they now price directly from their vendor sell value with |cffffd1000|r AH fees, hide irrelevant AH |cffffd100Break-even price|r and AH |cffffd100Market details|r (|cffffd100Sale rate|r, |cffffd100Trend|r, |cffffd100Deposit|r) on the crafting panel, and show clear BoP explanations in the |cffffd100Sale proceeds|r and |cffffd100Recommended|r tooltips.",
 		},
@@ -37,9 +40,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "5.35.4",
 			"|cffffd100Fixed Best Craft tooltip pricing on multi-step crafting chains:|r item tooltips now count the real craft cost of every intermediate step along a chain (e.g. |cffffd100Copper Ore → Copper Bar → Bronze Bar|r) instead of copying the final step's AH-priced profit verbatim, scaling properly across multi-output recipes and Retail procs and avoiding false recommendations when smelting or crafting an intermediate makes the full chain a net loss.",
-		},
-		{ "5.35.3",
-			"|cffffd100Fixed |cffffd100ADDON_ACTION_FORBIDDEN|r on bag item clicks (|cffffd100UseContainerItem|r) and Bank/Vendor frames after using the Auction House:|r removed all writes into Blizzard's native sell/auctions frames (|cffffd100AuctionHouseFrame:SetPostItem|r, |cffffd100ClearPostItem|r, |cffffd100SetDisplayMode|r, and sell-form setters in |cffffd100Sell.lua|r and |cffffd100Auctions.lua|r) that left |cffffd100CommoditiesSellFrame|r/|cffffd100ItemSellFrame|r tainted when |cffffd100AuctionHouseFrame:OnHide()|r ran |cffffd100ClearPostItem()|r before |cffffd100CloseAllBags()|r, and cleared both |cffffd100displayMode|r and |cffffd100selectedTab|r immediately after Shopping List searches on the Buy tab. Craftonomics' |cffffd100Sell|r tab now follows items you right-click onto Blizzard's sell page read-only and displays |cffffd100Lowest: <price>|r directly in its status line.",
 		},
 	},
 })

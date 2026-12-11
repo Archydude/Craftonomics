@@ -1,5 +1,8 @@
 # Changelog
 
+## 5.40.2
+- **Fixed frequent `"The auction house is busy. Try again in a moment."` errors when posting from the Sell tab:** removed background lookahead prefetch queries that consumed Blizzard's shared Auction House throttle right before clicking **Post** (keeping the live session search cache and faster queue preemption), auto-cleared the busy notice on `AUCTION_HOUSE_THROTTLED_SYSTEM_READY`, and fixed a duplicate item icon in the embedded Sell tab's selected-item header.
+
 ## 5.40.1
 - **Bind on Pickup crafted outputs now use vendor sell price:** BoP items (such as enchanting rods and soulbound crafts) no longer show `no price` / `-100%` in **Sale proceeds**, **Net profit/loss**, **My crafts**, or the recipe list — they now price directly from their vendor sell value with `0` AH fees, hide irrelevant AH **Break-even price** and AH **Market details** (`Sale rate`, `Trend`, `Deposit`) on the crafting panel, and show clear BoP explanations in the **Sale proceeds** and **Recommended** tooltips.
 

@@ -100,14 +100,9 @@ local followed = {}
 -- While Post hands the auction to the game, and whether the game refused it. What
 -- the last refusal looked like is kept for /craftonomics testsell.
 local calling, refused, lastRefusal = false, false, nil
--- Polite lookahead prefetch & live session cache tuning for instant clicks.
-local PREFETCH = { owner = "sellPrefetch", count = 3, delay = 0.25, fresh = 20, stale = 60, gen = 0 }
-local schedulePrefetch
-
-local function cancelPrefetch()
-	PREFETCH.gen = PREFETCH.gen + 1
-	Search.Drop(PREFETCH.owner)
-end
+-- Live session cache tuning for instant clicks (no background prefetching, so
+-- Blizzard's shared AH message throttle always stays free for Post clicks).
+local PREFETCH = { fresh = 20, stale = 60 }
 
 -- Copper as exact gold, silver and copper: a price to match can't be rounded.
 local function exact(copper)
@@ -421,7 +416,6 @@ local function onListings(results, prefix, refreshing)
 	end
 	if emb.drawComp then emb.drawComp() end
 	updateTotals()
-	if not refreshing and schedulePrefetch then schedulePrefetch() end
 end
 
 ---------------------------------------------------------------------------
@@ -435,7 +429,7 @@ local function drawPicked()
 		if selected then
 			emb.pickedIcon:SetTexture(selected.icon or C_Item.GetItemIconByID(selected.itemID))
 			emb.pickedIcon:Show()
-			emb.pickedName:SetText(ns.Format.Sellable(selected.itemID, selected.link, available))
+			emb.pickedName:SetText((ns.Format.Sellable(selected.itemID, selected.link, available):gsub("|T.-|t%s*", "")))
 		else
 			emb.pickedIcon:Hide()
 			emb.pickedName:SetText(Color("muted", PICK_TEXT))
@@ -479,7 +473,6 @@ end
 -- auction house is asked what it's listed for (using a fresh live cache when
 -- available so clicks and post-to-post transitions are instant).
 local function choose(entry, said)
-	cancelPrefetch()
 	Search.Drop(OWNER)
 	local before = selected and selected.key
 	selected, pick, listings, priceTouched = entry, nil, nil, false
@@ -725,49 +718,6 @@ local function neighbor(key)
 	for index, entry in ipairs(shown) do
 		if entry.key == key then return shown[index + 1] or shown[index - 1] end
 	end
-end
-
--- Quietly warms up the next few visible items in the Sell list at low priority
--- while the auction house is idle so clicking or posting moves on with 0ms wait.
-schedulePrefetch = function()
-	if not (panel and panel:IsVisible() and Search.IsOpen()) then return end
-	if posting or ns.PriceScan.State() ~= nil then return end
-	PREFETCH.gen = PREFETCH.gen + 1
-	local gen = PREFETCH.gen
-	C_Timer.After(PREFETCH.delay, function()
-		if gen ~= PREFETCH.gen then return end
-		if not (panel and panel:IsVisible() and Search.IsOpen()) then return end
-		if posting or ns.PriceScan.State() ~= nil then return end
-		if Search.IsIdle and not Search.IsIdle() then return end
-		local shown = shownLines()
-		if #shown == 0 then return end
-		local start = 1
-		if selected then
-			for index, entry in ipairs(shown) do
-				if entry.key == selected.key then
-					start = index + 1
-					break
-				end
-			end
-		end
-		local checked = 0
-		for index = start, #shown do
-			if checked >= PREFETCH.count then break end
-			local entry = shown[index]
-			if C_Container.GetContainerItemID(entry.bag, entry.slot) == entry.itemID then
-				local ok, itemKey = pcall(searchKeyFor, entry)
-				if ok and itemKey then
-					checked = checked + 1
-					if not (Search.Cached and Search.Cached(itemKey, entry.commodity, PREFETCH.fresh)) then
-						Search.Request(PREFETCH.owner, itemKey, not entry.commodity, function()
-							if gen == PREFETCH.gen then schedulePrefetch() end
-						end, entry.commodity, false, true)
-						return
-					end
-				end
-			end
-		end
-	end)
 end
 
 local function bagTooltip(row)
@@ -1067,7 +1017,6 @@ local function post()
 		C_AuctionHouse.PostItem(this.location, this.duration, this.qty, nil, this.price)
 	end
 	calling = false
-	cancelPrefetch()
 	if refused then
 		local native = nativeShows()
 		lastRefusal = format("in combat: %s, on the game's sell page: %s", tostring(InCombatLockdown()), tostring(native))
@@ -1181,8 +1130,6 @@ local function refresh()
 		-- A price check that was dropped when the tab was left is asked again.
 		if selected and not listings then
 			choose(selected)
-		elseif not selected then
-			schedulePrefetch()
 		end
 	end
 end
@@ -1604,7 +1551,6 @@ function Sell.Attach(parent, width, _, embedded)
 		drawDurations()
 		panel:SetScript("OnShow", refresh)
 		panel:SetScript("OnHide", function()
-			cancelPrefetch()
 			Search.Drop(OWNER)
 			GameTooltip:Hide()
 		end)
@@ -1625,6 +1571,7 @@ end
 local events = CreateFrame("Frame")
 events:RegisterEvent("AUCTION_HOUSE_SHOW")
 events:RegisterEvent("AUCTION_HOUSE_CLOSED")
+events:RegisterEvent("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
 events:RegisterEvent("AUCTION_HOUSE_AUCTION_CREATED")
 events:RegisterEvent("AUCTION_HOUSE_POST_WARNING")
 events:RegisterEvent("AUCTION_HOUSE_POST_ERROR")
@@ -1643,7 +1590,6 @@ events:SetScript("OnEvent", function(_, event, numPosted, total)
 	end
 	if event == "AUCTION_HOUSE_CLOSED" then
 		-- Nothing picked or half posted outlives the auction house.
-		cancelPrefetch()
 		selected, pick, listings, posting, seenKey = nil, nil, nil, nil, nil
 		-- A search is as old as this visit to the auction house.
 		if searchBox then searchBox:SetText("") end
@@ -1688,6 +1634,11 @@ events:SetScript("OnEvent", function(_, event, numPosted, total)
 		end)
 	elseif not Search.IsOpen() then
 		return
+	elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
+		if searchNote == "The auction house is busy. Try again in a moment." then
+			searchNote = nil
+			updateTotals()
+		end
 	elseif event == "BAG_UPDATE_DELAYED" then
 		scan()
 	elseif selected then
