@@ -332,22 +332,13 @@ function Search.GameWindow()
 	if window and window:IsVisible() and window:GetScale() > SEEN_SCALE then return window end
 end
 
--- Clears insecure taint left on AuctionHouseFrame.displayMode (and optionally
--- selectedTab on AH close) after Craftonomics drives Blizzard's AH tabs.
--- Leaving displayMode tainted causes Blizzard's AuctionHouseFrame:OnShow ->
--- OpenAllBags() to taint FRAME_THAT_OPENED_BAGS, which later breaks protected
--- bag clicks (UseContainerItem) and BankFrame:OnShow -> PurchaseBankTab().
-function Search.ClearDisplayModeTaint(window, includeTab)
-	window = window or AuctionHouseFrame
-	if not window then return end
-	local isSecure = _G.issecurevariable
-	if not isSecure or not isSecure(window, "displayMode") then
-		window.displayMode = nil
-	end
-	if includeTab and (not isSecure or not isSecure(window, "selectedTab")) then
-		window.selectedTab = nil
-	end
-end
+-- Craftonomics never calls AuctionHouseFrame:SetDisplayMode() or writes
+-- AuctionHouseFrame.displayMode / selectedTab (in WoW Lua 5.1, writing even nil
+-- from insecure code leaves a tainted nil tombstone that taints the next
+-- AuctionHouseFrame:OnShow -> OpenAllBags -> FRAME_THAT_OPENED_BAGS, breaking
+-- BankFrame:OnShow -> PurchaseBankTab() and UseContainerItem()). Kept as a
+-- harmless no-op for compatibility with callers.
+function Search.ClearDisplayModeTaint() end
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("AUCTION_HOUSE_SHOW")
@@ -366,7 +357,6 @@ events:SetScript("OnEvent", function(_, event, arg)
 	elseif event == "AUCTION_HOUSE_CLOSED" then
 		open, neutral, queue, active, cache = false, false, {}, nil, {}
 		Search.onBrowseAdded, Search.onBrowseReplaced = nil, nil
-		Search.ClearDisplayModeTaint(AuctionHouseFrame, true)
 	elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
 		pump()
 	elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then

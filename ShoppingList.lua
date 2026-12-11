@@ -91,29 +91,165 @@ local function auctionFrame()
 	if auctionHouse and auctionHouse.SelectBrowseResult then return auctionHouse end
 end
 
--- Opens the item's own page, as a click on it in the search results would. The
--- page only searches when it appears, so the results page comes first. Stackable
--- materials get the amount still to buy.
-local function showItem(auctionHouse, itemID, qty, isCommodity, itemKey)
-	auctionHouse:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
-	auctionHouse:SelectBrowseResult({ itemKey = itemKey or C_AuctionHouse.MakeItemKey(itemID), minPrice = 0 })
-	if ns.AuctionSearch and ns.AuctionSearch.ClearDisplayModeTaint then
-		ns.AuctionSearch.ClearDisplayModeTaint(auctionHouse, true)
-	end
-	if isCommodity then
-		auctionHouse:TriggerEvent(AuctionHouseFrameMixin.Event.CommoditiesQuantitySelectionChanged, qty)
+-- Taint-free direct Buy-pane display: opens Blizzard's CommoditiesBuyFrame or
+-- ItemBuyFrame over an opaque backing frame without calling
+-- AuctionHouseFrame:SetDisplayMode() or hiding BrowseResultsFrame (either of
+-- which taints AuctionHouseFrame.displayMode / callbackTables and cascades into
+-- AuctionHouseFrame:OnShow -> OpenAllBags -> BankFrame:OnShow -> PurchaseBankTab()).
+local directBuy = { frame = nil, origLevel = nil, cover = nil, hooked = {} }
+
+local function closeDirectBuy()
+	if directBuy.cover then directBuy.cover:Hide() end
+	local bf = directBuy.frame
+	if bf then
+		directBuy.frame = nil
+		if bf.Hide then bf:Hide() end
+		if directBuy.origLevel and bf.SetFrameLevel then
+			bf:SetFrameLevel(directBuy.origLevel)
+		end
+		directBuy.origLevel = nil
 	end
 end
 
--- Types the item's name into the search box and searches. Returns whether it could.
+function ShoppingList.CloseDirectBuy()
+	closeDirectBuy()
+end
+
+local function ensureDirectBuyHooks(auctionHouse)
+	if not auctionHouse or directBuy.hooked[auctionHouse] then return end
+	directBuy.hooked[auctionHouse] = true
+	if hooksecurefunc and auctionHouse.SetDisplayMode then
+		hooksecurefunc(auctionHouse, "SetDisplayMode", closeDirectBuy)
+	end
+	if auctionHouse.Tabs then
+		for _, tabBtn in ipairs(auctionHouse.Tabs) do
+			if tabBtn and tabBtn.HookScript then
+				tabBtn:HookScript("OnClick", closeDirectBuy)
+			end
+		end
+	end
+	for _, bf in ipairs({ auctionHouse.CommoditiesBuyFrame, auctionHouse.ItemBuyFrame }) do
+		if bf and bf.BackButton and bf.BackButton.HookScript then
+			bf.BackButton:HookScript("OnClick", closeDirectBuy)
+		end
+	end
+end
+
+local function directBuyLevel(auctionHouse)
+	local maxSub = (auctionHouse.GetFrameLevel and auctionHouse:GetFrameLevel()) or 1
+	for _, name in ipairs({
+		"SearchBar", "CategoriesList", "BrowseResultsFrame", "WoWTokenResults",
+		"ItemSellFrame", "ItemSellList", "CommoditiesSellFrame", "CommoditiesSellList",
+		"WoWTokenSellFrame", "AuctionsFrame",
+	}) do
+		local sub = auctionHouse[name]
+		if sub and sub.GetFrameLevel then
+			local lv = sub:GetFrameLevel() or 0
+			if lv > maxSub then maxSub = lv end
+			if sub.ItemList and sub.ItemList.GetFrameLevel then
+				local ilv = sub.ItemList:GetFrameLevel() or 0
+				if ilv > maxSub then maxSub = ilv end
+			end
+		end
+	end
+	local minChrome
+	for _, name in ipairs({ "NineSlice", "PortraitContainer", "TitleContainer", "CloseButton", "DialogOverlay" }) do
+		local c = auctionHouse[name]
+		if c and c.GetFrameLevel then
+			local lv = c:GetFrameLevel() or 0
+			if lv > maxSub + 10 and (not minChrome or lv < minChrome) then minChrome = lv end
+		end
+	end
+	local lv = maxSub + 15
+	if minChrome and lv > minChrome - 15 then lv = minChrome - 15 end
+	return lv
+end
+
+local function showDirectBuyCover(auctionHouse, buyFrame, level)
+	if not directBuy.cover then
+		local cover = CreateFrame("Frame", nil, auctionHouse)
+		if cover.EnableMouse then cover:EnableMouse(true) end
+		local bg = cover:CreateTexture(nil, "BACKGROUND", nil, -8)
+		bg:SetAllPoints()
+		if bg.SetAtlas then
+			bg:SetAtlas("auctionhouse-background-index", false)
+		else
+			bg:SetColorTexture(0.09, 0.10, 0.12, 1)
+		end
+		directBuy.cover = cover
+	end
+	local cover = directBuy.cover
+	if cover.SetParent and cover:GetParent() ~= auctionHouse then cover:SetParent(auctionHouse) end
+	cover:ClearAllPoints()
+	-- When on Buy (CategoriesList visible), cover only the buy pane so CategoriesList
+	-- and SearchBar remain visible; otherwise cover the full interior above MoneyFrame.
+	if auctionHouse.CategoriesList and auctionHouse.CategoriesList.IsShown and auctionHouse.CategoriesList:IsShown() then
+		cover:SetPoint("TOPLEFT", buyFrame, "TOPLEFT", 0, 0)
+		cover:SetPoint("BOTTOMRIGHT", buyFrame, "BOTTOMRIGHT", 0, 0)
+	else
+		cover:SetPoint("TOPLEFT", auctionHouse, "TOPLEFT", 4, -22)
+		cover:SetPoint("BOTTOMRIGHT", auctionHouse, "BOTTOMRIGHT", -4, 27)
+	end
+	if cover.SetFrameLevel then cover:SetFrameLevel(level) end
+	cover:Show()
+end
+
+-- Opens the item's own page, as a click on it in the search results would, without
+-- calling AuctionHouseFrame:SetDisplayMode() (which permanently taints displayMode).
+local function showItem(auctionHouse, itemID, qty, isCommodity, itemKey)
+	local key = itemKey or C_AuctionHouse.MakeItemKey(itemID)
+	if ns.AHTabs and ns.AHTabs.HideActive then ns.AHTabs.HideActive() end
+	closeDirectBuy()
+	local buyFrame = isCommodity and auctionHouse.CommoditiesBuyFrame or auctionHouse.ItemBuyFrame
+	if buyFrame then
+		ensureDirectBuyHooks(auctionHouse)
+		local level = directBuyLevel(auctionHouse)
+		directBuy.frame = buyFrame
+		directBuy.origLevel = buyFrame.GetFrameLevel and buyFrame:GetFrameLevel() or nil
+		showDirectBuyCover(auctionHouse, buyFrame, level)
+		if buyFrame.SetFrameLevel then buyFrame:SetFrameLevel(level + 5) end
+		if isCommodity then
+			if buyFrame.SetItemIDAndPrice then buyFrame:SetItemIDAndPrice(itemID, 0) end
+			local fav = buyFrame.BuyDisplay and buyFrame.BuyDisplay.ItemDisplay
+				and buyFrame.BuyDisplay.ItemDisplay.FavoriteButton
+			if fav and fav.SetItemKey then fav:SetItemKey(key) end
+			buyFrame:Show()
+			if buyFrame.BuyDisplay and buyFrame.BuyDisplay.SetQuantitySelected then
+				buyFrame.BuyDisplay:SetQuantitySelected(qty)
+			elseif buyFrame.BuyDisplay and buyFrame.BuyDisplay.QuantityInput and buyFrame.BuyDisplay.QuantityInput.SetQuantity then
+				buyFrame.BuyDisplay.QuantityInput:SetQuantity(qty)
+			end
+		else
+			if buyFrame.SetItemKey then buyFrame:SetItemKey(key) end
+			if C_AuctionHouse and C_AuctionHouse.SendSearchQuery then
+				local buyoutSort = Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Buyout
+				local sorts = buyoutSort and { { sortOrder = buyoutSort, reverseSort = false } } or {}
+				pcall(C_AuctionHouse.SendSearchQuery, key, sorts, false)
+			end
+			buyFrame:Show()
+		end
+		return
+	end
+	-- Fallback for minimal/mock AH frames without CommoditiesBuyFrame/ItemBuyFrame.
+	if auctionHouse.SelectBrowseResult then
+		auctionHouse:SelectBrowseResult({ itemKey = key, minPrice = 0 })
+		if isCommodity and auctionHouse.TriggerEvent and AuctionHouseFrameMixin and AuctionHouseFrameMixin.Event then
+			auctionHouse:TriggerEvent(AuctionHouseFrameMixin.Event.CommoditiesQuantitySelectionChanged, qty)
+		end
+	end
+end
+
+-- Types the item's name into the search box and searches without calling SetDisplayMode.
 local function searchByName(auctionHouse, itemID)
 	local name = C_Item.GetItemNameByID(itemID)
 	if not (name and auctionHouse.SearchBar) then return false end
-	auctionHouse:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+	if ns.AHTabs and ns.AHTabs.HideActive then ns.AHTabs.HideActive() end
+	closeDirectBuy()
 	auctionHouse.SearchBar:SetSearchText(name)
-	auctionHouse.SearchBar:StartSearch()
-	if ns.AuctionSearch and ns.AuctionSearch.ClearDisplayModeTaint then
-		ns.AuctionSearch.ClearDisplayModeTaint(auctionHouse, true)
+	if C_AuctionHouse and C_AuctionHouse.SendBrowseQuery then
+		local priceSort = Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price
+		local sorts = priceSort and { { sortOrder = priceSort, reverseSort = false } } or {}
+		C_AuctionHouse.SendBrowseQuery({ searchString = name, sorts = sorts, filters = {}, itemClassFilters = {} })
 	end
 	return true
 end
@@ -1101,6 +1237,7 @@ events:SetScript("OnEvent", function(_, event, itemID)
 		C_Timer.After(SIDE_RECHECK, placeSideTab)
 	elseif event == "AUCTION_HOUSE_CLOSED" then
 		atAuctionHouse, pending = false, nil
+		closeDirectBuy()
 		syncSideTab()
 		if frame and frame:IsShown() then
 			if openedByAuctionHouse then

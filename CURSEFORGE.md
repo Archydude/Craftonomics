@@ -67,17 +67,20 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.40.2.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.40.3.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.40.2
+Craftonomics 5.40.3
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.40.3
+- **Fixed `ADDON_ACTION_FORBIDDEN` on Bank open (`PurchaseBankTab`) after using Craftonomics' Auction House tabs or Shopping list:** embedded Auction House tabs now render as a taint-free overlay above Blizzard's content subframes (and below the portrait, title bar, border, and dialogs) without ever calling `AuctionHouseFrame:SetDisplayMode()` or writing `AuctionHouseFrame.displayMode` / `selectedTab`, and clicking a Shopping list item opens Blizzard's `CommoditiesBuyFrame` / `ItemBuyFrame` directly over a backing cover (dismissed cleanly on **Back**, tab switch, or AH close) so `AuctionHouseFrame:OnShow()` → `OpenAllBags()` stays 100% secure.
+
 5.40.2
 - **Fixed frequent `"The auction house is busy. Try again in a moment."` errors when posting from the Sell tab:** removed background lookahead prefetch queries that consumed Blizzard's shared Auction House throttle right before clicking **Post** (keeping the live session search cache and faster queue preemption), auto-cleared the busy notice on `AUCTION_HOUSE_THROTTLED_SYSTEM_READY`, and fixed a duplicate item icon in the embedded Sell tab's selected-item header.
 
