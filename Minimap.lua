@@ -17,6 +17,7 @@ local ICON = "Interface\\Icons\\INV_Hammer_20"
 local SHOPPING_ICON = "Interface\\Icons\\INV_Misc_Bag_10"
 local QUEUE_ICON = "Interface\\Icons\\INV_Misc_Note_01"
 local LEDGER_ICON = "Interface\\Icons\\INV_Misc_Book_09"
+local SESSION_ICON = "Interface\\Icons\\INV_Misc_Note_02"
 local RECIPES_ICON = "Interface\\Icons\\INV_Scroll_06"
 -- Degrees around the minimap where the button starts, away from where the other
 -- addons in this folder start theirs (160, 200, 220).
@@ -102,6 +103,9 @@ local function openMenu()
 			root:CreateButton(withIcon(QUEUE_ICON, label), ns.CraftQueueWindow.Show)
 		end
 		root:CreateButton(withIcon(LEDGER_ICON, "Ledger"), ns.LedgerWindow.Show)
+		if ns.SessionLogWindow then
+			root:CreateButton(withIcon(SESSION_ICON, "Craft Session Log"), ns.SessionLogWindow.Show)
+		end
 		-- Every profession's recipes and how they sell.
 		root:CreateButton(withIcon(RECIPES_ICON, "All recipes"), ns.AllRecipesWindow.Show)
 		local strategies = root:CreateButton("Crafting strategy")

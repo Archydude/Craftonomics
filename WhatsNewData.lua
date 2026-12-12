@@ -2,10 +2,15 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.41.0",
+	version = "5.42.0",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.42.0",
+			"|cffffd100Retail Material Processing tracking (Shattering, Radiant Shatter, Prospecting, Milling, Crushing, Unraveling, Thaumaturgy, Pilfering):|r Craftonomics now tracks every completed Retail processing operation by |cffffd100operationID|r — recording the exact materials consumed (automatically subtracting Resourcefulness refunds), every received output stack and quality rank, and actual profit/loss using your active Material and net Sale prices (including zero-output \"dud\" casts and macro casts even before opening the profession window). On the profession panel, processing recipes show the selected salvage target's input cost and a live session profit/loss summary box.",
+			"|cffffd100Ledger — Processing tab (Retail):|r added a dedicated |cffffd100Processing|r tab in the |cffffd100Ledger|r (|cffffd100Crafting || Processing || Sales || Purchases|r) with |cffffd100Input cost|r, |cffffd100Output value|r, and |cffffd100Net profit / loss|r tiles, profession/character/range/search filters, expandable |cffffd100+|r consumed & received item breakdowns, tooltips, and CSV export. Processing outputs also carry proportionally allocated input costs onto the |cffffd100Crafting|r tab so downstream auction house sales reconcile cleanly without double-counting.",
+			"|cffffd100Craft Session Log (Retail & WoW Forever):|r added a movable |cffffd100Craft Session Log|r window showing everything you crafted, processed, filled for orders, or disenchanted during your current session (survives |cffffd100/reload|r, resets on fresh login or via |cffffd100Reset session|r; random looted disenchants count as |cffffd1000|r cost, self-crafted gear uses its craft cost). Includes |cffffd100Summary|r (grouped & expandable with |cffffd100Consumed|r, |cffffd100Received|r, and Resourcefulness |cffffd100Saved|r gold), |cffffd100Activity log|r (chronological feed with timestamps & proc tags), and |cffffd100Materials|r (total materials in vs. out) tabs, plus Type & Search filters. Open it via the new |cffffd100Session log|r button on the crafting & Patron panels, the minimap right-click menu, the embedded |cffffd100Craftonomics|r AH tab, or |cffffd100/crafto session|r.",
+		},
 		{ "5.41.0",
 			"|cffffd100Recommended sell icons & 100% Vendor/Disenchant sale rate on Best Craft tooltips:|r |cffffd100Best Craft|r and |cffffd100Recipe Profit|r item tooltips now show the recommended disposal icon (|cffffd100Auction House|r, |cffffd100Vendor|r, or |cffffd100Disenchant|r) beside the profit (matching the profession recipe list). Crafts recommended to |cffffd100Vendor|r or |cffffd100Disenchant|r now count as a |cffffd100100% sale rate|r in Best Craft scoring (|cffffd100Weigh best craft by sale rate|r / |cffffd100Minimum sale rate|r), tooltip display (|cffffd100100% (Vendor)|r / |cffffd100100% (Disenchant)|r), and recipe sale-rate filters, so profitable vendor crafts like bombs beat lower-profit AH crafts even when their AH sale rate is low.",
 			"|cffffd100Optional Disenchant recommendations in Best Craft (|cffffd100Include disenchanting in best craft|r, off by default):|r added under |cffffd100Options → Craftonomics → Tooltips|r so |cffffd100Best Craft|r only recommends crafting gear to disenchant (with real DE profit and 100% sale rate) when opted in.",
@@ -37,9 +42,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "5.37.0",
 			"|cffffd100Crafting Station column & tooltips in My crafts and All recipes:|r added a sortable |cffffd100|cffffd100Station|r|r column (optional via |cffffd100Columns|r) and |cffffd100Station|r row tooltip line showing required crafting stations and locations (such as |cffffd100Cooking Fire|r, |cffffd100Anvil|r, |cffffd100Master Forge|r, |cffffd100Fermenter|r, |cffffd100Sewing Machine|r, |cffffd100Spinning Wheel|r, |cffffd100Loom|r, |cffffd100Moonwell|r, or Retail crafting tables) while excluding tools carried in your bags. Station icons pull directly from each craftable campfire/portable station item's real in-game icon when one exists, with curated fallbacks for world-only stations, and tightened |cffffd100Station|r, |cffffd100Profession|r, and WoW Forever |cffffd100Profit/s|r column widths so long names and two-coin |cffffd100/s|r amounts don't clip.",
-		},
-		{ "5.36.1",
-			"|cffffd100Fixed Retail top bar overlap and column spacing in the unified crafting window:|r Retail's |cffffd100All recipes|r tab now automatically splits its top bar onto two rows when narrower than |cffffd1001140px|r (collapsing back to one row when widened); tightened |cffffd100All recipes|r column headers and whole-gold/Forever widths (|cffffd100Sale rate|r, |cffffd100Sells/day|r, |cffffd100Profession|r, and gold columns) to match |cffffd100My crafts|r; added proportional column squeezing on narrow windows in both tabs so columns never overlap the item icon or spill past the left edge; and clamped the |cffffd100All recipes|r footer cleanly to the left of the |cffffd100(i)|r button and |cffffd100List|r dropdown.",
 		},
 	},
 })

@@ -36,7 +36,7 @@ Craftonomics answers in gold: **profit or loss?** A panel next to your professio
 - **Expected profit** with procs, **return**, and **break-even price**
 - **My crafts & All recipes**: resizable tabbed window (`12pt`–`20pt`) combining **My crafts** (per-profession, **All my professions**, or **All characters**) and **All recipes** (uncapped columns + **trend heatmap**), with **Sell** method icons, **Station** column, **Profit/s**, **Gold/day**, **Sells/day**, and one-click **Search AH**
 - **Recipe list metrics**: profit, **Profit/sec**, craft cost, or skill-up cost on every recipe with AH/Vendor/DE icons and **Sale Rate**, **Return**, and **Sell to** filters
-- **Ledger**: crafted profit, posted auctions, where crafts went, and a **Sales** tab with posting-hour charts
+- **Ledger & Craft Session Log**: crafted profit, posted auctions, Retail **Processing** tab (Shattering, Prospecting, Milling, Crushing, Unraveling, Thaumaturgy), a **Sales** tab with posting-hour charts, and a live **Craft Session Log** (Summary, Activity log, and Materials in/out)
 - **Auction house window & optional embedded tabs**: **Shopping** (live search, **`vs Mkt`**, and recipe profit bar), fast cached **Sell** (with competing auctions), **My auctions** undercut cancelling, and **Craftonomics** scan tab — docked beside the AH or embedded directly on Blizzard's AH window
 - **Works alone or with addons**: 60-day scan & mailbox sale rate, **TSM**, **Auctionator**, or **freshest** prices
 - **Patron orders**: order profits, knowledge & learned bag values, and one-click shopping/crafting
@@ -67,17 +67,22 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.41.0.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.42.0.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.41.0
+Craftonomics 5.42.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.42.0
+- **Retail Material Processing tracking (Shattering, Radiant Shatter, Prospecting, Milling, Crushing, Unraveling, Thaumaturgy, Pilfering):** Craftonomics now tracks every completed Retail processing operation by `operationID` — recording the exact materials consumed (automatically subtracting Resourcefulness refunds), every received output stack and quality rank, and actual profit/loss using your active Material and net Sale prices (including zero-output "dud" casts and macro casts even before opening the profession window). On the profession panel, processing recipes show the selected salvage target's input cost and a live session profit/loss summary box.
+- **Ledger — Processing tab (Retail):** added a dedicated **Processing** tab in the **Ledger** (`Crafting | Processing | Sales | Purchases`) with **Input cost**, **Output value**, and **Net profit / loss** tiles, profession/character/range/search filters, expandable `+` consumed & received item breakdowns, tooltips, and CSV export. Processing outputs also carry proportionally allocated input costs onto the **Crafting** tab so downstream auction house sales reconcile cleanly without double-counting.
+- **Craft Session Log (Retail & WoW Forever):** added a movable **Craft Session Log** window showing everything you crafted, processed, filled for orders, or disenchanted during your current session (survives `/reload`, resets on fresh login or via **Reset session**; random looted disenchants count as `0` cost, self-crafted gear uses its craft cost). Includes **Summary** (grouped & expandable with **Consumed**, **Received**, and Resourcefulness **Saved** gold), **Activity log** (chronological feed with timestamps & proc tags), and **Materials** (total materials in vs. out) tabs, plus Type & Search filters. Open it via the new **Session log** button on the crafting & Patron panels, the minimap right-click menu, the embedded **Craftonomics** AH tab, or `/crafto session`.
+
 5.41.0
 - **Recommended sell icons & 100% Vendor/Disenchant sale rate on Best Craft tooltips:** **Best Craft** and **Recipe Profit** item tooltips now show the recommended disposal icon (**Auction House**, **Vendor**, or **Disenchant**) beside the profit (matching the profession recipe list). Crafts recommended to **Vendor** or **Disenchant** now count as a **100% sale rate** in Best Craft scoring (**Weigh best craft by sale rate** / **Minimum sale rate**), tooltip display (`100% (Vendor)` / `100% (Disenchant)`), and recipe sale-rate filters, so profitable vendor crafts like bombs beat lower-profit AH crafts even when their AH sale rate is low.
 - **Optional Disenchant recommendations in Best Craft (`Include disenchanting in best craft`, off by default):** added under **Options → Craftonomics → Tooltips** so **Best Craft** only recommends crafting gear to disenchant (with real DE profit and 100% sale rate) when opted in.

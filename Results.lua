@@ -23,9 +23,13 @@ function Results.ProcFor(model)
 end
 
 function Results.ResetSession()
-	ns.db.session = { total = 0, crafts = 0 }
-	ns.Panel.Refresh()
-	ns.Patron.Redraw()
+	if ns.SessionLog and ns.SessionLog.Reset then
+		ns.SessionLog.Reset()
+	else
+		ns.db.session = { total = 0, crafts = 0 }
+	end
+	if ns.Panel and ns.Panel.Refresh then ns.Panel.Refresh() end
+	if ns.Patron and ns.Patron.Redraw then ns.Patron.Redraw() end
 end
 
 -- Clicking the session row asks first, so a stray click can't wipe it.
@@ -305,15 +309,23 @@ local function learnProcs(data, model, result)
 end
 
 -- The craft that was started last, by the profession window or anything else:
--- { recipeID, orderID, model, remaining, updatedAt }, or nil when it isn't
+-- { recipeID, orderID, model, remaining, updatedAt, inputs }, or nil when it isn't
 -- known (a recraft names no recipe).
 local started
+local initialized = false
 
-local function noteStart(recipeID, repeatCount, orderID)
+local function noteStart(recipeID, repeatCount, orderID, kind, itemTarget, craftingReagents)
 	local current = ns.Panel and ns.Panel.current
 	local snap = current and current.recipeID == recipeID and (not orderID or current.key == orderID) and current or nil
 	local total = math.max(math.floor(tonumber(repeatCount) or 1), 1)
-	started = { recipeID = recipeID, orderID = orderID, model = snap, remaining = total, updatedAt = GetTime() }
+	local procCast
+	if ns.Processing and ns.Processing.NoteStart then
+		procCast = ns.Processing.NoteStart(kind or "recipe", recipeID, repeatCount, itemTarget, craftingReagents, orderID, snap)
+	end
+	started = {
+		recipeID = recipeID, orderID = orderID, model = snap, remaining = total,
+		updatedAt = GetTime(), inputs = procCast and procCast.inputs or nil,
+	}
 	if ns.Panel and ns.Panel.CraftStarted then ns.Panel.CraftStarted(recipeID, total) end
 end
 
@@ -321,53 +333,125 @@ local function watchStarts()
 	local function watch(name, note)
 		if C_TradeSkillUI[name] then hooksecurefunc(C_TradeSkillUI, name, note) end
 	end
-	watch("CraftRecipe", function(recipeID, repeatCount, _, _, orderID) noteStart(recipeID, repeatCount, orderID) end)
-	watch("CraftEnchant", function(recipeID) noteStart(recipeID, 1) end)
-	watch("CraftSalvage", function(recipeID, numCasts) noteStart(recipeID, numCasts) end)
+	watch("CraftRecipe", function(recipeID, repeatCount, craftingReagents, _, orderID)
+		noteStart(recipeID, repeatCount, orderID, "recipe", nil, craftingReagents)
+	end)
+	watch("CraftEnchant", function(recipeID)
+		noteStart(recipeID, 1, nil, "enchant")
+	end)
+	watch("CraftSalvage", function(recipeID, numCasts, itemTarget, craftingReagents)
+		noteStart(recipeID, numCasts, nil, "salvage", itemTarget, craftingReagents)
+	end)
 	watch("RecraftRecipe", function()
 		started = nil
+		if ns.Processing and ns.Processing.ClearActive then ns.Processing.ClearActive() end
 		if ns.Panel and ns.Panel.CraftStopped then ns.Panel.CraftStopped() end
 	end)
 	watch("RecraftRecipeForOrder", function()
 		started = nil
+		if ns.Processing and ns.Processing.ClearActive then ns.Processing.ClearActive() end
 		if ns.Panel and ns.Panel.CraftStopped then ns.Panel.CraftStopped() end
 	end)
 end
 
-local function onCraftResult(data)
+local function recordSessionCraft(data, model, result, cast)
+	if not (ns.SessionLog and ns.SessionLog.Record) then return end
+	local link = data.hyperlink and data.hyperlink ~= "" and data.hyperlink or nil
+	local itemID = data.itemID and data.itemID > 0 and data.itemID or nil
+	if data.isEnchant then
+		link = model and model.output and model.output.link or link
+		itemID = link and C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(link) or itemID
+	end
+	local returnedByID, returnedList = {}, {}
+	for _, r in ipairs((result and result.saved) or {}) do
+		returnedByID[r.itemID] = (returnedByID[r.itemID] or 0) + (r.qty or 0)
+		returnedList[#returnedList + 1] = { itemID = r.itemID, qty = r.qty, value = r.value or 0 }
+	end
+	local inputs = {}
+	local srcMats = (model and model.materials) or (cast and cast.inputs) or (started and started.inputs) or {}
+	for _, mat in ipairs(srcMats) do
+		local ret = math.min(returnedByID[mat.itemID] or 0, mat.qty or 0)
+		local spent = (mat.qty or 0) - ret
+		if spent > 0 then
+			local unitPrice = mat.price or (ns.Prices and ns.Prices.Material and ns.Prices.Material(mat.itemID)) or 0
+			inputs[#inputs + 1] = {
+				itemID = mat.itemID,
+				qty = spent,
+				unit = unitPrice,
+				cost = unitPrice * spent,
+			}
+		end
+	end
+	local outputs = {}
+	local qty = math.max(data.quantity or 1, 1)
+	local unit = result and result.unit or 0
+	if itemID and (not model or model.kind ~= "order") then
+		outputs[1] = {
+			itemID = itemID,
+			link = link or ("item:" .. itemID),
+			rank = data.craftingQuality or 0,
+			qty = qty,
+			unit = unit,
+			value = unit * qty,
+			multicraft = result and result.multicraft or 0,
+		}
+	end
+	local recipeID = (model and model.recipeID) or (cast and cast.recipeID) or (started and started.recipeID) or data.recipeID or 0
+	local cost = model and math.max((model.realCost or 0) - (result and result.savedValue or 0), 0) or 0
+	local actual = result and result.actual or 0
+	local value = model and model.kind == "order" and (cost + actual) or (unit * qty)
+	ns.SessionLog.Record({
+		t = time(),
+		kind = (model and model.kind == "order") and "order" or "craft",
+		recipeID = recipeID,
+		name = (model and model.title) or (cast and cast.name) or ("Recipe #" .. tostring(recipeID)),
+		icon = (model and model.icon) or (cast and cast.icon),
+		inputs = inputs,
+		outputs = outputs,
+		returned = returnedList,
+		multicraft = result and result.multicraft or 0,
+		cost = cost,
+		value = value,
+		profit = actual,
+	})
+end
+
+local function handleRegularCraft(data, cast)
 	if not data then return end
 	-- What this craft took from your bags is its materials, not something used up.
 	if ns.Gone then ns.Gone.Crafted() end
 	-- One fewer to go in the panel's Crafts box, when it's for this recipe.
-	local craftedID = started and started.recipeID or data.recipeID
+	local craftedID = (cast and cast.recipeID) or (started and started.recipeID) or data.recipeID
 	local remaining
 	if started and started.recipeID == craftedID and started.remaining then
 		started.remaining = math.max(started.remaining - 1, 0)
 		started.updatedAt = GetTime()
 		remaining = started.remaining
 	end
-	ns.Panel.Crafted(craftedID, remaining)
+	if ns.Panel and ns.Panel.Crafted then ns.Panel.Crafted(craftedID, remaining) end
 	if ns.CraftQueue and ns.CraftQueue.Crafted and not (started and started.orderID) then
 		ns.CraftQueue.Crafted(craftedID)
 	end
-	local panel = ns.Panel.Frame()
+	local panel = ns.Panel and ns.Panel.Frame and ns.Panel.Frame()
 	-- On screen: the panel still counts as shown while the profession window is closed.
 	local shown = panel and panel:IsVisible()
 	-- A craft from the Patron tab's hammer: the panel isn't showing that
 	-- order, so the list's numbers for it are used, and procs show on the list.
-	local listModel = ns.Craft.TakeCraftModel()
-	local panelModel = shown and ns.Panel.current
+	local listModel = ns.Craft and ns.Craft.TakeCraftModel and ns.Craft.TakeCraftModel()
+	local panelModel = shown and ns.Panel and ns.Panel.current
 	-- The panel can be on another recipe than the one crafting: fall back to the
 	-- model snapshotted when the batch started so session & Ledger still count it.
 	if panelModel and started and panelModel.recipeID and panelModel.recipeID ~= started.recipeID then panelModel = nil end
-	local model = listModel or panelModel or (started and started.model)
+	local model = listModel or panelModel or (cast and cast.model) or (started and started.model)
 	if not model then
 		ns.Ledger.RecordCraft(data, nil, nil, started)
+		recordSessionCraft(data, nil, nil, cast)
 		return
 	end
 
 	local result = evaluate(data, model)
 	ns.Ledger.RecordCraft(data, model, result)
+	recordSessionCraft(data, model, result, cast)
 
 	-- Every craft counts, those with nothing to sell as a loss of what their materials cost.
 	if result.actual then
@@ -378,11 +462,11 @@ local function onCraftResult(data)
 	end
 
 	-- The Patron tab's session total has a new amount.
-	ns.Patron.QueueRedraw(true)
+	if ns.Patron and ns.Patron.QueueRedraw then ns.Patron.QueueRedraw(true) end
 	if result.multicraft == 0 and #result.saved == 0 then
 		-- A craft without procs: Profit/Loss goes back to the normal forecast when on this recipe.
 		if panelModel then lastProc = nil end
-		ns.Panel.Refresh()
+		if ns.Panel and ns.Panel.Refresh then ns.Panel.Refresh() end
 		return
 	end
 
@@ -397,11 +481,19 @@ local function onCraftResult(data)
 	if not (shown and panelModel) then
 		-- Not showing this recipe on screen; the coin sound still says it procced.
 		playCoin()
-		if shown then ns.Panel.Refresh() end
+		if shown and ns.Panel and ns.Panel.Refresh then ns.Panel.Refresh() end
 		return
 	end
 	ns.Panel.Render() -- now, so the animation starts from the updated Profit line
 	celebrate(result)
+end
+
+local function onCraftResult(data)
+	if not data then return end
+	if ns.Processing and ns.Processing.OnCraftResult and ns.Processing.OnCraftResult(data) then
+		return
+	end
+	handleRegularCraft(data, nil)
 end
 
 -- Testing (/craftonomics testproc): a made-up resourcefulness proc, on the Patron
@@ -422,6 +514,12 @@ function Results.TestProc()
 end
 
 function Results.Init()
+	if initialized then return end
+	initialized = true
+	if ns.Processing then
+		if ns.Processing.SetRegularHandler then ns.Processing.SetRegularHandler(handleRegularCraft) end
+		if ns.Processing.Init then ns.Processing.Init() end
+	end
 	watchStarts()
 	local events = CreateFrame("Frame")
 	events:RegisterEvent("TRADE_SKILL_ITEM_CRAFTED_RESULT")
@@ -436,6 +534,7 @@ function Results.Init()
 		if unit == "player" and started and started.remaining and started.remaining > 0
 			and (not spellID or spellID == started.recipeID) then
 			started.remaining = 0
+			if ns.Processing and ns.Processing.FlushAll then ns.Processing.FlushAll() end
 			if ns.Panel and ns.Panel.CraftStopped then ns.Panel.CraftStopped(started.recipeID) end
 		end
 	end)

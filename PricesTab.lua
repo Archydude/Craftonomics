@@ -148,6 +148,7 @@ function PricesTab.Attach(parent, width, _, embedded)
 			{ "Best crafts", function() if ns.BestCraftsList then ns.BestCraftsList.Show() end end },
 			{ "All recipes", function() if ns.AllRecipesWindow then ns.AllRecipesWindow.Show() end end },
 			{ "Ledger", function() if ns.LedgerWindow then ns.LedgerWindow.Show() end end },
+			{ "Session log", function() if ns.SessionLogWindow then ns.SessionLogWindow.Show() end end },
 			{ "Craft Queue", function() if ns.CraftQueueWindow then ns.CraftQueueWindow.Show() end end },
 			{ "Options", function() if ns.Options then ns.Options.Open() end end },
 		}) do

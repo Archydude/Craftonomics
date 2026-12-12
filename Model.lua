@@ -568,8 +568,17 @@ function Model.Craft(ctx)
 	local scroll = not ctx.isRecraft and ns.Blizzard.MakesScroll(recipeInfo.recipeID, transaction)
 	local sold = scroll and ns.Blizzard.ScrollSchematic(schematic) or schematic
 
+	local isSalvage = not ctx.isRecraft and ns.Processing and ns.Processing.IsSalvageRecipe
+		and ns.Processing.IsSalvageRecipe(recipeInfo.recipeID, schematic, recipeInfo) or false
+	local isProcessing = not ctx.isRecraft and (isSalvage or (ns.Processing and ns.Processing.IsProcessingRecipe
+		and ns.Processing.IsProcessingRecipe(recipeInfo.recipeID, schematic, recipeInfo))) or false
+	if isProcessing then
+		model.isProcessing = true
+		model.canSimulate = false
+	end
+
 	local link, itemID, quality
-	if scroll or (not ctx.isRecraft and schematic.recipeType == Enum.TradeskillRecipeType.Item) then
+	if scroll or (not ctx.isRecraft and not isProcessing and schematic.recipeType == Enum.TradeskillRecipeType.Item) then
 		local predicted
 		link, itemID, predicted, quality = ns.Blizzard.ExpectedOutput(ctx, merged(picks, filled))
 		if not predicted then
@@ -631,6 +640,9 @@ function Model.Craft(ctx)
 		end
 	elseif ctx.isRecraft then
 		notes[#notes + 1] = "Recraft: the loss is what the materials cost."
+	elseif isProcessing then
+		-- Processing recipes (Prospecting, Milling, Shattering, Thaumaturgy, Unraveling)
+		-- track actual consumed inputs and received outputs as each cast finishes.
 	else
 		notes[#notes + 1] = "Nothing to sell from this recipe: the loss is what the materials cost."
 	end
@@ -639,6 +651,21 @@ function Model.Craft(ctx)
 	end
 
 	model.materials = craftMaterials(scroll, schematic, transaction, {}, picks, filled)
+	if isSalvage and ns.Processing and ns.Processing.SalvageTarget then
+		local targetID, targetLink = ns.Processing.SalvageTarget(transaction)
+		if targetID then
+			local targetQty = math.max(schematic.quantityMax or schematic.quantityMin or 1, 1)
+			model.salvageTarget = { itemID = targetID, qty = targetQty, link = targetLink }
+			table.insert(model.materials, 1, {
+				itemID = targetID,
+				qty = targetQty,
+				price = ns.Prices.Material(targetID),
+				isSalvage = true,
+			})
+		else
+			notes[#notes + 1] = "Pick a target item in the profession window to price its input cost."
+		end
+	end
 	model.cost = costOf(model.materials, notes)
 	notes.filled = filled ~= nil
 	-- The shopping list buys the strategy's qualities when the form can't make its

@@ -90,8 +90,14 @@ events:SetScript("OnEvent", function(self, event, ...)
 		-- the running total.
 		local isInitialLogin = ...
 		if isInitialLogin then
-			ns.db.session = { total = 0, crafts = 0 }
+			if ns.SessionLog and ns.SessionLog.Reset then
+				ns.SessionLog.Reset()
+			else
+				ns.db.session = { total = 0, crafts = 0 }
+			end
 			ns.db.tsmOrders = {}
+		elseif ns.SessionLog and ns.SessionLog.Ensure then
+			ns.SessionLog.Ensure()
 		end
 		self:UnregisterEvent("PLAYER_ENTERING_WORLD")
 		return
@@ -105,7 +111,9 @@ events:SetScript("OnEvent", function(self, event, ...)
 		ns.Ranks.Init()
 		ns.SavedPrices.Init()
 		ns.Sales.Init()
+		if ns.SessionLog and ns.SessionLog.Ensure then ns.SessionLog.Ensure() end
 		ns.Ledger.Init()
+		if ns.Results and ns.Results.Init then ns.Results.Init() end
 		if ns.Gone then ns.Gone.Init() end -- a file added while the game runs only loads after a restart
 		if ns.CraftQueue then ns.CraftQueue.Init() end
 		ns.Procs.Init()
@@ -173,6 +181,10 @@ SlashCmdList.CRAFTONOMICS = function(msg)
 	end
 	if command == "ledger" then
 		ns.LedgerWindow.Toggle()
+		return
+	end
+	if command == "session" or command == "log" then
+		if ns.SessionLogWindow then ns.SessionLogWindow.Toggle() end
 		return
 	end
 	if command == "recipes" then

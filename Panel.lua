@@ -796,9 +796,14 @@ local function drawHeader(model, sub, link)
 	local icon = header.icon
 	local itemID = link and C_Item.GetItemInfoInstant(link)
 	icon.link = link
-	-- Without an item: the recipe's own picture, or on WoW Forever (an enchant) a scroll.
-	icon.texture:SetTexture((itemID and C_Item.GetItemIconByID(itemID))
-		or (ns.QUALITY_CRAFTING and ns.RecipeIcon(model.icon)) or ns.SCROLL_ICON)
+	-- Without an item: the recipe's own picture, its spell icon, first material icon,
+	-- or on WoW Forever (an enchant) a scroll. Never leave a grey square for icon == 0.
+	local tex = (itemID and C_Item.GetItemIconByID(itemID))
+		or (ns.QUALITY_CRAFTING and model.icon and model.icon ~= 0 and ns.RecipeIcon(model.icon))
+		or (model.recipeID and model.recipeID > 0 and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(model.recipeID))
+		or (model.materials and model.materials[1] and model.materials[1].itemID and C_Item.GetItemIconByID(model.materials[1].itemID))
+		or ns.SCROLL_ICON
+	icon.texture:SetTexture(tex)
 	local quality = link and C_Item.GetItemQualityByID(link)
 	local color = quality and ITEM_QUALITY_COLORS[quality]
 	if color then
@@ -1303,6 +1308,36 @@ end
 -- On the crafting page the Crafts box is over it, and the amounts are for that
 -- many crafts ("x10" after the label).
 local function drawHeadline(model)
+	if model.isProcessing then
+		addGap()
+		local top = contentHeight
+		contentHeight = contentHeight + HERO_PAD
+		addCraftsRow()
+		local times = count > 1 and (" " .. Color("muted", "x" .. count)) or ""
+		local summary = ns.SessionLog and ns.SessionLog.RecipeSummary and ns.SessionLog.RecipeSummary(model.recipeID)
+		local casts = summary and (summary.casts or summary.ops) or 0
+		if summary and casts > 0 then
+			local amount = summary.profit or 0
+			profitRow = addRow(amount >= 0 and "Session profit" or "Session loss",
+				Color(ns.AmountColor(amount), Money(amount)), fonts.total)
+			addRow(Color("muted", format("%d cast%s · In %s · Out %s", casts, casts == 1 and "" or "s",
+				Money(summary.cost or 0), Money(summary.value or 0))))
+			local share = ns.Format.ReturnShare(amount, summary.cost)
+			if share then addRow(Color("muted", "Return"), ns.Format.Return(share)) end
+			contentHeight = contentHeight + HERO_PAD - 2
+			local tint = amount >= 0 and PROFIT_TINT or LOSS_TINT
+			gradient(addBand(top, contentHeight - top, BOX_INSET), "HORIZONTAL", tint, 0.10, tint, 0)
+			gradient(addBand(top, contentHeight - top, BOX_INSET, 2), "HORIZONTAL", tint, 0.55, tint, 0.55)
+		else
+			profitRow = addRow("Input cost" .. times,
+				model.cost > 0 and Money(model.cost * count) or Color("muted", "Pick target"), fonts.total)
+			addRow(Color("muted", "Tracks exact inputs & outputs as you process"))
+			contentHeight = contentHeight + HERO_PAD - 2
+			gradient(addBand(top, contentHeight - top, BOX_INSET), "HORIZONTAL", { 0.4, 0.7, 1 }, 0.08, { 0.4, 0.7, 1 }, 0)
+			gradient(addBand(top, contentHeight - top, BOX_INSET, 2), "HORIZONTAL", { 0.4, 0.7, 1 }, 0.45, { 0.4, 0.7, 1 }, 0.45)
+		end
+		return
+	end
 	local total = model.total
 	local procs = model.procs
 	local expecting = procs and procs.total > 0
@@ -1351,7 +1386,7 @@ local function footerTooltip(session, notes)
 		end
 		if session then
 			tip:AddLine(" ")
-			tip:AddLine(Color("simulated", "Click: reset to zero"))
+			tip:AddLine(Color("simulated", "Right-click: reset session to zero"))
 		end
 	end
 end
@@ -1399,9 +1434,37 @@ local function drawFooter(model)
 		local luck = ns.Procs.LuckText()
 		addRow(format("%s %s%s%d craft%s%s", Color("heading", "Session"), signedMoney(session.total), dot,
 			session.crafts, session.crafts == 1 and "" or "s", luck and (dot .. luck) or ""),
-			INFO_ICON, nil, ns.Results.ConfirmResetSession, footerTooltip(true, sessionNotes))
+			INFO_ICON, nil, function(mouseButton)
+				if mouseButton == "RightButton" then ns.Results.ConfirmResetSession() end
+			end, footerTooltip(true, sessionNotes))
 	end
+	local autoTop = contentHeight
 	addAutoRow()
+	if ns.SessionLogWindow and ns.SessionLogWindow.Toggle then
+		local btn = frame.sessionLogBtn
+		if not btn then
+			btn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+			btn:SetFrameLevel(frame:GetFrameLevel() + 4)
+			btn:SetText("Session log")
+			local fs = btn:GetFontString()
+			local bw = fs and fs.GetUnboundedStringWidth and (fs:GetUnboundedStringWidth() + 20) or 86
+			btn:SetSize(math.max(80, bw), 20)
+			btn:SetScript("OnClick", function() ns.SessionLogWindow.Toggle() end)
+			btn:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+				GameTooltip:SetText("Craft Session Log")
+				GameTooltip:AddLine("Open a breakdown of everything crafted, processed, ordered, or disenchanted this session.",
+					1, 1, 1, true)
+				GameTooltip:Show()
+			end)
+			btn:SetScript("OnLeave", GameTooltip_Hide)
+			frame.sessionLogBtn = btn
+		end
+		btn:ClearAllPoints()
+		btn:SetPoint("RIGHT", frame, "TOPRIGHT", -Layout.PAD_SIDE + 2, -Layout.PAD_TOP - autoTop - CHECK_ROW / 2)
+		btn:Show()
+		frame.sessionLogBtnUsed = true
+	end
 	local band = addBand(top, contentHeight + Layout.PAD_BOTTOM - EDGE - top, EDGE)
 	gradient(band, "HORIZONTAL", { 0, 0, 0 }, 0.35, { 0, 0, 0 }, 0.35)
 end
@@ -1899,7 +1962,16 @@ end
 
 local function drawCraft(model)
 	local output = model.output
-	drawHeader(model, output and format("Makes %sx %s", output.qtyText, output.link), output and output.link)
+	local sub = output and format("Makes %sx %s", output.qtyText, output.link) or nil
+	if not sub and model.isProcessing then
+		if model.salvageTarget then
+			sub = format("Processes %dx %s", model.salvageTarget.qty,
+				model.salvageTarget.link or ns.Format.Item(model.salvageTarget.itemID, 1))
+		else
+			sub = "Processing · tracks actual results"
+		end
+	end
+	drawHeader(model, sub, (output and output.link) or (model.salvageTarget and model.salvageTarget.link))
 	drawBack(model)
 	drawListMetricWarning()
 	drawHeadline(model)
@@ -2149,6 +2221,7 @@ function Panel.Render()
 	end
 	rowCount, dividerCount, bandCount, contentHeight, profitRow, procRow = 0, 0, 0, 0, nil, nil
 	rowButtonUsed, craftsBoxUsed, craftButtonUsed = false, false, false
+	frame.sessionLogBtnUsed = false
 	wipe(dropdownsUsed)
 	wipe(checksUsed)
 	-- The Crafts box is for the recipe it was typed on: another one starts at 1.
@@ -2187,6 +2260,7 @@ function Panel.Render()
 	for i = dividerCount + 1, #dividers do dividers[i]:Hide() end
 	for i = bandCount + 1, #bands do bands[i]:Hide() end
 	if rowButton and not rowButtonUsed then rowButton:Hide() end
+	if frame.sessionLogBtn and not frame.sessionLogBtnUsed then frame.sessionLogBtn:Hide() end
 	if craftButton and not craftButtonUsed then
 		craftButton:Hide()
 		maxButton:Hide()

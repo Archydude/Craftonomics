@@ -28,10 +28,11 @@ local ICON_SIZE = 20
 local TOGGLE_SIZE = 14      -- the plus or minus in front of an item that opens
 local CELL_GAP = 8
 local TAB_PADDING = 16      -- room beside a tab's label, so it's never cut short
-local TAB_KEYS = { "items", "sales", "bought" }
-local TAB_LABELS = { "Crafting", "Sales", "Purchases" }
+local TAB_KEYS = ns.QUALITY_CRAFTING and { "items", "process", "sales", "bought" } or { "items", "sales", "bought" }
+local TAB_LABELS = ns.QUALITY_CRAFTING and { "Crafting", "Processing", "Sales", "Purchases" } or { "Crafting", "Sales", "Purchases" }
 local TILE_LABELS = {
 	items = { "Profit so far", "On the auction house", "If it all sells" },
+	process = { "Input cost", "Output value", "Net profit / loss" },
 	sales = { "Sold for", "From crafts", "Other auctions" },
 	bought = { "Spent", "Against your price", "Resale profit" },
 }
@@ -76,7 +77,10 @@ local EXPORT_BACKDROP = {
 local REFRESH_DELAY = 0.2   -- redraws are batched this long
 local DAY = 86400
 local RANGES = { { 7, "Last 7 days" }, { 30, "Last 30 days" }, { 90, "Last 90 days" } }
-local KIND_SHORT = { craft = "Regular", patron = "Patron", personal = "Personal", guild = "Guild", public = "Public" }
+local KIND_SHORT = { craft = "Regular", process = "Processing", patron = "Patron", personal = "Personal", guild = "Guild", public = "Public" }
+local function isSellableKind(kind)
+	return kind == "craft" or kind == "process"
+end
 -- Whether crafts come in types. WoW Forever has no crafting orders, so every
 -- craft there is a regular one: no type filter, section, column or label.
 local SHOWS_TYPES = ns.QUALITY_CRAFTING
@@ -84,6 +88,7 @@ local SHOWS_TYPES = ns.QUALITY_CRAFTING
 -- procs columns or lines there; the forecast stays, since prices still move.
 local SHOWS_PROCS = ns.QUALITY_CRAFTING
 local NO_CRAFTS = "Nothing here yet. Crafts are recorded from now on, with what the panel forecast for them."
+local NO_PROCESS = "Nothing here yet. Shattering, Prospecting, Milling, Crushing, Unraveling and Thaumaturgy are recorded from now on."
 local NO_SALES = "Nothing here yet. Auction sales are recorded from now on when you open your mailbox."
 local NO_BOUGHT = "Nothing here yet. What you buy on the auction house, and materials from vendors, are recorded from now on."
 local NO_MATCH = "Nothing matches the filters."
@@ -100,11 +105,12 @@ local tab = "items"
 local characterFilter, professionFilter, kindFilter -- nil for all
 local sorts = {
 	items = { key = "earned", ascending = false },
+	process = { key = "profit", ascending = false },
 	sales = { key = "money", ascending = false },
 	bought = { key = "spent", ascending = false },
 }
 local expanded = {} -- the items whose crafts or sales show under them: their key -> true
-local crafts, other, bought, sales -- unpacked while the window is open
+local crafts, other, bought, sales, processes -- unpacked while the window is open
 local stale = false -- new records came in: unpack again at the next redraw
 local refreshQueued = false
 
@@ -221,6 +227,78 @@ local function salesInView()
 	return list
 end
 
+local function processTitle(entry)
+	local recipeName = (entry.recipeID and entry.recipeID > 0 and C_Spell and C_Spell.GetSpellName
+		and C_Spell.GetSpellName(entry.recipeID)) or "Processing"
+	if entry.primaryInputID then
+		local inName = ns.Ledger.ItemName(entry.primaryInputID)
+		if inName and inName ~= "?" and not recipeName:lower():find(inName:lower(), 1, true) then
+			local icon = not inName:find("|A:", 1, true) and ns.Blizzard and ns.Blizzard.ReagentQualityMarkup
+				and ns.Blizzard.ReagentQualityMarkup(entry.primaryInputID) or nil
+			return recipeName .. ": " .. inName .. (icon and (" " .. icon) or "")
+		end
+	end
+	return recipeName
+end
+
+local function processMatchesSearch(entry, search)
+	if search == "" then return true end
+	if processTitle(entry):lower():find(search, 1, true) then return true end
+	for _, inp in ipairs(entry.inputs or {}) do
+		if ns.Ledger.ItemName(inp.itemID):lower():find(search, 1, true) then return true end
+	end
+	for _, out in ipairs(entry.outputs or {}) do
+		if ns.Ledger.ItemName(out.itemID):lower():find(search, 1, true) then return true end
+	end
+	return false
+end
+
+local function processesInView()
+	local since = rangeStart()
+	local search = searchText()
+	local list = {}
+	for _, entry in ipairs(processes or {}) do
+		if entry.t >= since and (not characterFilter or entry.character == characterFilter)
+			and (not professionFilter or entry.profession == professionFilter)
+			and processMatchesSearch(entry, search) then
+			list[#list + 1] = entry
+		end
+	end
+	return list
+end
+
+local function withProcesses(groups)
+	local rows = {}
+	for _, group in ipairs(groups) do
+		rows[#rows + 1] = group
+		if expanded[group.key] then
+			for _, inp in ipairs(group.inputs or {}) do
+				rows[#rows + 1] = {
+					detail = true,
+					procSide = "in",
+					itemID = inp.itemID,
+					qty = inp.qty,
+					unit = inp.unit,
+					cost = inp.cost,
+				}
+			end
+			for _, out in ipairs(group.outputs or {}) do
+				rows[#rows + 1] = {
+					detail = true,
+					procSide = "out",
+					itemID = out.itemID,
+					rank = out.rank,
+					qty = out.qty,
+					unit = out.unit,
+					value = out.value,
+					share = out.share,
+				}
+			end
+		end
+	end
+	return rows
+end
+
 local function resolveSaleItemID(entry)
 	if entry.itemID then return entry.itemID end
 	if entry.name and C_Item and C_Item.GetItemInfo and C_Item.GetItemInfoInstant then
@@ -295,7 +373,7 @@ end
 ---------------------------------------------------------------------------
 
 local function craftStatus(craft)
-	if craft.kind ~= "craft" then return Color("good", "Paid") end
+	if not isSellableKind(craft.kind) then return Color("good", "Paid") end
 	if not craft.itemID then return Color("muted", "Nothing to sell") end
 	if craft.left == 0 and craft.sold + craft.used == 0 then return Color("muted", "Gone") end
 	if craft.left == 0 then
@@ -320,7 +398,7 @@ local function flowOf(list)
 	local parts = { sold = 0, posted = 0, kept = 0, used = 0, gone = 0, ifAll = 0 }
 	for _, craft in ipairs(list) do
 		if not craft.noCost and craft.qty > 0 then
-			if craft.kind == "craft" and craft.itemID then
+			if isSellableKind(craft.kind) and craft.itemID then
 				local share = craft.cost / craft.qty
 				parts.sold = parts.sold + share * craft.sold
 				parts.used = parts.used + share * craft.used
@@ -357,7 +435,7 @@ end
 -- How an item is going, in a few words, and where that sorts (what needs a look
 -- comes first).
 local function itemStatus(item)
-	if item.kind ~= "craft" then return Color("good", "Paid"), 0 end
+	if not isSellableKind(item.kind) then return Color("good", "Paid"), 0 end
 	if not item.itemID then return Color("muted", "Nothing to sell"), 0 end
 	local sold, left = BreakUpLargeNumbers(item.sold), BreakUpLargeNumbers(item.unsold)
 	if item.unsold == 0 and item.sold + item.used == 0 then return Color("muted", "Gone: " .. goneWords(item)), 1 end
@@ -443,7 +521,7 @@ local function standouts(items)
 	local best, stuck, miss
 	for _, item in ipairs(items) do
 		if item.earned > 0 and (not best or item.earned > best.earned) then best = item end
-		if item.kind == "craft" and item.itemID and item.sold == 0 and item.used == 0 and item.unsold > 0
+		if isSellableKind(item.kind) and item.itemID and item.sold == 0 and item.used == 0 and item.unsold > 0
 			and (not stuck or item.pending > stuck.pending) then
 			stuck = item
 		end
@@ -518,6 +596,42 @@ local COLUMNS = {
 				return row.detail and craftStatus(row) or row.status
 			end },
 	},
+	process = {
+		{ key = "name", header = "Operation", sort = function(row) return processTitle(row):lower() end },
+		{ key = "casts", header = "Casts", width = 76, sort = "casts",
+			text = function(row)
+				if row.detail then return Color("muted", BreakUpLargeNumbers(row.qty) .. "x") end
+				return count(row.casts)
+			end },
+		{ key = "cost", header = "Input cost", width = 120, sort = "cost",
+			text = function(row)
+				if row.detail then
+					return row.procSide == "in" and Color("loss", Money(row.cost or 0)) or Color("muted", "-")
+				end
+				return row.cost > 0 and Color("loss", Money(row.cost)) or Color("muted", "-")
+			end },
+		{ key = "value", header = "Output value", width = 120, sort = "value",
+			text = function(row)
+				if row.detail then
+					return row.procSide == "out" and Color("profit", Money(row.value or 0)) or Color("muted", "-")
+				end
+				return row.value > 0 and Color("profit", Money(row.value)) or Color("muted", "-")
+			end },
+		{ key = "profit", header = "Profit / loss", width = 126, sort = "profit",
+			text = function(row)
+				if row.detail then
+					return (row.unit or 0) > 0 and (Money(row.unit) .. Color("muted", " ea")) or Color("muted", "-")
+				end
+				return signedMoney(row.profit or 0)
+			end },
+		{ key = "roi", header = "Return", width = 84, sort = "roi",
+			text = function(row)
+				if row.detail then
+					return row.procSide == "out" and Color("muted", format("%.0f%%", (row.share or 0) * 100)) or ""
+				end
+				return offText(row.roi)
+			end },
+	},
 	sales = {
 		{ key = "name", header = "Item", sort = function(row) return nameOf(row):lower() end },
 		{ key = "qty", header = "Sold", width = 70, sort = "qty", text = function(row) return count(row.qty) end },
@@ -554,7 +668,7 @@ local function columnPlaces(columns, width)
 		places[i] = { x = right - column.width, width = column.width }
 		right = right - column.width - CELL_GAP
 	end
-	local nameX = 4 + ((tab == "items" or tab == "sales") and TOGGLE_SIZE + 4 or 0) + ICON_SIZE + 6
+	local nameX = 4 + ((tab == "items" or tab == "process" or tab == "sales") and TOGGLE_SIZE + 4 or 0) + ICON_SIZE + 6
 	places[1] = { x = nameX, width = right - nameX }
 	return places
 end
@@ -573,7 +687,7 @@ local function sortRows(rows)
 		local av, bv = read(a), read(b)
 		if (av == nil) ~= (bv == nil) then return av ~= nil end
 		if av == bv or av == nil then
-			return (a.earned or a.money or a.spent or 0) > (b.earned or b.money or b.spent or 0)
+			return (a.earned or a.profit or a.money or a.spent or 0) > (b.earned or b.profit or b.money or b.spent or 0)
 		end
 		if sort.ascending then return av < bv end
 		return av > bv
@@ -631,7 +745,7 @@ local function craftTooltip(craft)
 	elseif craft.forecast ~= 0 then
 		addPair("Forecast with average procs", signedMoney(craft.forecast))
 	end
-	if craft.kind == "craft" and craft.itemID then
+	if isSellableKind(craft.kind) and craft.itemID then
 		if craft.unit > 0 then addPair("Worth each when crafted", Money(craft.unit)) end
 		if craft.sold > 0 then
 			addPair("Sold for", Money(craft.money))
@@ -642,7 +756,7 @@ local function craftTooltip(craft)
 		if craft.disenchanted > 0 then addPair("Of those, disenchanted", craft.disenchanted) end
 		addGone(craft)
 		if (craft.posted or 0) > 0 then addPair("On the auction house", craft.posted) end
-	elseif craft.kind ~= "craft" then
+	elseif not isSellableKind(craft.kind) then
 		if not craft.noCost then addPair("Paid", Money(craft.money)) end
 	end
 	GameTooltip:AddLine(" ")
@@ -660,7 +774,7 @@ local function itemTooltip(item)
 	addPair("Materials cost", Money(item.cost))
 	if item.unitCost then addPair("Cost each", Money(item.unitCost)) end
 	if item.unitPrice then
-		addPair(item.kind == "craft" and "Expected sale price each" or "Expected pay each", Money(item.unitPrice))
+		addPair(isSellableKind(item.kind) and "Expected sale price each" or "Expected pay each", Money(item.unitPrice))
 	end
 	if item.unitSold then addPair("Sold each", Money(item.unitSold)) end
 	if item.unitProfit then addPair("Profit each", signedMoney(item.unitProfit)) end
@@ -729,12 +843,63 @@ local function saleDetailTooltip(row)
 	addSaleBreakdown(row)
 end
 
+local function processItemText(entry)
+	local raw = ns.Ledger.ItemName(entry.itemID)
+	local colored = ns.Format.RarityColored(entry.itemID, raw)
+	if raw:find("|A:", 1, true) then return colored end
+	if entry.rank and entry.rank > 0 then return colored .. rankMarkup(entry) end
+	local icon = entry.itemID and ns.Blizzard and ns.Blizzard.ReagentQualityMarkup
+		and ns.Blizzard.ReagentQualityMarkup(entry.itemID)
+	return icon and (colored .. " " .. icon) or colored
+end
+
+local function processTooltip(row)
+	if row.detail then
+		startTooltip(row)
+		addPair(row.procSide == "in" and "Consumed" or "Received", BreakUpLargeNumbers(row.qty))
+		if (row.unit or 0) > 0 then addPair("Avg unit price", Money(row.unit)) end
+		if row.procSide == "in" then
+			addPair("Total input cost", Color("loss", Money(row.cost or 0)))
+		else
+			addPair("Total output value", Color("profit", Money(row.value or 0)))
+			if (row.share or 0) > 0 then addPair("Share of output value", format("%.0f%%", row.share * 100)) end
+		end
+		return
+	end
+	GameTooltip:SetText(processTitle(row))
+	if row.profession then GameTooltip:AddLine(row.profession, 0.7, 0.7, 0.7) end
+	GameTooltip:AddLine(" ")
+	addPair("Casts", BreakUpLargeNumbers(row.casts))
+	addPair("Input cost", Color("loss", Money(row.cost)))
+	addPair("Output value", Color("profit", Money(row.value)))
+	addPair("Net profit / loss", signedMoney(row.profit))
+	if row.roi then addPair("Return", offText(row.roi)) end
+	if #(row.inputs or {}) > 0 then
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine("Consumed", 1, 0.82, 0)
+		for _, inp in ipairs(row.inputs) do
+			addPair(format("%sx %s", BreakUpLargeNumbers(inp.qty), processItemText(inp)), Money(inp.cost))
+		end
+	end
+	if #(row.outputs or {}) > 0 then
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine("Received", 1, 0.82, 0)
+		for _, out in ipairs(row.outputs) do
+			addPair(format("%sx %s", BreakUpLargeNumbers(out.qty), processItemText(out)), Money(out.value))
+		end
+	end
+	GameTooltip:AddLine(" ")
+	GameTooltip:AddLine(expanded[row.key] and "Click: hide consumed & received items" or "Click: show consumed & received items", 0.6, 0.6, 0.6)
+end
+
 local function showRowTooltip(button)
 	local row = button.row
 	if not row or row.heading or row.month then return end
 	GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
 	if tab == "bought" then
 		boughtTooltip(row)
+	elseif tab == "process" then
+		processTooltip(row)
 	elseif tab == "sales" then
 		if row.detail then
 			saleDetailTooltip(row)
@@ -747,7 +912,7 @@ local function showRowTooltip(button)
 		itemTooltip(row)
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine(expanded[row.key] and "Click: hide its crafts" or "Click: show its crafts", 0.6, 0.6, 0.6)
-		if row.itemID and row.kind == "craft" then
+		if row.itemID and isSellableKind(row.kind) then
 			GameTooltip:AddLine("Right-click: write off what's left", 0.6, 0.6, 0.6)
 		end
 	end
@@ -794,10 +959,10 @@ end
 -- on Crafting has its menu.
 local function onRowClick(button, mouseButton)
 	local row = button.row
-	if (tab ~= "items" and tab ~= "sales") or not (row and row.key) then return end
+	if (tab ~= "items" and tab ~= "process" and tab ~= "sales") or not (row and row.key) then return end
 	if mouseButton == "RightButton" then
 		GameTooltip:Hide()
-		if tab == "items" and row.itemID and row.kind == "craft" then showItemMenu(button, row) end
+		if tab == "items" and row.itemID and isSellableKind(row.kind) then showItemMenu(button, row) end
 		return
 	end
 	expanded[row.key] = not expanded[row.key] or nil
@@ -864,7 +1029,7 @@ local function drawRow(button, row)
 		end
 	end
 
-	local opens = (tab == "items" or tab == "sales") and row.key ~= nil
+	local opens = (tab == "items" or tab == "process" or tab == "sales") and row.key ~= nil
 	button.stripe:SetShown(row.stripe == true)
 	button.shade:SetShown(row.detail == true)
 	button.rule:SetShown(row.heading ~= nil)
@@ -872,7 +1037,19 @@ local function drawRow(button, row)
 	if opens then button.toggle:SetTexture(expanded[row.key] and MINUS or PLUS) end
 	if not row.itemID and not row.heading and not row.month and tab == "sales" then resolveSaleItemID(row) end
 	local first = button.cells[1]
-	local hasIcon = row.itemID ~= nil and not row.detail
+	local iconTexture
+	if tab == "process" and not row.heading then
+		if row.detail and row.itemID then
+			iconTexture = C_Item.GetItemIconByID(row.itemID)
+		elseif row.primaryInputID then
+			iconTexture = C_Item.GetItemIconByID(row.primaryInputID)
+		elseif row.recipeID and row.recipeID > 0 and C_Spell and C_Spell.GetSpellTexture then
+			iconTexture = C_Spell.GetSpellTexture(row.recipeID)
+		end
+	elseif row.itemID ~= nil and not row.detail then
+		iconTexture = C_Item.GetItemIconByID(row.itemID)
+	end
+	local hasIcon = iconTexture ~= nil
 	button.icon:SetShown(hasIcon)
 	if row.heading then
 		first:ClearAllPoints()
@@ -881,6 +1058,13 @@ local function drawRow(button, row)
 		first:SetText(Color("heading", row.heading))
 	elseif row.label then
 		first:SetText(row.label)
+	elseif tab == "process" then
+		if row.detail then
+			local tag = row.procSide == "in" and Color("loss", "Consumed") or Color("profit", "Received")
+			first:SetText(tag .. "   " .. processItemText(row))
+		else
+			first:SetText(processTitle(row))
+		end
 	elseif row.detail then
 		if tab == "sales" then
 			first:SetText(Color("muted", date("%b %d %H:%M", row.t)) .. "   " .. ns.Ranks.CharacterName(row.character or "?"))
@@ -897,7 +1081,7 @@ local function drawRow(button, row)
 	if hasIcon then
 		button.icon:ClearAllPoints()
 		button.icon:SetPoint("LEFT", button, "LEFT", places[1].x - ICON_SIZE - 6, 0)
-		button.icon:SetTexture(C_Item.GetItemIconByID(row.itemID))
+		button.icon:SetTexture(iconTexture)
 	end
 end
 
@@ -1352,6 +1536,38 @@ local function drawSalesCards(timing)
 	end
 end
 
+local function drawProcessTiles(list, groups)
+	local totalCost, totalValue, totalProfit, totalCasts = 0, 0, 0, 0
+	for _, entry in ipairs(list) do
+		totalCost = totalCost + (entry.cost or 0)
+		totalValue = totalValue + (entry.value or 0)
+		totalProfit = totalProfit + (entry.profit or 0)
+		totalCasts = totalCasts + (entry.casts or 1)
+	end
+	setTile(1, totalCost > 0 and Color("loss", Money(totalCost)) or Color("muted", "-"),
+		format("%s casts across %s operations", BreakUpLargeNumbers(totalCasts), BreakUpLargeNumbers(#groups)),
+		"Actual cost of materials consumed in processing operations (after Resourcefulness refunds), using your active Material price source.")
+	setTile(2, totalValue > 0 and Color("profit", Money(totalValue)) or Color("muted", "-"),
+		(ns.db and ns.db.ahCut) and "net after 5% AH cut" or "at market price",
+		"Actual value of all items received from processing, priced when each cast completed.")
+	local roi = totalCost > 0 and (totalProfit / totalCost) or nil
+	setTile(3, totalCasts > 0 and signedMoney(totalProfit) or Color("muted", "-"),
+		roi and format("Return: %+.0f%%", roi * 100) or "output value minus input cost",
+		"Actual processing profit or loss: value of all received outputs minus exact consumed input cost.")
+end
+
+local function renderProcessTab()
+	local list = processesInView()
+	local groups = ns.Ledger.Processes(list)
+	drawProcessTiles(list, groups)
+	sortRows(groups)
+	local totalCasts = 0
+	for _, entry in ipairs(list) do totalCasts = totalCasts + (entry.casts or 1) end
+	footer:SetText(Color("muted", format("%s processing casts across %s operations · Prices: %s",
+		BreakUpLargeNumbers(totalCasts), BreakUpLargeNumbers(#groups), ns.Prices.SourceLabel())))
+	return withProcesses(groups), #(processes or {}) > 0, NO_PROCESS
+end
+
 local function renderSalesTab()
 	local list = salesInView()
 	local groups = ns.Ledger.SoldItems(list)
@@ -1405,16 +1621,17 @@ function LedgerWindow.Render()
 	if not (frame and frame:IsShown()) then return end
 	if stale then
 		stale = false
-		crafts, other, bought, _, sales = ns.Ledger.Load()
+		crafts, other, bought, _, sales, processes = ns.Ledger.Load()
 	end
 	local crafting = tab == "items"
+	local isProcess = tab == "process"
 	local isSales = tab == "sales"
 	PanelTemplates_SetTab(frame, tIndexOf(TAB_KEYS, tab))
 	-- The selected tab's label uses a smaller font: a width measured then would cut
 	-- it short once another tab is picked, so all of them measure again each time.
 	for _, button in ipairs(frame.Tabs) do PanelTemplates_TabResize(button, TAB_PADDING) end
-	-- Only Crafting has profession/type filters and the flow bar; Sales has its hourly chart; both have standout cards.
-	professionDropdown:SetShown(crafting)
+	-- Only Crafting has type filter and flow bar; Crafting & Processing have profession filter; Sales has hourly chart.
+	professionDropdown:SetShown(crafting or isProcess)
 	kindDropdown:SetShown(crafting and SHOWS_TYPES)
 	flow:SetShown(crafting)
 	if salesChart then salesChart.frame:SetShown(isSales) end
@@ -1445,6 +1662,8 @@ function LedgerWindow.Render()
 			total.unknown > 0 and format(" · %s with no cost on record, left out of the totals", BreakUpLargeNumbers(total.unknown)) or "",
 			ns.Prices.SourceLabel())))
 		hasRecords, emptyText = #(crafts or {}) > 0, NO_CRAFTS
+	elseif isProcess then
+		rows, hasRecords, emptyText = renderProcessTab()
 	elseif isSales then
 		rows, hasRecords, emptyText = renderSalesTab()
 	else
@@ -1519,6 +1738,23 @@ local function exportText()
 			lines[#lines + 1] = table.concat({ date("%Y-%m-%d %H:%M", entry.t), csvField(entry.character or "?"),
 				csvField(entry.name), entry.rank, entry.source == "vendor" and "Vendor" or "Auction house", entry.qty,
 				gold(entry.spent), entry.market > 0 and gold(entry.market) or "" }, ",")
+		end
+		return table.concat(lines, "\n")
+	elseif tab == "process" then
+		local lines = { "Date,Character,Profession,Operation,Casts,Inputs,Outputs,Input cost (gold),Output value (gold),Profit (gold)" }
+		for _, entry in ipairs(processesInView()) do
+			local inStr, outStr = {}, {}
+			for _, inp in ipairs(entry.inputs or {}) do
+				inStr[#inStr + 1] = format("%dx %s", inp.qty, ns.Ledger.ItemName(inp.itemID))
+			end
+			for _, out in ipairs(entry.outputs or {}) do
+				local r = (out.rank or 0) > 0 and format(" (R%d)", out.rank) or ""
+				outStr[#outStr + 1] = format("%dx %s%s", out.qty, ns.Ledger.ItemName(out.itemID), r)
+			end
+			lines[#lines + 1] = table.concat({ date("%Y-%m-%d %H:%M", entry.t), csvField(entry.character or "?"),
+				csvField(entry.profession or "?"), csvField(processTitle(entry)), entry.casts or 1,
+				csvField(table.concat(inStr, "; ")), csvField(table.concat(outStr, "; ")),
+				gold(entry.cost or 0), gold(entry.value or 0), gold(entry.profit or 0) }, ",")
 		end
 		return table.concat(lines, "\n")
 	elseif tab == "sales" then
@@ -1682,6 +1918,9 @@ local function distinct(field)
 	if field == "character" then
 		add(bought)
 		add(sales)
+		add(processes)
+	elseif field == "profession" then
+		add(processes)
 	end
 	table.sort(list)
 	return list
@@ -2114,7 +2353,7 @@ local function create()
 	frame:SetScript("OnEvent", refresh)
 	-- Only the packed records stay when it closes.
 	frame:SetScript("OnHide", function()
-		crafts, other, bought, sales = nil, nil, nil, nil
+		crafts, other, bought, sales, processes = nil, nil, nil, nil, nil
 		scrollBox:SetDataProvider(CreateDataProvider({}))
 		GameTooltip:Hide()
 	end)
@@ -2123,7 +2362,7 @@ end
 
 function LedgerWindow.Show()
 	if not frame then create() end
-	crafts, other, bought, _, sales = ns.Ledger.Load()
+	crafts, other, bought, _, sales, processes = ns.Ledger.Load()
 	-- It opens on the character you're on, when it has anything on record;
 	-- All characters is one pick away.
 	local _, mine = ns.Ranks.Me()

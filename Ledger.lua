@@ -33,16 +33,21 @@ Ledger.DISENCHANT = 13262
 -- Enchanting's number in the game, for its name.
 local ENCHANTING = 333
 
--- Kinds of craft. "craft" sells later; an order counts as sold, for what it paid,
--- when it's done.
+-- Kinds of craft. "craft" and "process" sell later; an order counts as sold, for
+-- what it paid, when it's done.
 Ledger.KINDS = {
 	craft = "Regular crafts",
+	process = "Processing",
 	patron = "Patron orders",
 	personal = "Personal orders",
 	guild = "Guild orders",
 	public = "Public orders",
 }
-Ledger.KIND_ORDER = { "craft", "patron", "personal", "guild", "public" }
+Ledger.KIND_ORDER = { "craft", "process", "patron", "personal", "guild", "public" }
+
+local function isSellableKind(kind)
+	return kind == "craft" or kind == "process"
+end
 
 -- CraftonomicsDB.ledger = {
 --   names = { "Name-Realm" or "Tailoring" ... }, shared by the records below,
@@ -159,10 +164,58 @@ local function parseBought(names, fields)
 		source = fields[8], name = fields[9] }
 end
 
+local function parseProcInputs(packed)
+	local list = {}
+	if not packed or packed == "" then return list end
+	for item in packed:gmatch("[^,]+") do
+		local id, qty, unit = item:match("^(%d+):(%d+):?(%d*)$")
+		id, qty = tonumber(id), tonumber(qty)
+		unit = tonumber(unit) or 0
+		if id and id > 0 and qty and qty > 0 then
+			list[#list + 1] = { itemID = id, qty = qty, unit = unit, cost = unit * qty }
+		end
+	end
+	return list
+end
+
+local function parseProcOutputs(packed)
+	local list = {}
+	if not packed or packed == "" then return list end
+	for item in packed:gmatch("[^,]+") do
+		local id, rank, qty, unit = item:match("^(%d+):(%d+):(%d+):?(%d*)$")
+		id, rank, qty = tonumber(id), tonumber(rank) or 0, tonumber(qty)
+		unit = tonumber(unit) or 0
+		if id and id > 0 and qty and qty > 0 then
+			list[#list + 1] = { itemID = id, rank = rank, qty = qty, unit = unit, value = unit * qty }
+		end
+	end
+	return list
+end
+
+local function parseProcess(names, fields)
+	local inputs = parseProcInputs(fields[9])
+	local outputs = parseProcOutputs(fields[10])
+	local primaryInputID = tonumber(fields[11]) or 0
+	if primaryInputID == 0 and inputs[1] then primaryInputID = inputs[1].itemID end
+	return {
+		t = tonumber(fields[1]),
+		character = names[tonumber(fields[2])],
+		profession = names[tonumber(fields[3])],
+		recipeID = tonumber(fields[4]) or 0,
+		casts = math.max(tonumber(fields[5]) or 1, 1),
+		cost = tonumber(fields[6]) or 0,
+		value = tonumber(fields[7]) or 0,
+		profit = tonumber(fields[8]) or 0,
+		inputs = inputs,
+		outputs = outputs,
+		primaryInputID = primaryInputID > 0 and primaryInputID or nil,
+	}
+end
+
 -- Everything in the saved days, unpacked and oldest first: crafts, sales, posts,
--- used, bought, gone, pulled.
+-- used, bought, gone, pulled, processes.
 function Ledger.Unpack(db)
-	local crafts, sales, posts, used, bought, gone, pulled = {}, {}, {}, {}, {}, {}, {}
+	local crafts, sales, posts, used, bought, gone, pulled, processes = {}, {}, {}, {}, {}, {}, {}, {}
 	local names = db.names
 	for _, day in pairs(db.days) do
 		eachLine(day.crafts, function(fields)
@@ -192,6 +245,9 @@ function Ledger.Unpack(db)
 			gone[#gone + 1] = { t = tonumber(fields[1]), character = names[tonumber(fields[2])], itemID = tonumber(fields[3]),
 				qty = tonumber(fields[4]), reason = fields[5], money = tonumber(fields[6]) or 0, rank = tonumber(fields[7]) or 0 }
 		end)
+		eachLine(day.processes, function(fields)
+			processes[#processes + 1] = parseProcess(names, fields)
+		end)
 	end
 	local function byTime(a, b) return a.t < b.t end
 	table.sort(crafts, byTime)
@@ -201,7 +257,8 @@ function Ledger.Unpack(db)
 	table.sort(bought, byTime)
 	table.sort(gone, byTime)
 	table.sort(pulled, byTime)
-	return crafts, sales, posts, used, bought, gone, pulled
+	table.sort(processes, byTime)
+	return crafts, sales, posts, used, bought, gone, pulled, processes
 end
 
 ---------------------------------------------------------------------------
@@ -276,7 +333,7 @@ end
 -- over). Each craft gets posted, how many of what's left of it are up, and
 -- postedMoney, what they're posted for after the cut.
 function Ledger.Analyze(db)
-	local crafts, sales, posts, used, bought, gone, pulled = Ledger.Unpack(db)
+	local crafts, sales, posts, used, bought, gone, pulled, processes = Ledger.Unpack(db)
 	local byItem, byName, boughtByName, nameToID = {}, {}, {}, {}
 	for name, itemID in pairs(db.saleItems or {}) do
 		if type(name) == "string" and type(itemID) == "number" and itemID > 0 then nameToID[name] = itemID end
@@ -314,7 +371,7 @@ function Ledger.Analyze(db)
 		craft.vendored, craft.consumed, craft.given, craft.written = 0, 0, 0, 0
 		craft.writtenAt, craft.reclaimedPosted = nil, 0
 		craft.posted, craft.postedMoney = 0, 0
-		if craft.kind == "craft" and craft.itemID then
+		if isSellableKind(craft.kind) and craft.itemID then
 			craft.left = craft.qty
 			local list = byItem[craft.itemID]
 			if not list then
@@ -591,7 +648,7 @@ function Ledger.Analyze(db)
 		craft.gone = craft.consumed + craft.given + craft.written
 		craft.hasProcs = craft.plain ~= nil
 		local forecast, bonus = craft.plain or craft.forecast, craft.bonus or 0
-		if craft.kind == "craft" and craft.itemID then
+		if isSellableKind(craft.kind) and craft.itemID then
 			local share = craft.cost / craft.qty
 			local done = craft.sold + craft.used
 			craft.pending = craft.left * craft.unit
@@ -623,7 +680,7 @@ function Ledger.Analyze(db)
 			if forecast ~= 0 then
 				craft.compareActual, craft.compareForecast = craft.profit - bonus, forecast
 			end
-			if craft.kind ~= "craft" then
+			if not isSellableKind(craft.kind) then
 				craft.sold = craft.qty
 				craft.money = craft.profit + craft.cost
 				if forecast ~= 0 then craft.unit = (forecast + math.max(craft.cost + bonus, 0)) / craft.qty end
@@ -646,7 +703,92 @@ function Ledger.Analyze(db)
 			sale.source = "mixed"
 		end
 	end
-	return crafts, other, bought, posts, sales
+	return crafts, other, bought, posts, sales, processes
+end
+
+-- One row per processing operation (recipeID + primaryInputID) in `processes`:
+-- { key, recipeID, primaryInputID, profession, casts, cost, value, profit, roi,
+--   inputs = { { itemID, qty, cost, unit } ... },
+--   outputs = { { itemID, rank, qty, value, unit, share } ... },
+--   lastAt, list }.
+function Ledger.Processes(processes)
+	local groups, list = {}, {}
+	for _, entry in ipairs(processes or {}) do
+		local key = format("p:%d:%d", entry.recipeID or 0, entry.primaryInputID or 0)
+		local group = groups[key]
+		if not group then
+			group = {
+				key = key,
+				recipeID = entry.recipeID or 0,
+				primaryInputID = entry.primaryInputID,
+				profession = entry.profession,
+				casts = 0,
+				cost = 0,
+				value = 0,
+				profit = 0,
+				lastAt = entry.t or 0,
+				inMap = {},
+				outMap = {},
+				list = {},
+			}
+			groups[key] = group
+			list[#list + 1] = group
+		end
+		group.casts = group.casts + (entry.casts or 1)
+		group.cost = group.cost + (entry.cost or 0)
+		group.value = group.value + (entry.value or 0)
+		group.profit = group.profit + (entry.profit or 0)
+		if (entry.t or 0) > group.lastAt then group.lastAt = entry.t end
+		if not group.profession and entry.profession then group.profession = entry.profession end
+		for _, inp in ipairs(entry.inputs or {}) do
+			local acc = group.inMap[inp.itemID]
+			if not acc then
+				acc = { itemID = inp.itemID, qty = 0, cost = 0 }
+				group.inMap[inp.itemID] = acc
+			end
+			acc.qty = acc.qty + (inp.qty or 0)
+			acc.cost = acc.cost + (inp.cost or ((inp.unit or 0) * (inp.qty or 0)))
+		end
+		for _, out in ipairs(entry.outputs or {}) do
+			local oKey = format("%d:%d", out.itemID, out.rank or 0)
+			local acc = group.outMap[oKey]
+			if not acc then
+				acc = { itemID = out.itemID, rank = out.rank or 0, qty = 0, value = 0 }
+				group.outMap[oKey] = acc
+			end
+			acc.qty = acc.qty + (out.qty or 0)
+			acc.value = acc.value + (out.value or ((out.unit or 0) * (out.qty or 0)))
+		end
+		group.list[#group.list + 1] = entry
+	end
+	for _, group in ipairs(list) do
+		local inputs, outputs = {}, {}
+		for _, acc in pairs(group.inMap) do
+			acc.unit = acc.qty > 0 and (acc.cost / acc.qty) or 0
+			inputs[#inputs + 1] = acc
+		end
+		table.sort(inputs, function(a, b)
+			if a.cost ~= b.cost then return a.cost > b.cost end
+			if a.qty ~= b.qty then return a.qty > b.qty end
+			return a.itemID < b.itemID
+		end)
+		for _, acc in pairs(group.outMap) do
+			acc.unit = acc.qty > 0 and (acc.value / acc.qty) or 0
+			acc.share = group.value > 0 and (acc.value / group.value) or 0
+			outputs[#outputs + 1] = acc
+		end
+		table.sort(outputs, function(a, b)
+			if a.value ~= b.value then return a.value > b.value end
+			if a.qty ~= b.qty then return a.qty > b.qty end
+			if a.itemID ~= b.itemID then return a.itemID < b.itemID end
+			return (a.rank or 0) > (b.rank or 0)
+		end)
+		group.inputs = inputs
+		group.outputs = outputs
+		group.inMap, group.outMap = nil, nil
+		if group.cost > 0 then group.roi = group.profit / group.cost end
+	end
+	return list
 end
 
 -- One row per item and rank in `bought`: { itemID, rank, name, source, qty, spent,
@@ -1181,7 +1323,7 @@ function Ledger.Summarize(crafts)
 			total.unknownMoney = total.unknownMoney + craft.money
 			total.unknownLeft = total.unknownLeft + craft.left
 			total.unknownWorth = total.unknownWorth + craft.pending
-		elseif craft.kind == "craft" and craft.itemID then
+		elseif isSellableKind(craft.kind) and craft.itemID then
 			local share = craft.cost / craft.qty
 			total.knownSold = total.knownSold + craft.sold
 			total.knownMoney = total.knownMoney + craft.money
@@ -1300,7 +1442,7 @@ function Ledger.Items(crafts)
 				procsGain = procsGain + craft.procGain
 			end
 			soldDays = soldDays + craft.soldDays
-			if craft.kind == "craft" then listed = listed + craft.sold end
+			if isSellableKind(craft.kind) then listed = listed + craft.sold end
 			if craft.unit > 0 then
 				madeForecast = madeForecast + craft.unit * craft.qty
 				priced = priced + craft.qty
@@ -1389,7 +1531,7 @@ function Ledger.RecordCraft(data, model, result, started)
 		itemID = link and C_Item.GetItemInfoInstant(link)
 	end
 	-- A recraft, or a recipe that makes nothing to sell.
-	if model and model.kind == "craft" and not model.output then link = nil end
+	if model and model.kind == "craft" and not model.output and not model.isProcessing then link = nil end
 	if not link then itemID = nil end
 	-- A shaman's imbue or a rogue's poison reports as an enchant, with no recipe open.
 	if not (itemID or model) then return end
@@ -1473,7 +1615,7 @@ local function ensureCostCache()
 	if costCache then return costCache end
 	costCache = {}
 	for _, craft in ipairs((Ledger.Analyze(saved))) do
-		if craft.itemID and craft.kind == "craft" and craft.left > 0 then
+		if craft.itemID and isSellableKind(craft.kind) and craft.left > 0 then
 			local bucket = costCache[craft.itemID]
 			if not bucket then
 				bucket = { list = {}, index = 1 }
@@ -1508,6 +1650,74 @@ local function enchantingName()
 	local ok, info = pcall(get or error, ENCHANTING)
 	local name = ok and info and info.professionName
 	return name and name ~= "" and name or "Enchanting"
+end
+
+-- A Retail processing operation that just completed (Shattering, Prospecting,
+-- Milling, Crushing, Unraveling, Thaumaturgy, Pilfering). Records the full
+-- operation in `day.processes` (exact inputs minus Resourcefulness, all outputs,
+-- actual profit/loss) and also logs each output stack in `day.crafts` (kind =
+-- "process") with proportionally allocated input cost so downstream AH sales
+-- and craft-material usage reconcile cleanly without double-counting.
+function Ledger.RecordProcess(op)
+	if not (saved and op) then return end
+	local t = op.t or time()
+	local meIdx = indexOf(me())
+	local profName = op.profession
+	if (not profName or profName == "") and (op.recipeID or 0) > 0
+		and C_TradeSkillUI and C_TradeSkillUI.GetProfessionInfoByRecipeID then
+		local ok, info = pcall(C_TradeSkillUI.GetProfessionInfoByRecipeID, op.recipeID)
+		if ok and info and info.professionName and info.professionName ~= "" then
+			profName = info.professionName
+		end
+	end
+	local profIdx = indexOf(profName)
+	saved.procItems = saved.procItems or {}
+
+	local inParts = {}
+	for _, inp in ipairs(op.inputs or {}) do
+		if inp.itemID and inp.itemID > 0 and (inp.qty or 0) > 0 then
+			local n = inp.name or nameIn(inp.link) or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(inp.itemID))
+			if n and n ~= "" and not saved.procItems[inp.itemID] then saved.procItems[inp.itemID] = n end
+			inParts[#inParts + 1] = format("%d:%d:%d", inp.itemID, inp.qty, whole(inp.unit or 0))
+		end
+	end
+
+	local outParts = {}
+	local worth, count = 0, 0
+	for _, out in ipairs(op.outputs or {}) do
+		if out.itemID and out.itemID > 0 and (out.qty or 0) > 0 then
+			local n = out.name or nameIn(out.link) or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(out.itemID))
+			if n and n ~= "" and not saved.items[out.itemID] then saved.items[out.itemID] = n end
+			local u = whole(out.unit or 0)
+			outParts[#outParts + 1] = format("%d:%d:%d:%d", out.itemID, out.rank or 0, out.qty, u)
+			worth = worth + (out.value or (u * out.qty))
+			count = count + out.qty
+		end
+	end
+
+	append("processes", t, meIdx, profIdx, op.recipeID or 0, 1, whole(op.cost), whole(op.value), whole(op.profit),
+		table.concat(inParts, ","), table.concat(outParts, ","), op.primaryInputID or 0)
+
+	-- Mark any consumed inputs that were previously crafted as used up.
+	for _, inp in ipairs(op.inputs or {}) do
+		if inp.itemID and saved.items[inp.itemID] and (inp.qty or 0) > 0 then
+			append("used", t, inp.itemID, inp.qty, 0, meIdx)
+		end
+	end
+
+	-- Record each output stack in `day.crafts` with proportional cost allocation
+	-- so downstream auction sales and craft consumption reconcile cleanly.
+	local totalCost = op.cost or 0
+	for _, out in ipairs(op.outputs or {}) do
+		if out.itemID and out.itemID > 0 and (out.qty or 0) > 0 then
+			local outVal = out.value or ((out.unit or 0) * out.qty)
+			local share = worth > 0 and (outVal / worth) or (count > 0 and (out.qty / count) or 0)
+			local allocCost = totalCost * share
+			append("crafts", t, meIdx, profIdx, op.recipeID or 0, out.itemID, out.rank or 0, out.qty, "process",
+				whole(out.unit or 0), whole(allocCost), 0, whole(outVal - allocCost), "", "", 0)
+		end
+	end
+	onChange()
 end
 
 -- You disenchanted something and got `loot` ({ { itemID, link, qty } ... }, see
@@ -1555,6 +1765,42 @@ function Ledger.RecordDisenchant(sourceID, loot)
 				cost = whole(itemCost), noCost = unknown,
 			}
 		end
+	end
+	if ns.SessionLog and ns.SessionLog.Record then
+		local srcName = sourceID and (Ledger.ItemName(sourceID) or ("Item #" .. tostring(sourceID))) or nil
+		local sessionInputs = sourceID and { {
+			itemID = sourceID,
+			name = srcName,
+			qty = 1,
+			unit = cost,
+			cost = cost,
+		} } or {}
+		local sessionOutputs = {}
+		for _, item in ipairs(loot) do
+			sessionOutputs[#sessionOutputs + 1] = {
+				itemID = item.itemID,
+				link = item.link or ("item:" .. item.itemID),
+				name = nameIn(item.link) or Ledger.ItemName(item.itemID),
+				rank = rankOf(item.link, 0),
+				qty = item.qty,
+				unit = item.unit,
+				value = item.unit * item.qty,
+			}
+		end
+		ns.SessionLog.Record({
+			t = t,
+			kind = "disenchant",
+			recipeID = Ledger.DISENCHANT,
+			name = "Disenchant",
+			profession = enchantingName(),
+			primaryInputID = sourceID,
+			primaryInputName = srcName,
+			inputs = sessionInputs,
+			outputs = sessionOutputs,
+			cost = cost,
+			value = worth,
+			profit = worth - cost,
+		})
 	end
 	onChange()
 end
@@ -2146,23 +2392,24 @@ end
 function Ledger.Clear()
 	stopSaleResolver(false)
 	wipe(attemptedSaleNames)
-	saved.names, saved.items, saved.saleItems, saved.days, saved.months, saved.live, saved.seenAuctions = {}, {}, {}, {}, {}, {}, {}
+	saved.names, saved.items, saved.procItems, saved.saleItems, saved.days, saved.months, saved.live, saved.seenAuctions = {}, {}, {}, {}, {}, {}, {}, {}
 	wipe(nameIndex)
 	wipe(ownAuctions)
 	costCache = nil
 	onChange()
 end
 
--- An item's name, from the game or from when you crafted it.
+-- An item's name, from the game or from when you crafted or processed it.
 function Ledger.ItemName(itemID)
 	local records = demo or saved
-	return (records and records.items[itemID]) or C_Item.GetItemNameByID(itemID) or "?"
+	return (records and (records.items[itemID] or (records.procItems and records.procItems[itemID])))
+		or C_Item.GetItemNameByID(itemID) or "?"
 end
 
 -- Everything for the Ledger window, unpacked (see Ledger.Analyze).
 function Ledger.Load()
 	if demo or saved then return Ledger.Analyze(demo or saved) end
-	return {}, { qty = 0, money = 0 }, {}, {}, {}
+	return {}, { qty = 0, money = 0 }, {}, {}, {}, {}
 end
 
 -- Turns the made-up records on or off, and says which. Nothing of it is saved.
@@ -2220,6 +2467,7 @@ function Ledger.Init()
 	CraftonomicsDB.ledger = CraftonomicsDB.ledger or { names = {}, items = {}, days = {}, months = {} }
 	saved = CraftonomicsDB.ledger
 	saved.saleItems = saved.saleItems or {}
+	saved.procItems = saved.procItems or {}
 	saved.live = saved.live or {}
 	saved.seenAuctions = saved.seenAuctions or {}
 	costCache = nil

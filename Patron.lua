@@ -1454,13 +1454,35 @@ local function createFooter()
 	footer.concentration:SetWordWrap(false)
 
 	-- What your crafts made this session, as on the panel, which doesn't show on
-	-- this page. Click to reset.
+	-- this page. Dedicated Log button opens Craft Session Log; right-click resets.
+	local sessionLogBtn = CreateFrame("Button", nil, footer, "UIPanelButtonTemplate")
+	sessionLogBtn:SetText("Session log")
+	local fs = sessionLogBtn:GetFontString()
+	local bw = fs and fs.GetUnboundedStringWidth and (fs:GetUnboundedStringWidth() + 20) or 86
+	sessionLogBtn:SetSize(math.max(80, bw), 20)
+	sessionLogBtn:SetPoint("RIGHT", footer.top, "RIGHT")
+	sessionLogBtn:SetScript("OnClick", function()
+		if ns.SessionLogWindow and ns.SessionLogWindow.Toggle then ns.SessionLogWindow.Toggle() end
+	end)
+	sessionLogBtn:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText("Craft Session Log")
+		GameTooltip:AddLine("Open a breakdown of everything crafted, processed, ordered, or disenchanted this session.",
+			1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	sessionLogBtn:SetScript("OnLeave", GameTooltip_Hide)
+	footer.sessionLogBtn = sessionLogBtn
+
 	local session = CreateFrame("Button", nil, footer)
-	session:SetPoint("RIGHT", footer.top, "RIGHT")
+	session:SetPoint("RIGHT", sessionLogBtn, "LEFT", -8, 0)
 	session:SetHeight(FOOTER_ROW)
 	session.text = session:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	session.text:SetPoint("RIGHT")
-	session:SetScript("OnClick", ns.Results.ConfirmResetSession)
+	session:RegisterForClicks("RightButtonUp")
+	session:SetScript("OnClick", function(_, mouseButton)
+		if mouseButton == "RightButton" then ns.Results.ConfirmResetSession() end
+	end)
 	session:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:SetText("This session")
@@ -1468,7 +1490,7 @@ local function createFooter()
 			.. "crafted from this list.", 1, 1, 1, true)
 		ns.Procs.AddLuckLines(GameTooltip)
 		GameTooltip:AddLine(" ")
-		GameTooltip:AddLine(ns.Color("simulated", "Click: reset to zero"))
+		GameTooltip:AddLine(ns.Color("simulated", "Right-click: reset session to zero"))
 		GameTooltip:Show()
 	end)
 	session:SetScript("OnLeave", GameTooltip_Hide)
@@ -1518,6 +1540,7 @@ local function drawFooter()
 	local session = ns.db.session
 	local showSession = ns.db.showSession and session.crafts > 0
 	footer.session:SetShown(showSession)
+	if footer.sessionLogBtn then footer.sessionLogBtn:SetShown(showSession) end
 	if showSession then
 		local luck = ns.Procs.LuckText()
 		footer.session.text:SetText(format("%s %s %s%s", ns.Color("heading", "This session"), signedMoney(session.total),

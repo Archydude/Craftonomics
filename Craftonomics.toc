@@ -2,7 +2,7 @@
 ## Title: Craftonomics
 ## Notes: Your profit or loss on every craft and crafting order, a Best crafts tab of what's worth crafting, a Ledger of how it really went, and its own auction house window. Works alone or with TSM and Auctionator. Type /crafto (or /craftonomics) for options. Formerly Craft Profit.
 ## Author: Archdude
-## Version: 5.41.0
+## Version: 5.42.0
 ## OptionalDeps: TradeSkillMaster, Auctionator, CraftProfit
 ## SavedVariables: CraftonomicsDB, CraftonomicsWhatsNew
 ## SavedVariablesPerCharacter: CraftonomicsCharDB
@@ -29,6 +29,7 @@ Blizzard.lua
 Prices.lua
 SavedPrices.lua
 Sales.lua
+SessionLog.lua
 Ledger.lua
 Gone.lua
 Procs.lua
@@ -48,6 +49,7 @@ AHTabs.lua
 Model.lua
 Panel.lua
 Best.lua
+Processing.lua
 Results.lua
 Planner.lua
 Craft.lua
@@ -61,6 +63,7 @@ BestCraftsList.lua
 Unlearned.lua
 RecipeProfit.lua
 LedgerWindow.lua
+SessionLogWindow.lua
 AllRecipes.lua
 Heatmap.lua
 AllRecipesWindow.lua
