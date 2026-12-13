@@ -80,6 +80,7 @@ local COLUMNS = {
 	{ key = "saleRate", width = 64, header = "Sale rate", sort = "saleRate", needsRate = true },
 	-- Starts hidden off WoW Forever, where the list has more columns to fit.
 	{ key = "trend", width = 56, header = "Trend", sort = "trend", needsTrend = true, offByDefault = ns.QUALITY_CRAFTING },
+	{ key = "vsMarket", width = 62, header = "vs Mkt", sort = "vsMarket", needsTrend = true, offByDefault = true },
 	{ key = "listed", width = 46, header = "Listed", sort = "listed", offByDefault = not ns.QUALITY_CRAFTING },
 	{ key = "expDeposit", width = 84, goldWidth = 58, foreverWidth = 72, header = "Exp. Deposit", sort = "expDeposit",
 		needsRate = true, offByDefault = true },
@@ -88,6 +89,8 @@ local COLUMNS = {
 		offByDefault = true },
 	{ key = "skillup", width = 84, header = "Per skill-up", sort = "skillup", forever = true, allCharacters = false },
 	{ key = "chance", width = 56, header = "Chance", sort = "chance", forever = true, allCharacters = false },
+	{ key = "market", width = 92, goldWidth = 64, foreverWidth = 72, header = "Market Value", sort = "market",
+		needsTrend = true, offByDefault = true },
 	{ key = "saleEach", width = 92, goldWidth = 64, foreverWidth = 72, header = "Sale Each", sort = "saleEach",
 		offByDefault = true },
 	{ key = "cost", width = 112, goldWidth = 70, foreverWidth = 76, header = "Cost", sort = "cost" },
@@ -109,6 +112,8 @@ local HEADER_TIPS = {
 	sellMethod = "Recommended disposal method: Auction House, Vendor, or Disenchant (whichever pays most after fees).",
 	profitPerSec = "Craft profit divided by total crafting time in seconds. Under Craft myself or Cheapest way, includes intermediate crafting time; when Disenchant is recommended, uses Disenchant profit and cast time.",
 	saleEach = "What one of the crafted item sells for on the auction house, before fees. Useful for recipes that make more than one item per craft.",
+	market = "14-day outlier-trimmed market value per item (TSM Market Value, or Auctionator / Craftonomics scan history). Compare against Sale Each to spot temporary spikes.",
+	vsMarket = "How far the current lowest auction sits from the 14-day Market Value: high positive numbers (+50%+) warn of temporary market spikes or resets.",
 	expDeposit = "Estimated auction house deposits lost across relistings per craft based on the item's sale rate and Expected deposit duration.",
 	profit = "What one craft makes after the 5% auction house cut, at the rank and with the materials your crafting "
 		.. "strategy picks. A rank is never priced above a better one.\n\nWith Count procs in profits on (Filter menu), "
@@ -266,6 +271,8 @@ local SORT_VALUES = {
 		return s and s:lower() or nil
 	end,
 	saleEach = function(row) return row.saleEach end,
+	market = function(row) return row.market end,
+	vsMarket = function(row) return row.vsMarket end,
 	expDeposit = expectedDepositOf,
 	gold = goldPerDay,
 	crafter = crafterKey,
@@ -1036,6 +1043,7 @@ local function drawRow(button, row)
 		button.cells.profitPerSec:SetText(Color("muted", "-"))
 	end
 	button.cells.saleEach:SetText(row.saleEach and Money(row.saleEach) or Color("muted", "-"))
+	button.cells.market:SetText(row.market and Money(row.market) or Color("muted", "-"))
 	local expDep = expectedDepositOf(row)
 	button.cells.expDeposit:SetText(expDep and Money(expDep) or Color("muted", "-"))
 	button.cells.plain:SetText(row.profit and signedMoney(row.profit) or Color("muted", "-"))
@@ -1059,6 +1067,7 @@ local function drawRow(button, row)
 	button.cells.perDay:SetText(row.soldPerDay and perDayText(row.soldPerDay) or Color("muted", "-"))
 	button.cells.saleRate:SetText(row.saleRate and ns.Format.SaleRate(row.saleRate) or Color("muted", "-"))
 	button.cells.trend:SetText(row.trend and ns.Format.Trend(row.trend) or Color("muted", "-"))
+	button.cells.vsMarket:SetText(row.vsMarket and ns.Format.VsMarket(row.vsMarket) or Color("muted", "-"))
 	button.cells.sold:SetText(not row.itemName and Color("muted", "-")
 		or row.sold > 0 and tostring(row.sold) or Color("muted", "0"))
 end

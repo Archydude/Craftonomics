@@ -39,7 +39,7 @@ local STRATEGY_KEYS = {
 	patronMaterials = true, patronReach = true, concentrationFor = true,
 	countPatronBags = true, countProcs = true, ahCut = true, vendorFloor = true,
 	subtractExpectedDeposit = true, depositDuration = true, provider = true, metricsSource = true, matSource = true,
-	saleSource = true, vendorBuy = true, vendorOnAH = true, chainCooldowns = true,
+	saleSource = true, scanSalePrice = true, vendorBuy = true, vendorOnAH = true, chainCooldowns = true,
 }
 
 -- Any change re-places and redraws the panel. Prices and the concentration
@@ -287,9 +287,15 @@ function Options.Create()
 		"The higher of the two is the careful choice: it won't underestimate material cost when auctions spike or dip. " ..
 		"The lower of the two can show materials cheaper than you can buy them right now.")
 	dropdown("saleSource", "TSM price for crafted items", ns.TSM_SOURCES,
-		"What you'd get for the item you craft. The lower of market value and the lowest auction is the careful " ..
-		"choice: you'd have to match a cheaper auction to sell now, and high listings that aren't selling don't count. " ..
-		"The higher of the two can overestimate what you'll get when cheaper auctions are up.")
+		"What you'd get for the item you craft when using TSM. Recent market value (dbrecent) reflects the latest snapshot " ..
+		"with outliers stripped; Market value (dbmarket) averages 14 days; Lower of market and lowest is the careful " ..
+		"choice so temporary spikes don't inflate profits while price drops still show.")
+	local scanSaleTip = "What you'd get for crafted items when pricing from Auctionator or Craftonomics' scan (without TSM):\n\n"
+	for _, choice in ipairs(ns.SCAN_SALE_CHOICES) do
+		scanSaleTip = scanSaleTip .. choice[2] .. ": " .. choice[3] .. "\n\n"
+	end
+	dropdown("scanSalePrice", "Scan price for crafted items", ns.SCAN_SALE_CHOICES, scanSaleTip ..
+		"Lower of market and lowest is the safest choice to avoid crafting into temporary market spikes.")
 	checkbox("scanReminder", "Remind me of old prices",
 		"With prices from Auctionator or Craftonomics' scan: when the last scan is over a day old, a chat line reminds you when you open " ..
 		"the auction house, and when it's over 3 days old, a notice over the Best crafts list when you open it (once a " ..

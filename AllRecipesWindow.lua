@@ -284,6 +284,10 @@ local COLUMNS = {
 	{ key = "each", header = "Sale Each", width = 90, goldWidth = 72, foreverWidth = 74, sort = "each", offByDefault = true,
 		tip = "What one of the item sells for on the auction house, before fees. Useful for recipes that make more than one item per craft.",
 		text = function(row) return moneyOrDash(row.each) end },
+	{ key = "market", header = "Market Value", shortHeader = "Market", width = 90, goldWidth = 72, foreverWidth = 74, sort = "market",
+		shown = ns.Prices.HasTrend, offByDefault = true,
+		tip = "14-day outlier-trimmed market value per item (TSM Market Value, or Auctionator / Craftonomics scan history). Compare against Sale Each to spot temporary spikes.",
+		text = function(row) return moneyOrDash(row.market) end },
 	{ key = "cost", header = "Materials", width = 92, goldWidth = 72, foreverWidth = 74, sort = "cost",
 		tip = "What the materials for one craft cost to buy: at a vendor when one sells them, otherwise on the "
 			.. "auction house. In red, since it's gold the craft takes from you. A dash when one of them has no price.",
@@ -324,6 +328,11 @@ local COLUMNS = {
 		text = function(row)
 			local t = trendOf(row)
 			return t and ns.Format.Trend(t) or Color("muted", "-")
+		end },
+	{ key = "vsMarket", header = "vs Mkt", width = 62, sort = "vsMarket", shown = ns.Prices.HasTrend, offByDefault = true,
+		tip = "How far the current lowest auction sits from the 14-day Market Value: high positive numbers (+50%+) warn of temporary market spikes or resets.",
+		text = function(row)
+			return row.vsMarket and ns.Format.VsMarket(row.vsMarket) or Color("muted", "-")
 		end },
 	{ key = "listed", header = "Listed", width = 52, sort = listedOf, offByDefault = true,
 		tip = "How many of this item were listed on the auction house in the last scan.",

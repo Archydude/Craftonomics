@@ -683,7 +683,7 @@ function BestCrafts.Reprice(all)
 end
 
 -- What the auction house says about a crafted item (see market).
-local function marketOf(link)
+local function marketOf(link, itemID)
 	local found = market[link]
 	if not found then
 		found = {}
@@ -693,6 +693,12 @@ local function marketOf(link)
 			found.saleRate, found.saleRateFrom, found.saleRateSold, found.saleRateTotal = ns.Prices.SaleRate(link)
 		end
 		found.trend = ns.Prices.Trend(link)
+		if ns.Prices.MarketValue then
+			found.market = ns.Prices.MarketValue(link, itemID)
+		end
+		if ns.Prices.LowestVsMarket then
+			found.vsMarket = ns.Prices.LowestVsMarket(link, itemID)
+		end
 		market[link] = found
 	end
 	return found
@@ -904,11 +910,13 @@ local function priceEntry(entry)
 	end
 	row.group = groupOf(row.output and row.output.itemID)
 	if row.output then
-		local found = marketOf(row.output.link)
+		local found = marketOf(row.output.link, row.output.itemID)
 		row.listed, row.listedAge, row.soldPerDay = found.listed, found.listedAge, found.soldPerDay
 		row.saleRate, row.saleRateFrom, row.saleRateSold, row.saleRateTotal =
 			found.saleRate, found.saleRateFrom, found.saleRateSold, found.saleRateTotal
 		row.trend = found.trend
+		row.market = found.market
+		row.vsMarket = found.vsMarket
 	end
 
 	local schematic = entry.schematic

@@ -87,6 +87,16 @@ function Format.LowestVsMarket(percent)
 	return "Even " .. signed
 end
 
+-- Compact percentage for table columns ("vs Mkt"): spikes well above market stand
+-- out in red/amber so crafters don't get trapped by temporary resets.
+function Format.VsMarket(percent)
+	local signed = format("%s%.0f%%", percent > 0 and "+" or "", percent)
+	if percent >= 30 then return ns.Color("warning", signed) end
+	if percent >= 10 then return ns.Color("missing", signed) end
+	if percent <= -10 then return ns.Color("cheap", signed) end
+	return signed
+end
+
 -- Crafting profit against craft cost (+27 for 27% profit over crafting cost)
 -- as "Craft +27%" in green when crafting profits, "Buy -21%" in light blue
 -- when crafting loses gold, or "Even +1%" in white in between.

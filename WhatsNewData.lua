@@ -2,10 +2,15 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.42.0",
+	version = "5.43.0",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.43.0",
+			"|cffffd100Anti-spike pricing for Auctionator & Craftonomics scan users (|cffffd100Scan price for crafted items|r):|r added a new dropdown under |cffffd100Options → Craftonomics → Prices|r to price crafted items by |cffffd100Lowest buyout (default)|r, |cffffd10014-day market value|r (median-outlier-trimmed scan history), or |cffffd100Lower of market and lowest|r (caps temporary market spikes while still respecting price drops; falls back to lowest buyout when fewer than 2 days of scan history exist).",
+			"|cffffd100TSM Recent market value (|cffffd100dbrecent|r):|r added |cffffd100Recent market value|r (|cffffd100dbrecent|r) to TSM's material and crafted-item price choices under |cffffd100Options → Craftonomics → Prices|r.",
+			"|cffffd100Optional |cffffd100Market Value|r & |cffffd100vs Mkt|r columns in My crafts and All recipes:|r turn them on via the |cffffd100Columns|r picker to compare current prices against 14-day Market Value (from TSM, Auctionator history, or Craftonomics' scan history) and spot temporary market spikes at a glance (|cffffd100+10%+|r amber, |cffffd100+30%+|r red, |cffffd100-10%-|r green).",
+		},
 		{ "5.42.0",
 			"|cffffd100Retail Material Processing tracking (Shattering, Radiant Shatter, Prospecting, Milling, Crushing, Unraveling, Thaumaturgy, Pilfering):|r Craftonomics now tracks every completed Retail processing operation by |cffffd100operationID|r — recording the exact materials consumed (automatically subtracting Resourcefulness refunds), every received output stack and quality rank, and actual profit/loss using your active Material and net Sale prices (including zero-output \"dud\" casts and macro casts even before opening the profession window). On the profession panel, processing recipes show the selected salvage target's input cost and a live session profit/loss summary box.",
 			"|cffffd100Ledger — Processing tab (Retail):|r added a dedicated |cffffd100Processing|r tab in the |cffffd100Ledger|r (|cffffd100Crafting || Processing || Sales || Purchases|r) with |cffffd100Input cost|r, |cffffd100Output value|r, and |cffffd100Net profit / loss|r tiles, profession/character/range/search filters, expandable |cffffd100+|r consumed & received item breakdowns, tooltips, and CSV export. Processing outputs also carry proportionally allocated input costs onto the |cffffd100Crafting|r tab so downstream auction house sales reconcile cleanly without double-counting.",
@@ -39,9 +44,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "5.37.1",
 			"|cffffd100Fixed WoW Forever auction house scanning (\"The game hasn't said which realm this is yet\") and saved-TSM realm keys:|r WoW Forever returns empty |cffffd100GetNormalizedRealmName()|r/|cffffd100GetRealmName()|r because characters use regional surnames; |cffffd100PriceScan|r and |cffffd100SavedPrices|r now resolve the active Forever ruleset via |cffffd100C_GameRules.IsGameRuleActive|r (|cffffd100Normal|r, |cffffd100PvP|r, |cffffd100Roleplay|r, |cffffd100RoleplayPvP|r, |cffffd100Hardcore|r + faction / |cffffd100Neutral|r), keeping each ruleset's auction house isolated and automatically migrating existing legacy |cffffd100-Alliance|r/|cffffd100-Horde|r scans and 60-day history on first load.",
-		},
-		{ "5.37.0",
-			"|cffffd100Crafting Station column & tooltips in My crafts and All recipes:|r added a sortable |cffffd100|cffffd100Station|r|r column (optional via |cffffd100Columns|r) and |cffffd100Station|r row tooltip line showing required crafting stations and locations (such as |cffffd100Cooking Fire|r, |cffffd100Anvil|r, |cffffd100Master Forge|r, |cffffd100Fermenter|r, |cffffd100Sewing Machine|r, |cffffd100Spinning Wheel|r, |cffffd100Loom|r, |cffffd100Moonwell|r, or Retail crafting tables) while excluding tools carried in your bags. Station icons pull directly from each craftable campfire/portable station item's real in-game icon when one exists, with curated fallbacks for world-only stations, and tightened |cffffd100Station|r, |cffffd100Profession|r, and WoW Forever |cffffd100Profit/s|r column widths so long names and two-coin |cffffd100/s|r amounts don't clip.",
 		},
 	},
 })

@@ -317,7 +317,7 @@ local function priceRow(row, buy, keep)
 	row.cachedExpectedDeposit = nil
 	row.disposal, row.craftTime, row.profitPerSec, row.effectiveProfit, row.effectiveTime = nil, nil, nil, nil, nil
 	row.saleRateFrom, row.saleRateSold, row.saleRateTotal = nil, nil, nil
-	row.market, row.historical, row.listed = nil, nil, nil
+	row.market, row.historical, row.listed, row.vsMarket = nil, nil, nil, nil
 	-- An enchant makes nothing to sell: only its materials have a price.
 	if row.enchant then return priceMaterials(row, buy) end
 	-- The item's own name, once the game has loaded it. Some prices need the item
@@ -361,6 +361,10 @@ local function priceRow(row, buy, keep)
 	row.saleRate, row.saleRateFrom, row.saleRateSold, row.saleRateTotal = ns.Prices.SaleRate(row.link, row.itemID)
 	row.soldPerDay = ns.Prices.SoldPerDay(row.link)
 	row.market, row.historical = ns.Prices.MarketAndHistorical(row.link, row.itemID)
+	if not row.market and ns.Prices.MarketValue then
+		row.market = ns.Prices.MarketValue(row.link, row.itemID)
+	end
+	row.vsMarket = ns.Prices.LowestVsMarket and ns.Prices.LowestVsMarket(row.link, row.itemID) or nil
 	if not row.soldPerDay and ns.Prices.HasTrend() then
 		row.listed = ns.Prices.Listed(row.link)
 	end

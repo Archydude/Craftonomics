@@ -35,6 +35,19 @@ end
 -- house gives the same kind of price, so only for this type can TSM and a scan
 -- stand in for each other.
 local LOWEST = "dbminbuyout"
+local scanHistoryMarket -- defined with historyStats below
+
+-- Applies the non-TSM scan sale price choice ("lowest" | "market" | "lower") to a
+-- crafted item's buyout price from Auctionator or Craftonomics' own scan.
+local function applyScanSaleMode(lowest, link, itemID)
+	if not lowest then return end
+	local mode = ns.db and ns.db.scanSalePrice
+	if mode ~= "market" and mode ~= "lower" then return lowest end
+	local market = scanHistoryMarket and scanHistoryMarket(link, itemID) or nil
+	if not market then return lowest end
+	if mode == "market" then return market end
+	return math.min(lowest, market)
+end
 
 -- Short-TTL caches for expensive TSM API calls (`GetCustomPriceValue` and
 -- `ToItemString`), wiped whenever prices may have changed or after 5 seconds.
@@ -359,6 +372,7 @@ end
 -- The same for a crafted item, by its link. `tsmSource` is TSM's price type to
 -- go by: the one picked for crafted items unless given.
 local function freshSale(link, itemID, tsmSource)
+	local rawLowest = tsmSource == LOWEST
 	tsmSource = tsmSource or ns.db.saleSource
 	local list = freshFor(tsmSource, true)
 	if not list then return end
@@ -375,7 +389,7 @@ local function freshSale(link, itemID, tsmSource)
 		end,
 		list[1].seconds
 	)
-	if live then return live, liveFrom end
+	if live then return rawLowest and live or applyScanSaleMode(live, link, id), liveFrom end
 	for _, source in ipairs(list) do
 		local value
 		if source.name == "tsm" then
@@ -385,8 +399,10 @@ local function freshSale(link, itemID, tsmSource)
 			value = ns.SavedPrices.Sale(link, itemID)
 		elseif source.name == "own" then
 			value = ns.PriceScan.SaleInLastScan(link, itemID) and ns.PriceScan.Sale(link, itemID)
+			if value and not rawLowest then value = applyScanSaleMode(value, link, id) end
 		else
 			value = auctionatorFreshSale(api, link, id, source)
+			if value and not rawLowest then value = applyScanSaleMode(value, link, id) end
 		end
 		if value then return value, source.name end
 	end
@@ -557,10 +573,10 @@ function Prices.SaleFrom(link, itemID)
 	if api then
 		local value = auctionatorValue(api.GetAuctionPriceByItemLink, link)
 			or (itemID and auctionatorValue(api.GetAuctionPriceByItemID, itemID))
-		if value then return value, "auctionator" end
+		if value then return applyScanSaleMode(value, link, itemID), "auctionator" end
 	end
 	local value = own and own.Sale(link, itemID)
-	if value then return value, "own" end
+	if value then return applyScanSaleMode(value, link, itemID), "own" end
 end
 
 -- What a crafted item sells for, in copper (see Prices.SaleFrom).
@@ -1086,6 +1102,17 @@ local function historyStats(link, itemID)
 	return market, historical, source
 end
 
+-- 14-day outlier-trimmed market value strictly from Auctionator's or Craftonomics'
+-- own scan history (used by `scanSalePrice` regardless of `metricsSource`).
+scanHistoryMarket = function(link, itemID)
+	local market = historyStats(link, itemID)
+	if market then return market end
+	if ns.PriceScan and ns.PriceScan.History then
+		local byDay, todayDay = ns.PriceScan.History(link, itemID)
+		if byDay then return (computeMarketAndHistorical(byDay, todayDay)) end
+	end
+end
+
 local function currentLowest(link, itemID)
 	local fresh, freshFrom = freshSale(link, itemID, LOWEST)
 	if fresh then return fresh, freshFrom end
@@ -1352,9 +1379,15 @@ function Prices.SourceLabel()
 		if age < ns.Reminder.OLD_DAYS then label = label .. ", saved " .. Prices.AgeText(age) end
 		return label
 	end
-	if auctionatorAPI() then return "Auctionator" end
+	local scanSuffix = ""
+	if ns.db and ns.db.scanSalePrice == "market" then
+		scanSuffix = " (market)"
+	elseif ns.db and ns.db.scanSalePrice == "lower" then
+		scanSuffix = " (lower of market & lowest)"
+	end
+	if auctionatorAPI() then return "Auctionator" .. scanSuffix end
 	if ownScan() then
-		return ns.PriceScan.HasPrices() and "Craftonomics' scan" or "none yet - scan at the auction house"
+		return ns.PriceScan.HasPrices() and ("Craftonomics' scan" .. scanSuffix) or "none yet - scan at the auction house"
 	end
 	if ns.db.provider == "tsm" then return "TSM is not loaded" end
 	return "Auctionator is not loaded"

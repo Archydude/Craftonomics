@@ -67,17 +67,22 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.42.0.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.43.0.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.42.0
+Craftonomics 5.43.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.43.0
+- **Anti-spike pricing for Auctionator & Craftonomics scan users (`Scan price for crafted items`):** added a new dropdown under **Options → Craftonomics → Prices** to price crafted items by **Lowest buyout (default)**, **14-day market value** (median-outlier-trimmed scan history), or **Lower of market and lowest** (caps temporary market spikes while still respecting price drops; falls back to lowest buyout when fewer than 2 days of scan history exist).
+- **TSM Recent market value (`dbrecent`):** added **Recent market value** (`dbrecent`) to TSM's material and crafted-item price choices under **Options → Craftonomics → Prices**.
+- **Optional `Market Value` & `vs Mkt` columns in My crafts and All recipes:** turn them on via the **Columns** picker to compare current prices against 14-day Market Value (from TSM, Auctionator history, or Craftonomics' scan history) and spot temporary market spikes at a glance (`+10%+` amber, `+30%+` red, `-10%-` green).
+
 5.42.0
 - **Retail Material Processing tracking (Shattering, Radiant Shatter, Prospecting, Milling, Crushing, Unraveling, Thaumaturgy, Pilfering):** Craftonomics now tracks every completed Retail processing operation by `operationID` — recording the exact materials consumed (automatically subtracting Resourcefulness refunds), every received output stack and quality rank, and actual profit/loss using your active Material and net Sale prices (including zero-output "dud" casts and macro casts even before opening the profession window). On the profession panel, processing recipes show the selected salvage target's input cost and a live session profit/loss summary box.
 - **Ledger — Processing tab (Retail):** added a dedicated **Processing** tab in the **Ledger** (`Crafting | Processing | Sales | Purchases`) with **Input cost**, **Output value**, and **Net profit / loss** tiles, profession/character/range/search filters, expandable `+` consumed & received item breakdowns, tooltips, and CSV export. Processing outputs also carry proportionally allocated input costs onto the **Crafting** tab so downstream auction house sales reconcile cleanly without double-counting.

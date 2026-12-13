@@ -127,6 +127,7 @@ ns.DEFAULTS = {
 	metricsSource = "tsm",
 	matSource = "dbmarket",
 	saleSource = "dbmarket",
+	scanSalePrice = "lowest", -- Auctionator / Craftonomics scan price for crafted items: "lowest" | "market" | "lower"
 	vendorBuy = "vendor", -- how vendor-sold materials are priced and bought: "vendor" | "ah" | "cheapest" (see VENDOR_BUY_CHOICES)
 	saveTSMPrices = false, -- characters with TSM save its prices for the ones without it (see SavedPrices.lua)
 	saveItems = "recipes", -- which items' prices they save (see ns.SAVE_ITEMS_CHOICES)
@@ -491,11 +492,22 @@ ns.TSM_HIGHER = "max(dbmarket, dbminbuyout)"
 -- TSM price types offered in the options.
 ns.TSM_SOURCES = {
 	{ "dbmarket", "Market value (recommended)" },
+	{ "dbrecent", "Recent market value" },
 	{ "dbminbuyout", "Lowest auction right now" },
 	{ ns.TSM_LOWER, "Lower of market and lowest" }, -- short: the closed dropdown cuts long names
 	{ ns.TSM_HIGHER, "Higher of market and lowest" },
 	{ "dbhistorical", "Historical price" },
 	{ "dbregionmarketavg", "Region market average" },
+}
+
+-- Price choices for crafted items when pricing from Auctionator or Craftonomics' own scan.
+ns.SCAN_SALE_CHOICES = {
+	{ "lowest", "Lowest buyout (default)",
+		"Uses the current lowest auction price from Auctionator or Craftonomics' scan." },
+	{ "market", "14-day market value",
+		"Uses the 14-day outlier-trimmed market value from Auctionator's or Craftonomics' scan history to smooth out spikes (falls back to lowest buyout with fewer than 2 days of history)." },
+	{ "lower", "Lower of market and lowest",
+		"Uses whichever is lower between the 14-day market value and the current lowest buyout: caps temporary spikes while still reflecting price drops (falls back to lowest buyout with fewer than 2 days of history)." },
 }
 
 -- A TSM price as footers and tooltips name it: its own name, shorter for the
