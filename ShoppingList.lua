@@ -13,8 +13,8 @@ ns.ShoppingList = ShoppingList
 
 local format = string.format
 local Color = ns.Color
-local BANK_ICON = "|TInterface\\Minimap\\Tracking\\Banker:14|t"
-local VENDOR_ICON = "|TInterface\\GossipFrame\\VendorGossipIcon:14|t"
+local BANK_ICON = ns.IconMarkup(ns.ICONS.BANK, 14)
+local VENDOR_ICON = ns.IconMarkup(ns.ICONS.VENDOR, 14)
 
 local WIDTH, HEIGHT = 468, 558
 local STANDALONE_WIDTH, STANDALONE_HEIGHT = 400, 440
@@ -359,32 +359,8 @@ local function hasBankItem()
 	return false
 end
 
-local function playerBags()
-	local BagIndex = Enum and Enum.BagIndex or {}
-	local numBags = _G.NUM_TOTAL_EQUIPPED_BAG_SLOTS or _G.NUM_BAG_SLOTS or 4
-	local bags = { BagIndex.Backpack or 0 }
-	for i = 1, numBags do bags[#bags + 1] = BagIndex["Bag_" .. i] or i end
-	if BagIndex.ReagentBag then bags[#bags + 1] = BagIndex.ReagentBag end
-	return bags
-end
-
-local function bankBags()
-	local BagIndex = Enum and Enum.BagIndex or {}
-	local numBags = _G.NUM_TOTAL_EQUIPPED_BAG_SLOTS or _G.NUM_BAG_SLOTS or 4
-	local bags = {}
-	for i = 1, 10 do
-		local id = BagIndex["CharacterBankTab_" .. i]
-		if id then bags[#bags + 1] = id end
-	end
-	if #bags == 0 then
-		bags[1] = BagIndex.Bank or _G.BANK_CONTAINER or -1
-		for i = 1, _G.NUM_BANKBAGSLOTS or 6 do
-			bags[#bags + 1] = BagIndex["BankBag_" .. i] or (numBags + i)
-		end
-		if BagIndex.Reagentbank then bags[#bags + 1] = BagIndex.Reagentbank end
-	end
-	return bags
-end
+local playerBags = ns.Bags.PlayerBags
+local bankBags = ns.Bags.BankBags
 
 local function bagCanHold(bag, itemFamily)
 	if not (C_Container and C_Container.GetContainerNumFreeSlots) then return true end
@@ -1001,35 +977,17 @@ local function createTabs()
 end
 
 local function create()
-	frame = CreateFrame("Frame", "CraftonomicsShoppingList", UIParent, "ButtonFrameTemplate")
-	ButtonFrameTemplate_HidePortrait(frame)
-	ns.StyleWindow(frame)
-	frame:SetTitle(TAB_LABELS.shop)
-	frame:SetSize(WIDTH, HEIGHT)
-	frame:SetPoint("CENTER")
-	frame:SetFrameStrata("HIGH")
-	frame:SetToplevel(true)
-	frame:SetMovable(true)
-	if frame.SetResizable then frame:SetResizable(true) end
-	if frame.SetResizeBounds then
-		frame:SetResizeBounds(MIN_WIDTH, MIN_HEIGHT, MAX_WIDTH, MAX_HEIGHT)
-	else
-		if frame.SetMinResize then frame:SetMinResize(MIN_WIDTH, MIN_HEIGHT) end
-		if frame.SetMaxResize then frame:SetMaxResize(MAX_WIDTH, MAX_HEIGHT) end
-	end
-	frame:SetClampedToScreen(true)
-	frame:EnableMouse(true)
-	frame:RegisterForDrag("LeftButton")
-	frame:SetScript("OnDragStart", function(self)
-		docked = false -- dragged away from the auction house: it stays where you put it
-		self:StartMoving()
-	end)
-	frame:SetScript("OnDragStop", function(self)
-		self:StopMovingOrSizing()
-		saveLayout()
-	end)
-	frame:Hide()
-	tinsert(UISpecialFrames, "CraftonomicsShoppingList")
+	frame = ns.UI.CreateWindow("CraftonomicsShoppingList", TAB_LABELS.shop, WIDTH, HEIGHT, {
+		minWidth = MIN_WIDTH, minHeight = MIN_HEIGHT, maxWidth = MAX_WIDTH, maxHeight = MAX_HEIGHT,
+		onDragStart = function(self)
+			docked = false -- dragged away from the auction house: it stays where you put it
+			self:StartMoving()
+		end,
+		onDragStop = function(self)
+			self:StopMovingOrSizing()
+			saveLayout()
+		end,
+	})
 	frame.Inset:ClearAllPoints()
 	frame.Inset:SetPoint("TOPLEFT", SIDE - 4, -INSET_TOP)
 	frame.Inset:SetPoint("BOTTOMRIGHT", -(SIDE - 4), INSET_BOTTOM)
@@ -1038,16 +996,8 @@ local function create()
 	local shop = CreateFrame("Frame", nil, frame)
 	shop:SetAllPoints()
 	panels.shop = shop
-	scrollBox = CreateFrame("Frame", nil, shop, "WowScrollBoxList")
-	scrollBox:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", INSET_PAD, -INSET_PAD)
-	scrollBox:SetPoint("BOTTOMRIGHT", frame.Inset, "BOTTOMRIGHT", -SCROLLBAR_ROOM, INSET_PAD)
-	local scrollBar = CreateFrame("EventFrame", nil, shop, "MinimalScrollBar")
-	scrollBar:SetPoint("TOPLEFT", scrollBox, "TOPRIGHT", 6, 0)
-	scrollBar:SetPoint("BOTTOMLEFT", scrollBox, "BOTTOMRIGHT", 6, 0)
-	local view = CreateScrollBoxListLinearView()
-	view:SetElementExtent(ROW_HEIGHT)
-	view:SetElementInitializer("Button", drawRow)
-	ScrollUtil.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, view)
+	scrollBox = ns.UI.CreateScrollList(
+		shop, ROW_HEIGHT, drawRow, frame.Inset, INSET_PAD, INSET_PAD, INSET_PAD, SCROLLBAR_ROOM)
 
 	empty = shop:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	empty:SetPoint("CENTER", scrollBox, "CENTER")

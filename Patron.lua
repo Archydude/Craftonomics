@@ -80,10 +80,7 @@ local function ordersText(count)
 	return format("%d patron order%s", count, count == 1 and "" or "s")
 end
 
--- "+12g 50s" in green, "-3g" in red.
-local function signedMoney(amount)
-	return ns.Color(ns.AmountColor(amount), (amount > 0 and "+" or "") .. ns.Format.Money(amount))
-end
+local signedMoney = ns.Format.SignedMoney
 
 local function iconText(icon, size)
 	return icon and format("|T%s:%d|t ", icon, size or ICON_SIZE) or ""

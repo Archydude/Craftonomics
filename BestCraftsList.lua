@@ -26,7 +26,7 @@ local C = {
 	ACTIONS_SIZE = 18,
 	SEARCH_SIZE = 16,
 	SEARCH_GAP = 4,
-	SEARCH_ICON = "Interface\\Common\\UI-Searchbox-Icon",
+	SEARCH_ICON = ns.ICONS.SEARCH,
 	ACTIONS_REACH_LEFT = 8, ACTIONS_REACH_RIGHT = 4,
 	ACTIONS_DOT = 3, ACTIONS_DOT_GAP = 5,
 	EMPTY_WIDTH = 460, EMPTY_LIFT = 30,
@@ -55,9 +55,6 @@ local C = {
 	TAB_LABELS = { "My crafts", "All recipes" },
 	PIN_ATLASES = { "Waypoint-MapPin-Tracked", "Waypoint-MapPin-Untracked" },
 	FIRST_CRAFT_ATLAS = "professions_icon_firsttimecraft",
-	SORT_ARROW_ATLAS = "auctionhouse-ui-sortarrow",
-	SORT_ARROW_FILE = "Interface\\Buttons\\UI-SortArrow",
-	SORT_ARROW_SIZE = 10,
 	MAX_SORTS = 2,
 }
 
@@ -313,17 +310,8 @@ local headers = {}
 local refreshQueued = false
 local watched, attached = false, false
 
-local function signedMoney(amount)
-	return Color(ns.AmountColor(amount), (amount > 0 and "+" or "") .. Money(amount))
-end
-
--- "+1,250" and the gold icon, in whole gold, to fit the Gold/day column; under 1
--- gold, the usual amount.
-local function dailyText(amount)
-	local gold = math.floor(math.abs(amount) / 10000 + 0.5)
-	if gold < 1 then return signedMoney(amount) end
-	return Color(ns.AmountColor(amount), (amount > 0 and "+" or "-") .. GetMoneyString(gold * 10000, true))
-end
+local signedMoney = ns.Format.SignedMoney
+local dailyText = ns.Format.DailyMoney
 
 local function pinMarkup(px)
 	for _, atlas in ipairs(C.PIN_ATLASES) do
@@ -1112,14 +1100,7 @@ local function drawHeader(key, header, place, sort, first, headerHeight)
 	local arrow = header.arrow
 	arrow:SetShown(sort ~= nil)
 	if not sort then return end
-	if sort.ascending then arrow:SetTexCoord(0, 1, 1, 0) else arrow:SetTexCoord(0, 1, 0, 1) end
-	arrow:ClearAllPoints()
-	local textWidth = header.text:GetStringWidth()
-	if key == "name" or header.left then
-		arrow:SetPoint("LEFT", header, "LEFT", textWidth + 3, 0)
-	else
-		arrow:SetPoint("RIGHT", header, "RIGHT", -textWidth - 3, 0)
-	end
+	ns.UI.PositionSortArrow(arrow, sort.ascending, header, header.text:GetStringWidth(), key == "name" or header.left)
 end
 
 local function updateHeaders()
@@ -1318,13 +1299,7 @@ local function createHeader(key, label, centered, left)
 	header.text:SetJustifyH((key == "name" or left) and "LEFT" or (centered and "CENTER" or "RIGHT"))
 	header.label = label
 	header.left = left == true
-	header.arrow = header:CreateTexture(nil, "OVERLAY")
-	header.arrow:SetSize(C.SORT_ARROW_SIZE, C.SORT_ARROW_SIZE)
-	if C_Texture.GetAtlasInfo(C.SORT_ARROW_ATLAS) then
-		header.arrow:SetAtlas(C.SORT_ARROW_ATLAS)
-	else
-		header.arrow:SetTexture(C.SORT_ARROW_FILE)
-	end
+	header.arrow = ns.UI.CreateSortArrow(header)
 	header:SetScript("OnClick", function(self, mouseButton)
 		if mouseButton == "RightButton" then return openColumnsMenu(self) end
 		setSort(key, IsShiftKeyDown())
@@ -1797,30 +1772,14 @@ end
 local function createList()
 	if list then return end
 	local m = metrics()
-	list = CreateFrame("Frame", "CraftonomicsBestCrafts", UIParent, "ButtonFrameTemplate")
-	if ButtonFrameTemplate_HidePortrait then ButtonFrameTemplate_HidePortrait(list) end
-	ns.StyleWindow(list)
-	list:SetTitle("Best crafts")
-	list:SetFrameStrata("HIGH")
-	list:SetToplevel(true)
-	list:SetMovable(true)
-	list:SetResizable(true)
-	if list.SetResizeBounds then
-		list:SetResizeBounds(C.MIN_WIDTH, C.MIN_HEIGHT, C.MAX_WIDTH, C.MAX_HEIGHT)
-	else
-		if list.SetMinResize then list:SetMinResize(C.MIN_WIDTH, C.MIN_HEIGHT) end
-		if list.SetMaxResize then list:SetMaxResize(C.MAX_WIDTH, C.MAX_HEIGHT) end
-	end
-	list:SetClampedToScreen(true)
-	list:EnableMouse(true)
-	list:RegisterForDrag("LeftButton")
-	list:SetScript("OnDragStart", list.StartMoving)
-	list:SetScript("OnDragStop", function(self)
-		self:StopMovingOrSizing()
-		saveLayout()
-	end)
-	list:Hide()
-	tinsert(UISpecialFrames, "CraftonomicsBestCrafts")
+	list = ns.UI.CreateWindow("CraftonomicsBestCrafts", "Best crafts", nil, nil, {
+		noCenter = true,
+		minWidth = C.MIN_WIDTH, minHeight = C.MIN_HEIGHT, maxWidth = C.MAX_WIDTH, maxHeight = C.MAX_HEIGHT,
+		onDragStop = function(self)
+			self:StopMovingOrSizing()
+			saveLayout()
+		end,
+	})
 	applySavedLayout()
 
 	list.Inset:ClearAllPoints()
@@ -1877,16 +1836,8 @@ local function createList()
 	createTextSizeDropdown()
 	createProfessionDropdown()
 
-	scrollBox = CreateFrame("Frame", nil, myCraftsPane, "WowScrollBoxList")
-	scrollBox:SetPoint("TOPLEFT", list.Inset, "TOPLEFT", C.INSET_PAD, -(C.INSET_PAD + m.headerHeight))
-	scrollBox:SetPoint("BOTTOMRIGHT", list.Inset, "BOTTOMRIGHT", -C.SCROLLBAR_ROOM, C.INSET_PAD)
-	local scrollBar = CreateFrame("EventFrame", nil, myCraftsPane, "MinimalScrollBar")
-	scrollBar:SetPoint("TOPLEFT", scrollBox, "TOPRIGHT", 6, 0)
-	scrollBar:SetPoint("BOTTOMLEFT", scrollBox, "BOTTOMRIGHT", 6, 0)
-	scrollView = CreateScrollBoxListLinearView()
-	scrollView:SetElementExtent(m.rowHeight)
-	scrollView:SetElementInitializer("Button", drawRow)
-	ScrollUtil.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, scrollView)
+	scrollBox, _, scrollView = ns.UI.CreateScrollList(
+		myCraftsPane, m.rowHeight, drawRow, list.Inset, C.INSET_PAD + m.headerHeight, C.INSET_PAD, C.INSET_PAD, C.SCROLLBAR_ROOM)
 
 	headerBar = myCraftsPane:CreateTexture(nil, "BACKGROUND", nil, 1)
 	headerBar:SetPoint("BOTTOMLEFT", scrollBox, "TOPLEFT", 0, 0)

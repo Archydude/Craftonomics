@@ -28,6 +28,25 @@ function Format.Money(copper)
 	return copper < 0 and ("-" .. text) or text
 end
 
+-- Exact gold/silver/copper with no coin rounding (used by AH Buy/Sell/Auctions and tooltips).
+function Format.ExactMoney(copper)
+	copper = math.floor((copper or 0) + 0.5)
+	local text = GetMoneyString(math.abs(copper), true)
+	return copper < 0 and ("-" .. text) or text
+end
+
+-- Signed profit/loss formatted with Format.Money and colored green/red.
+function Format.SignedMoney(amount)
+	return ns.Color(ns.AmountColor(amount), (amount > 0 and "+" or "") .. Format.Money(amount))
+end
+
+-- Whole-gold daily figure ("+1,250g") from 1g up, falling back to SignedMoney under 1g.
+function Format.DailyMoney(amount)
+	local gold = math.floor(math.abs(amount) / 10000 + 0.5)
+	if gold < 1 then return Format.SignedMoney(amount) end
+	return ns.Color(ns.AmountColor(amount), (amount > 0 and "+" or "-") .. GetMoneyString(gold * 10000, true))
+end
+
 -- The colors a sale rate runs through: red at 0%, yellow at 50%, green at 100%.
 local RATE_LOW, RATE_MID, RATE_HIGH = { 1, 0.27, 0.27 }, { 1, 0.82, 0 }, { 0.2, 1, 0.2 }
 

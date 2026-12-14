@@ -16,46 +16,43 @@ local format = string.format
 local Color = ns.Color
 local Search = ns.AuctionSearch
 
-local OWNER = "sell"     -- this tab's name in the line of auction house questions
-local EDGE = 8           -- window edge to a list's frame
-local PAD = 14           -- window edge to the text
-local TOP = 28           -- under the title bar
-local INSET_PAD = 4      -- list frame to the rows
-local SCROLLBAR_ROOM = 22
-local SEARCH_HEIGHT = 20 -- the search box over the bag list,
-local SEARCH_ROOM = 26   -- and the room it takes with the gap under it
-local ROW_HEIGHT, BAG_ROWS = 24, 13
-local ICON_SIZE = 20     -- a bag line's item icon
-local PRICE_WIDTH = 76   -- the column of prices before it
-local RATE_WIDTH = 62    -- TSM's sale rate between them, as wide as its "Sale rate" header; only with TSM
-local HEADER_ROOM = 18   -- the columns' names over the bag list
-local HEADER_HEIGHT = 16 -- a column's name, as a button
-local COUNT_WIDTH = 48  -- the column of amounts at a bag line's right end
-local COLUMN_GAP = 6     -- between two columns
--- The sorted column's arrow, as on the Best crafts list: the auction house's, or the older one.
-local SORT_ARROW_ATLAS = "auctionhouse-ui-sortarrow"
-local SORT_ARROW_FILE = "Interface\\Buttons\\UI-SortArrow"
-local SORT_ARROW_SIZE = 10
-local ARROW_ROOM = SORT_ARROW_SIZE + 3 -- what the arrow takes beside a column's name
-local LIST_GAP = 10      -- under the bag list's frame
-local BAG_HEIGHT = BAG_ROWS * ROW_HEIGHT + 2 * INSET_PAD
-local LINE = 26          -- from one line of the form to the next
-local NOTE_LINE = 16     -- the totals, and the message under them: one line of text each
-local LABEL_WIDTH = 66   -- "Price", "Amount", "Lasts"
-local COIN = 14          -- coin icons beside the price boxes
+local C = {}
+C.OWNER = "sell"     -- this tab's name in the line of auction house questions
+C.EDGE = 8           -- window edge to a list's frame
+C.PAD = 14           -- window edge to the text
+C.TOP = 28           -- under the title bar
+C.INSET_PAD = 4      -- list frame to the rows
+C.SCROLLBAR_ROOM = 22
+C.SEARCH_HEIGHT = 20 -- the search box over the bag list,
+C.SEARCH_ROOM = 26   -- and the room it takes with the gap under it
+C.ROW_HEIGHT, C.BAG_ROWS = 24, 13
+C.ICON_SIZE = 20     -- a bag line's item icon
+C.PRICE_WIDTH = 76   -- the column of prices before it
+C.RATE_WIDTH = 62    -- TSM's sale rate between them, as wide as its "Sale rate" header; only with TSM
+C.HEADER_ROOM = 18   -- the columns' names over the bag list
+C.HEADER_HEIGHT = 16 -- a column's name, as a button
+C.COUNT_WIDTH = 48  -- the column of amounts at a bag line's right end
+C.COLUMN_GAP = 6     -- between two columns
+C.ARROW_ROOM = 13    -- what the sort arrow takes beside a column's name
+C.LIST_GAP = 10      -- under the bag list's frame
+C.BAG_HEIGHT = C.BAG_ROWS * C.ROW_HEIGHT + 2 * C.INSET_PAD
+C.LINE = 26          -- from one line of the form to the next
+C.NOTE_LINE = 16     -- the totals, and the message under them: one line of text each
+C.LABEL_WIDTH = 66   -- "Price", "Amount", "Lasts"
+C.COIN = 14          -- coin icons beside the price boxes
 -- How long Post waits for the auction house to say the auction is up, in seconds.
-local POST_WAIT = 8
+C.POST_WAIT = 8
 -- Bag items the game hasn't loaded yet are looked at again this often, this many times.
-local SCAN_WAIT, SCAN_TRIES = 0.5, 6
+C.SCAN_WAIT, C.SCAN_TRIES = 0.5, 6
 -- How long an auction lasts, by the game's number for it.
-local DURATIONS = ns.AUCTION_DURATIONS
+C.DURATIONS = ns.AUCTION_DURATIONS
 
-local AWAY_TEXT = "Open the auction house to sell from here."
-local EMPTY_TEXT = "Nothing in your bags can be auctioned."
-local NO_MATCH_TEXT = "Nothing in your bags matches that."
+C.AWAY_TEXT = "Open the auction house to sell from here."
+C.EMPTY_TEXT = "Nothing in your bags can be auctioned."
+C.NO_MATCH_TEXT = "Nothing in your bags matches that."
 -- A favorite's mark before its name: the auction house's star, or else a gold one.
-local FAVORITE_ATLAS = "auctionhouse-icon-favorite"
-local PICK_TEXT = "Pick something from the list to sell it."
+C.FAVORITE_ATLAS = "auctionhouse-icon-favorite"
+C.PICK_TEXT = "Pick something from the list to sell it."
 
 local panel, body, away, emptyText
 local bagBox, bagInset
@@ -102,12 +99,10 @@ local followed = {}
 local calling, refused, lastRefusal = false, false, nil
 -- Live session cache tuning for instant clicks (no background prefetching, so
 -- Blizzard's shared AH message throttle always stays free for Post clicks).
-local PREFETCH = { fresh = 20, stale = 60 }
+C.PREFETCH = { fresh = 20, stale = 60 }
 
 -- Copper as exact gold, silver and copper: a price to match can't be rounded.
-local function exact(copper)
-	return GetMoneyString(copper, true)
-end
+local exact = ns.Format.ExactMoney
 
 local function locationOf(entry)
 	return ItemLocation:CreateFromBagAndSlot(entry.bag, entry.slot)
@@ -155,7 +150,7 @@ end
 
 -- Shown while Craftonomics' price scan runs: the game takes no auction until
 -- the scan is done.
-local SCAN_NOTICE = "Scan is in progress. Post works when it's done."
+C.SCAN_NOTICE = "Scan is in progress. Post works when it's done."
 
 -- The deposit and what you get, what's wrong with the form if anything, and
 -- whether Post can be clicked.
@@ -163,10 +158,10 @@ local function updateTotals()
 	local scanning = ns.PriceScan.State() ~= nil
 	-- Stop scan sits at the end of the message's line, which ends before it.
 	stopScanButton:SetShown(scanning)
-	noteText:SetPoint("RIGHT", scanning and -(PAD + ns.PricesTab.STOP_WIDTH + ns.PricesTab.STOP_GAP) or -PAD, 0)
+	noteText:SetPoint("RIGHT", scanning and -(C.PAD + ns.PricesTab.STOP_WIDTH + ns.PricesTab.STOP_GAP) or -C.PAD, 0)
 	if not selected then
 		totalsText:SetText("")
-		noteText:SetText(scanning and Color("warning", SCAN_NOTICE) or Color("muted", searchNote or PICK_TEXT))
+		noteText:SetText(scanning and Color("warning", C.SCAN_NOTICE) or Color("muted", searchNote or C.PICK_TEXT))
 		postButton:Disable()
 		skipButton:Disable()
 		return
@@ -197,7 +192,7 @@ local function updateTotals()
 	if problem then
 		noteText:SetText(Color("warning", problem))
 	elseif scanning and not posting then
-		noteText:SetText(Color("warning", SCAN_NOTICE))
+		noteText:SetText(Color("warning", C.SCAN_NOTICE))
 	elseif vendor and vendor > 0 and price < vendor then
 		noteText:SetText(Color("warning", format("That's less than a vendor pays (%s).", exact(vendor))))
 	else
@@ -436,7 +431,7 @@ local function drawPicked()
 			emb.pickedName:SetText((ns.Format.Sellable(selected.itemID, selected.link, available):gsub("|T.-|t%s*", "")))
 		else
 			emb.pickedIcon:Hide()
-			emb.pickedName:SetText(Color("muted", PICK_TEXT))
+			emb.pickedName:SetText(Color("muted", C.PICK_TEXT))
 		end
 	end
 	if not selected then
@@ -477,12 +472,12 @@ end
 -- auction house is asked what it's listed for (using a fresh live cache when
 -- available so clicks and post-to-post transitions are instant).
 local function choose(entry, said)
-	Search.Drop(OWNER)
+	Search.Drop(C.OWNER)
 	local before = selected and selected.key
 	selected, pick, listings, priceTouched = entry, nil, nil, false
 	-- A newly picked item starts on your default posting time, when you set one.
 	local default = tonumber(ns.db.sellDefault)
-	if entry and entry.key ~= before and default and DURATIONS[default] then
+	if entry and entry.key ~= before and default and C.DURATIONS[default] then
 		ns.db.sellDuration = default
 		drawDurations()
 	end
@@ -523,22 +518,22 @@ local function choose(entry, said)
 	end
 	local key = entry.key
 	local cached, age
-	if Search.Cached then cached, age = Search.Cached(itemKey, entry.commodity, PREFETCH.stale) end
+	if Search.Cached then cached, age = Search.Cached(itemKey, entry.commodity, C.PREFETCH.stale) end
 	drawPicked()
 	drawBags()
 	scrollToPicked()
 	if cached then
-		local needsRefresh = (age or 0) > PREFETCH.fresh
+		local needsRefresh = (age or 0) > C.PREFETCH.fresh
 		onListings(cached, said, needsRefresh)
 		if needsRefresh then
-			Search.Request(OWNER, itemKey, not entry.commodity, function(results)
+			Search.Request(C.OWNER, itemKey, not entry.commodity, function(results)
 				if selected and selected.key == key then onListings(results, said) end
 			end, entry.commodity)
 		end
 	else
 		searchNote = (said and (said .. " ") or "") .. "Checking prices..."
 		if emb.drawComp then emb.drawComp() end
-		Search.Request(OWNER, itemKey, not entry.commodity, function(results)
+		Search.Request(C.OWNER, itemKey, not entry.commodity, function(results)
 			if selected and selected.key == key then onListings(results, said) end
 		end, entry.commodity)
 		updateTotals()
@@ -574,7 +569,7 @@ end
 
 -- What a line is sorted by, for each column but the name. Your price addon may
 -- have no price or no sale rate for an item (nil).
-local SORT_VALUES = {
+C.SORT_VALUES = {
 	price = function(entry) return ns.Prices.Sale(entry.link, entry.itemID) end,
 	rate = function(entry) return ns.Prices.SaleRate(entry.link) end,
 	amount = function(entry) return entry.count end,
@@ -586,7 +581,7 @@ local SORT_VALUES = {
 local function sortOrder()
 	local key, ascending = ns.db.sellSort, ns.db.sellSortAscending == true
 	if key == "name" then return key, ascending end
-	if not SORT_VALUES[key] or (key == "rate" and not hasRates()) then return "name", true end
+	if not C.SORT_VALUES[key] or (key == "rate" and not hasRates()) then return "name", true end
 	return key, ascending
 end
 
@@ -623,10 +618,10 @@ end
 
 -- How wide a column of a bag line is. The amount and the sale rate are only as
 -- wide as their names, so the one the list is sorted by is wider by its arrow.
-local COLUMN_WIDTHS = { price = PRICE_WIDTH, rate = RATE_WIDTH, amount = COUNT_WIDTH }
+C.COLUMN_WIDTHS = { price = C.PRICE_WIDTH, rate = C.RATE_WIDTH, amount = C.COUNT_WIDTH }
 local function columnWidth(key)
-	local width = COLUMN_WIDTHS[key]
-	if key ~= "price" and key == sortOrder() then width = width + ARROW_ROOM end
+	local width = C.COLUMN_WIDTHS[key]
+	if key ~= "price" and key == sortOrder() then width = width + C.ARROW_ROOM end
 	return width
 end
 
@@ -637,36 +632,29 @@ local function drawHeaders()
 	local sorted, ascending = sortOrder()
 	local rated = hasRates()
 	if headers.rate then headers.rate:SetShown(rated) end
-	local right = -(SCROLLBAR_ROOM + 8) -- a line's right edge, then its amount
+	local right = -(C.SCROLLBAR_ROOM + 8) -- a line's right edge, then its amount
 	for _, key in ipairs({ "amount", "rate", "price" }) do
 		local header = headers[key]
 		if header and (key ~= "rate" or rated) then
 			local width = columnWidth(key)
 			header:ClearAllPoints()
 			header:SetPoint("BOTTOMRIGHT", bagInset, "TOPRIGHT", right, 1)
-			header:SetSize(width, HEADER_HEIGHT)
-			right = right - width - COLUMN_GAP
+			header:SetSize(width, C.HEADER_HEIGHT)
+			right = right - width - C.COLUMN_GAP
 		end
 	end
 	-- The item's name has the rest of the line.
 	headers.name:ClearAllPoints()
-	headers.name:SetPoint("BOTTOMLEFT", bagInset, "TOPLEFT", INSET_PAD + 6, 1)
+	headers.name:SetPoint("BOTTOMLEFT", bagInset, "TOPLEFT", C.INSET_PAD + 6, 1)
 	headers.name:SetPoint("BOTTOMRIGHT", bagInset, "TOPRIGHT", right, 1)
-	headers.name:SetHeight(HEADER_HEIGHT)
+	headers.name:SetHeight(C.HEADER_HEIGHT)
 	for key, header in pairs(headers) do
 		local sorts = key == sorted
 		header.text:SetText(sorts and Color("heading", header.label) or header.label)
 		local arrow = header.arrow
 		arrow:SetShown(sorts)
 		if sorts then
-			if ascending then arrow:SetTexCoord(0, 1, 1, 0) else arrow:SetTexCoord(0, 1, 0, 1) end
-			arrow:ClearAllPoints()
-			local textWidth = header.text:GetStringWidth()
-			if key == "name" then
-				arrow:SetPoint("LEFT", header, "LEFT", textWidth + 3, 0)
-			else
-				arrow:SetPoint("RIGHT", header, "RIGHT", -textWidth - 3, 0)
-			end
+			ns.UI.PositionSortArrow(arrow, ascending, header, header.text:GetStringWidth(), key == "name")
 		end
 	end
 end
@@ -691,7 +679,7 @@ end
 local function shownLines()
 	local favorites, rest, hidden = {}, {}, {}
 	local key, ascending = sortOrder()
-	local read = SORT_VALUES[key]
+	local read = C.SORT_VALUES[key]
 	local values = read and {} or nil
 	for _, entry in ipairs(entries) do
 		if matches(entry) then
@@ -791,19 +779,19 @@ local function createBagRow(row)
 	row.highlight:SetAllPoints()
 	row.highlight:SetColorTexture(1, 1, 1, 0.08)
 	row.icon = row:CreateTexture(nil, "ARTWORK")
-	row.icon:SetSize(ICON_SIZE, ICON_SIZE)
+	row.icon:SetSize(C.ICON_SIZE, C.ICON_SIZE)
 	row.icon:SetPoint("LEFT", 6, 0)
 	row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) -- without the icon's own border
 	row.count = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	row.count:SetPoint("RIGHT", -8, 0)
-	row.count:SetWidth(COUNT_WIDTH)
+	row.count:SetWidth(C.COUNT_WIDTH)
 	row.count:SetJustifyH("RIGHT")
 	row.rate = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	row.rate:SetPoint("RIGHT", row.count, "LEFT", -COLUMN_GAP, 0)
-	row.rate:SetWidth(RATE_WIDTH)
+	row.rate:SetPoint("RIGHT", row.count, "LEFT", -C.COLUMN_GAP, 0)
+	row.rate:SetWidth(C.RATE_WIDTH)
 	row.rate:SetJustifyH("RIGHT")
 	row.price = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	row.price:SetWidth(PRICE_WIDTH)
+	row.price:SetWidth(C.PRICE_WIDTH)
 	row.price:SetJustifyH("RIGHT")
 	row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	row.text:SetJustifyH("LEFT")
@@ -830,7 +818,7 @@ end
 
 -- A favorite's star, to go before its name.
 local function favoriteMark()
-	if C_Texture.GetAtlasInfo(FAVORITE_ATLAS) then return format("|A:%s:14:14|a ", FAVORITE_ATLAS) end
+	if C_Texture.GetAtlasInfo(C.FAVORITE_ATLAS) then return format("|A:%s:14:14|a ", C.FAVORITE_ATLAS) end
 	return Color("heading", "* ")
 end
 
@@ -853,7 +841,7 @@ local function drawBag(row, data)
 	row.count:SetWidth(columnWidth("amount"))
 	row.rate:SetWidth(columnWidth("rate"))
 	row.price:ClearAllPoints()
-	row.price:SetPoint("RIGHT", rated and row.rate or row.count, "LEFT", -COLUMN_GAP, 0)
+	row.price:SetPoint("RIGHT", rated and row.rate or row.count, "LEFT", -C.COLUMN_GAP, 0)
 	row.text:ClearAllPoints()
 	if entry then
 		row.text:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
@@ -907,7 +895,7 @@ drawBags = function()
 		end
 	end
 	bagBox:SetDataProvider(CreateDataProvider(rows), ScrollBoxConstants.RetainScrollPosition)
-	emptyText:SetText(#entries == 0 and EMPTY_TEXT or NO_MATCH_TEXT)
+	emptyText:SetText(#entries == 0 and C.EMPTY_TEXT or C.NO_MATCH_TEXT)
 	emptyText:SetShown(#list + #hidden == 0)
 end
 
@@ -921,7 +909,7 @@ local function scan()
 	local after = selected and neighbor(selected.key)
 	entries, byKey = {}, {}
 	local unknown = false
-	for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or 4 do
+	for bag = 0, ns.Bags.MaxBagSlot() do
 		for slot = 1, C_Container.GetContainerNumSlots(bag) do
 			local info = C_Container.GetContainerItemInfo(bag, slot)
 			if info and info.itemID and info.hyperlink and not info.isBound then
@@ -965,9 +953,9 @@ local function scan()
 		updateTotals()
 	end
 	-- The game is still loading some items: look again shortly.
-	if unknown and scanTries < SCAN_TRIES then
+	if unknown and scanTries < C.SCAN_TRIES then
 		scanTries = scanTries + 1
-		C_Timer.After(SCAN_WAIT, function()
+		C_Timer.After(C.SCAN_WAIT, function()
 			if panel:IsVisible() and Search.IsOpen() then scan() end
 		end)
 	end
@@ -985,9 +973,9 @@ end
 -- Gives up on a post the auction house never answered, so Post comes back.
 -- Several of one item go up one at a time, and each one that does starts the wait again.
 local function watch(this)
-	C_Timer.After(POST_WAIT, function()
+	C_Timer.After(C.POST_WAIT, function()
 		if posting ~= this or this.confirming then return end
-		if this.seen and GetTime() - this.seen < POST_WAIT then return watch(this) end
+		if this.seen and GetTime() - this.seen < C.POST_WAIT then return watch(this) end
 		stopPosting()
 	end)
 end
@@ -1150,7 +1138,7 @@ end
 
 local function label(parent, text, y)
 	local fontString = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	fontString:SetPoint("TOPLEFT", PAD, y - 5)
+	fontString:SetPoint("TOPLEFT", C.PAD, y - 5)
 	fontString:SetText(text)
 	return fontString
 end
@@ -1158,25 +1146,16 @@ end
 local function coin(parent, box, name)
 	local fontString = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	fontString:SetPoint("LEFT", box, "RIGHT", 2, 0)
-	fontString:SetText(format("|TInterface\\MoneyFrame\\UI-%sIcon:%d:%d|t", name, COIN, COIN))
+	fontString:SetText(format("|TInterface\\MoneyFrame\\UI-%sIcon:%d:%d|t", name, C.COIN, C.COIN))
 	return fontString
 end
 
 local function scrollList(parent, y, rowHeight, rows, draw, width)
 	local inset = CreateFrame("Frame", nil, parent, "InsetFrameTemplate")
 	ns.StyleInset(inset)
-	inset:SetPoint("TOPLEFT", EDGE, y)
-	inset:SetSize(width - 2 * EDGE, rows * rowHeight + 2 * INSET_PAD)
-	local box = CreateFrame("Frame", nil, parent, "WowScrollBoxList")
-	box:SetPoint("TOPLEFT", inset, "TOPLEFT", INSET_PAD, -INSET_PAD)
-	box:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -SCROLLBAR_ROOM, INSET_PAD)
-	local bar = CreateFrame("EventFrame", nil, parent, "MinimalScrollBar")
-	bar:SetPoint("TOPLEFT", box, "TOPRIGHT", 6, 0)
-	bar:SetPoint("BOTTOMLEFT", box, "BOTTOMRIGHT", 6, 0)
-	local view = CreateScrollBoxListLinearView()
-	view:SetElementExtent(rowHeight)
-	view:SetElementInitializer("Button", draw)
-	ScrollUtil.InitScrollBoxListWithScrollBar(box, bar, view)
+	inset:SetPoint("TOPLEFT", C.EDGE, y)
+	inset:SetSize(width - 2 * C.EDGE, rows * rowHeight + 2 * C.INSET_PAD)
+	local box, bar = ns.UI.CreateScrollList(parent, rowHeight, draw, inset, C.INSET_PAD, C.INSET_PAD, C.INSET_PAD, C.SCROLLBAR_ROOM)
 	return box, inset, bar
 end
 
@@ -1188,13 +1167,7 @@ local function createHeader(key, label)
 	header.text = header:CreateFontString(nil, "OVERLAY", "GameFontHighlight") -- white; the sorted one turns gold
 	header.text:SetPoint(key == "name" and "LEFT" or "RIGHT")
 	header.label = label
-	header.arrow = header:CreateTexture(nil, "OVERLAY")
-	header.arrow:SetSize(SORT_ARROW_SIZE, SORT_ARROW_SIZE)
-	if C_Texture.GetAtlasInfo(SORT_ARROW_ATLAS) then
-		header.arrow:SetAtlas(SORT_ARROW_ATLAS)
-	else
-		header.arrow:SetTexture(SORT_ARROW_FILE)
-	end
+	header.arrow = ns.UI.CreateSortArrow(header)
 	header:SetScript("OnClick", function() setSort(key) end)
 	header:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -1215,9 +1188,9 @@ end
 local function createLists(width, y)
 	-- The search box: the bag list follows what's typed, a letter at a time.
 	searchBox = CreateFrame("EditBox", nil, body, "SearchBoxTemplate")
-	searchBox:SetPoint("TOPLEFT", EDGE + 6, y)
-	searchBox:SetPoint("RIGHT", -EDGE - 2, 0)
-	searchBox:SetHeight(SEARCH_HEIGHT)
+	searchBox:SetPoint("TOPLEFT", C.EDGE + 6, y)
+	searchBox:SetPoint("RIGHT", -C.EDGE - 2, 0)
+	searchBox:SetHeight(C.SEARCH_HEIGHT)
 	searchBox:SetAutoFocus(false)
 	searchBox:SetMaxLetters(40)
 	searchBox:SetFontObject("GameFontHighlight")
@@ -1228,8 +1201,8 @@ local function createLists(width, y)
 		filter = typed
 		drawBags()
 	end)
-	y = y - SEARCH_ROOM - HEADER_ROOM
-	bagBox, bagInset = scrollList(body, y, ROW_HEIGHT, BAG_ROWS, drawBag, width)
+	y = y - C.SEARCH_ROOM - C.HEADER_ROOM
+	bagBox, bagInset = scrollList(body, y, C.ROW_HEIGHT, C.BAG_ROWS, drawBag, width)
 	-- The columns' names, over the columns of a bag line (see drawHeaders).
 	createHeader("name", "Item")
 	createHeader("price", "Price")
@@ -1238,8 +1211,8 @@ local function createLists(width, y)
 	drawHeaders()
 	emptyText = body:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	emptyText:SetPoint("CENTER", bagInset, "CENTER")
-	emptyText:SetText(EMPTY_TEXT)
-	return y - BAG_HEIGHT - LIST_GAP
+	emptyText:SetText(C.EMPTY_TEXT)
+	return y - C.BAG_HEIGHT - C.LIST_GAP
 end
 
 -- The price, amount and duration, with the totals and the note under them,
@@ -1254,7 +1227,7 @@ local function createForm()
 	end
 	label(form, "Price", y)
 	goldBox = numberBox(form, 70, 7)
-	goldBox:SetPoint("TOPLEFT", PAD + LABEL_WIDTH, y)
+	goldBox:SetPoint("TOPLEFT", C.PAD + C.LABEL_WIDTH, y)
 	silverBox = numberBox(form, 30, 2)
 	silverBox:SetPoint("LEFT", coin(form, goldBox, "Gold"), "RIGHT", 10, 0)
 	local lastCoin = coin(form, silverBox, "Silver")
@@ -1265,11 +1238,11 @@ local function createForm()
 	end
 	eachText = form:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	eachText:SetPoint("LEFT", lastCoin, "RIGHT", 8, 0)
-	y = y - LINE
+	y = y - C.LINE
 
 	label(form, "Amount", y)
 	amountBox = numberBox(form, 70, 6)
-	amountBox:SetPoint("TOPLEFT", PAD + LABEL_WIDTH, y)
+	amountBox:SetPoint("TOPLEFT", C.PAD + C.LABEL_WIDTH, y)
 	ofText = form:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	ofText:SetPoint("LEFT", amountBox, "RIGHT", 8, 0)
 	local all = CreateFrame("Button", nil, form, "UIPanelButtonTemplate")
@@ -1280,7 +1253,7 @@ local function createForm()
 		if selected then amountBox:SetText(tostring(available)) end
 		updateTotals()
 	end)
-	y = y - LINE
+	y = y - C.LINE
 
 	-- Tab walks through the boxes, as on the game's own sell page.
 	local boxes = { goldBox, silverBox, copperBox or amountBox, copperBox and amountBox or nil }
@@ -1290,11 +1263,11 @@ local function createForm()
 	end
 
 	label(form, "Lasts", y)
-	for index, text in ipairs(DURATIONS) do
+	for index, text in ipairs(C.DURATIONS) do
 		local button = CreateFrame("Button", nil, form, "UIPanelButtonTemplate")
 		button:SetText(text)
 		button:SetSize(88, 22)
-		button:SetPoint("TOPLEFT", PAD + LABEL_WIDTH - 4 + (index - 1) * 92, y)
+		button:SetPoint("TOPLEFT", C.PAD + C.LABEL_WIDTH - 4 + (index - 1) * 92, y)
 		button:SetScript("OnClick", function()
 			ns.db.sellDuration = index
 			drawDurations()
@@ -1302,26 +1275,26 @@ local function createForm()
 		end)
 		durationButtons[index] = button
 	end
-	y = y - LINE - 2
+	y = y - C.LINE - 2
 
 	totalsText = form:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	totalsText:SetPoint("TOPLEFT", PAD, y)
-	totalsText:SetPoint("RIGHT", -PAD, 0)
+	totalsText:SetPoint("TOPLEFT", C.PAD, y)
+	totalsText:SetPoint("RIGHT", -C.PAD, 0)
 	totalsText:SetJustifyH("LEFT")
 	totalsText:SetJustifyV("TOP")
 	totalsText:SetWordWrap(false)
-	totalsText:SetHeight(NOTE_LINE) -- one line: the deposit, then what you get
-	y = y - NOTE_LINE - 2
+	totalsText:SetHeight(C.NOTE_LINE) -- one line: the deposit, then what you get
+	y = y - C.NOTE_LINE - 2
 	noteText = form:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	noteText:SetPoint("TOPLEFT", PAD, y)
-	noteText:SetPoint("RIGHT", -PAD, 0)
+	noteText:SetPoint("TOPLEFT", C.PAD, y)
+	noteText:SetPoint("RIGHT", -C.PAD, 0)
 	noteText:SetJustifyH("LEFT")
 	noteText:SetJustifyV("TOP")
 	noteText:SetWordWrap(false) -- every message is written to fit one line
-	noteText:SetHeight(NOTE_LINE)
+	noteText:SetHeight(C.NOTE_LINE)
 	-- At the end of that line while a price scan runs.
 	stopScanButton = ns.PricesTab.StopButton(form)
-	stopScanButton:SetPoint("TOPRIGHT", -PAD, y + 2)
+	stopScanButton:SetPoint("TOPRIGHT", -C.PAD, y + 2)
 end
 
 -- Post and Skip, along the bottom of `emb.form`.
@@ -1330,14 +1303,14 @@ local function createButtons()
 	skipButton = CreateFrame("Button", nil, form, "UIPanelButtonTemplate")
 	skipButton:SetText("Skip")
 	skipButton:SetSize(80, 24)
-	skipButton:SetPoint("BOTTOMRIGHT", -PAD, 10)
+	skipButton:SetPoint("BOTTOMRIGHT", -C.PAD, 10)
 	skipButton:SetScript("OnClick", function()
 		if selected then choose(neighbor(selected.key)) end
 	end)
 	postButton = CreateFrame("Button", nil, form, "UIPanelButtonTemplate")
 	postButton:SetText("Post")
 	postButton:SetHeight(24)
-	postButton:SetPoint("BOTTOMLEFT", PAD, 10)
+	postButton:SetPoint("BOTTOMLEFT", C.PAD, 10)
 	postButton:SetPoint("RIGHT", skipButton, "LEFT", -8, 0)
 	postButton:SetScript("OnClick", post)
 end
@@ -1367,7 +1340,7 @@ local function createEmbeddedExtras()
 	wrap:Hide()
 	local hdr = CreateFrame("Frame", nil, wrap)
 	hdr:SetPoint("TOPLEFT", 4, 0)
-	hdr:SetPoint("TOPRIGHT", -SCROLLBAR_ROOM, 0)
+	hdr:SetPoint("TOPRIGHT", -C.SCROLLBAR_ROOM, 0)
 	hdr:SetHeight(16)
 	local hPrice = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	hPrice:SetPoint("LEFT", 6, 0)
@@ -1389,15 +1362,7 @@ local function createEmbeddedExtras()
 	ns.StyleInset(inset)
 	inset:SetPoint("TOPLEFT", 0, -18)
 	inset:SetPoint("BOTTOMRIGHT", 0, 0)
-	local box = CreateFrame("Frame", nil, wrap, "WowScrollBoxList")
-	box:SetPoint("TOPLEFT", inset, "TOPLEFT", INSET_PAD, -INSET_PAD)
-	box:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -SCROLLBAR_ROOM, INSET_PAD)
-	local bar = CreateFrame("EventFrame", nil, wrap, "MinimalScrollBar")
-	bar:SetPoint("TOPLEFT", box, "TOPRIGHT", 6, 0)
-	bar:SetPoint("BOTTOMLEFT", box, "BOTTOMRIGHT", 6, 0)
-	local view = CreateScrollBoxListLinearView()
-	view:SetElementExtent(22)
-	view:SetElementInitializer("Button", function(row, data)
+	local box = ns.UI.CreateScrollList(wrap, 22, function(row, data)
 		if not row.price then
 			row.stripe = row:CreateTexture(nil, "BACKGROUND")
 			row.stripe:SetAllPoints()
@@ -1449,8 +1414,7 @@ local function createEmbeddedExtras()
 			tag = (tag ~= "" and (tag .. " · ") or "") .. Color("muted", "ilvl " .. data.itemLevel)
 		end
 		row.info:SetText(tag)
-	end)
-	ScrollUtil.InitScrollBoxListWithScrollBar(box, bar, view)
+	end, inset, C.INSET_PAD, C.INSET_PAD, C.INSET_PAD, C.SCROLLBAR_ROOM)
 	local empty = wrap:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	empty:SetPoint("CENTER", inset, "CENTER")
 	empty:SetText(Color("muted", "Current auctions appear here."))
@@ -1493,30 +1457,30 @@ local function applyLayout(width, embedded)
 	skipButton:ClearAllPoints()
 	if emb.embedded then
 		searchBox:SetPoint("TOPLEFT", 74, -36)
-		searchBox:SetSize(320, SEARCH_HEIGHT)
-		bagInset:SetPoint("TOPLEFT", EDGE, -80)
-		bagInset:SetPoint("BOTTOMLEFT", EDGE, 8)
+		searchBox:SetSize(320, C.SEARCH_HEIGHT)
+		bagInset:SetPoint("TOPLEFT", C.EDGE, -80)
+		bagInset:SetPoint("BOTTOMLEFT", C.EDGE, 8)
 		bagInset:SetWidth(388)
 		emb.form:SetPoint("TOPLEFT", 398, -62)
 		emb.form:SetPoint("TOPRIGHT", -4, -62)
 		emb.form:SetHeight(168)
-		skipButton:SetPoint("BOTTOMRIGHT", -PAD, 4)
-		postButton:SetPoint("BOTTOMLEFT", PAD, 4)
+		skipButton:SetPoint("BOTTOMRIGHT", -C.PAD, 4)
+		postButton:SetPoint("BOTTOMLEFT", C.PAD, 4)
 		postButton:SetPoint("RIGHT", skipButton, "LEFT", -8, 0)
 		emb.picked:Show()
 		emb.compWrap:Show()
 	else
-		local y = -TOP
-		searchBox:SetPoint("TOPLEFT", EDGE + 6, y)
-		searchBox:SetPoint("RIGHT", -EDGE - 2, 0)
-		searchBox:SetHeight(SEARCH_HEIGHT)
-		local insetY = y - SEARCH_ROOM - HEADER_ROOM
-		bagInset:SetPoint("TOPLEFT", EDGE, insetY)
-		bagInset:SetSize(w - 2 * EDGE, BAG_HEIGHT)
-		emb.form:SetPoint("TOPLEFT", 0, insetY - BAG_HEIGHT - LIST_GAP)
+		local y = -C.TOP
+		searchBox:SetPoint("TOPLEFT", C.EDGE + 6, y)
+		searchBox:SetPoint("RIGHT", -C.EDGE - 2, 0)
+		searchBox:SetHeight(C.SEARCH_HEIGHT)
+		local insetY = y - C.SEARCH_ROOM - C.HEADER_ROOM
+		bagInset:SetPoint("TOPLEFT", C.EDGE, insetY)
+		bagInset:SetSize(w - 2 * C.EDGE, C.BAG_HEIGHT)
+		emb.form:SetPoint("TOPLEFT", 0, insetY - C.BAG_HEIGHT - C.LIST_GAP)
 		emb.form:SetPoint("BOTTOMRIGHT", 0, 0)
-		skipButton:SetPoint("BOTTOMRIGHT", -PAD, 10)
-		postButton:SetPoint("BOTTOMLEFT", PAD, 10)
+		skipButton:SetPoint("BOTTOMRIGHT", -C.PAD, 10)
+		postButton:SetPoint("BOTTOMLEFT", C.PAD, 10)
 		postButton:SetPoint("RIGHT", skipButton, "LEFT", -8, 0)
 		emb.picked:Hide()
 		emb.compWrap:Hide()
@@ -1538,24 +1502,24 @@ function Sell.Attach(parent, width, _, embedded)
 		away = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 		away:SetPoint("CENTER")
 		away:SetWidth(emb.compactWidth - 80)
-		away:SetText(AWAY_TEXT)
+		away:SetText(C.AWAY_TEXT)
 		body = CreateFrame("Frame", nil, panel)
 		body:SetAllPoints()
-		createLists(emb.compactWidth, -TOP)
+		createLists(emb.compactWidth, -C.TOP)
 		createForm()
 		createButtons()
 		createEmbeddedExtras()
 
 		-- Never chosen here: the game's own choice, so filling in the game's sell page
 		-- doesn't change what you set there.
-		if not DURATIONS[ns.db.sellDuration] then
+		if not C.DURATIONS[ns.db.sellDuration] then
 			local own = tonumber(GetCVar("auctionHouseDurationDropdown"))
-			ns.db.sellDuration = DURATIONS[own] and own or 2
+			ns.db.sellDuration = C.DURATIONS[own] and own or 2
 		end
 		drawDurations()
 		panel:SetScript("OnShow", refresh)
 		panel:SetScript("OnHide", function()
-			Search.Drop(OWNER)
+			Search.Drop(C.OWNER)
 			GameTooltip:Hide()
 		end)
 	else

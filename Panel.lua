@@ -10,7 +10,8 @@ local Color, Money, Item = ns.Color, ns.Format.Money, ns.Format.Item
 local format = string.format
 
 -- Auctionator prices this many days old or older show in red.
-local STALE_DAYS = 3
+local C = {}
+C.STALE_DAYS = 3
 
 -- The model on screen (Results.lua matches crafts against it), or nil.
 Panel.current = nil
@@ -24,13 +25,13 @@ local crafts, craftsKey = 1, nil
 -- The multi-craft batch currently running (from Results.lua): persists across
 -- recipe switches so switching away and back restores the remaining count.
 local activeBatch = { recipeID = nil, left = 0, at = 0 }
-local ACTIVE_GRACE = 5
+C.ACTIVE_GRACE = 5
 
 local function activeCraftCount(recipeID)
 	if not (recipeID and activeBatch.recipeID == recipeID and activeBatch.left > 0) then return end
 	local recasts = C_TradeSkillUI and C_TradeSkillUI.GetRemainingRecasts and C_TradeSkillUI.GetRemainingRecasts() or 0
 	local casting = UnitCastingInfo and UnitCastingInfo("player") ~= nil
-	if recasts > 0 or casting or (GetTime() - activeBatch.at < ACTIVE_GRACE) then
+	if recasts > 0 or casting or (GetTime() - activeBatch.at < C.ACTIVE_GRACE) then
 		return activeBatch.left
 	end
 	activeBatch.recipeID, activeBatch.left = nil, 0
@@ -93,11 +94,11 @@ local function createRowButton()
 end
 
 -- A row's cart button, left of its amount: shops for what the row is short of.
-local CART_SIZE = 16
-local CART_GAP = 6
+C.CART_SIZE = 16
+C.CART_GAP = 6
 local function createCartButton()
 	local button = CreateFrame("Button", nil, frame)
-	button:SetSize(CART_SIZE, CART_SIZE)
+	button:SetSize(C.CART_SIZE, C.CART_SIZE)
 	button:SetFrameLevel(frame:GetFrameLevel() + 4)
 	if C_Texture.GetAtlasInfo("Perks-ShoppingCart") then
 		button:SetNormalAtlas("Perks-ShoppingCart")
@@ -146,7 +147,7 @@ local function addRow(left, right, font, onClick, tooltip, cart)
 	local hasAmount = right ~= nil and right ~= ""
 	local reserved = hasAmount and (row.right:GetStringWidth() + 8)
 		or (rowCount == 1 and (Layout.GEAR_SPACE + ns.BestCraftsList.HeaderSpace()) or 0)
-	if cart then reserved = reserved + CART_SIZE + CART_GAP end
+	if cart then reserved = reserved + C.CART_SIZE + C.CART_GAP end
 	row.left:SetWidth(Layout.WIDTH - 2 * Layout.PAD_SIDE - reserved)
 	row.left:SetWordWrap(not hasAmount)
 
@@ -172,7 +173,7 @@ local function addRow(left, right, font, onClick, tooltip, cart)
 	if cart then
 		row.cart = row.cart or createCartButton()
 		row.cart:ClearAllPoints()
-		row.cart:SetPoint("RIGHT", frame, "TOPRIGHT", -Layout.PAD_SIDE - row.right:GetStringWidth() - CART_GAP,
+		row.cart:SetPoint("RIGHT", frame, "TOPRIGHT", -Layout.PAD_SIDE - row.right:GetStringWidth() - C.CART_GAP,
 			y - height / 2 + 1)
 		row.cart.onClick, row.cart.tooltip = cart.onClick, cart.tooltip
 		row.cart:Show()
@@ -184,7 +185,7 @@ end
 
 -- One Blizzard-style button across a row (the shopping list's), left-aligned.
 -- `onClick(mouseButton, button)` and `tooltip(GameTooltip)` as for addRow.
-local BUTTON_HEIGHT = 22
+C.BUTTON_HEIGHT = 22
 local rowButton, rowButtonUsed
 local function addButton(text, onClick, tooltip)
 	if not rowButton then
@@ -200,13 +201,13 @@ local function addButton(text, onClick, tooltip)
 		rowButton:SetScript("OnLeave", GameTooltip_Hide)
 	end
 	rowButton:SetText(text)
-	rowButton:SetSize(rowButton:GetFontString():GetUnboundedStringWidth() + 32, BUTTON_HEIGHT)
+	rowButton:SetSize(rowButton:GetFontString():GetUnboundedStringWidth() + 32, C.BUTTON_HEIGHT)
 	rowButton:ClearAllPoints()
 	rowButton:SetPoint("TOPLEFT", frame, "TOPLEFT", Layout.PAD_SIDE - 2, -Layout.PAD_TOP - contentHeight)
 	rowButton.onClick, rowButton.tooltip = onClick, tooltip
 	rowButton:Show()
 	rowButtonUsed = true
-	contentHeight = contentHeight + BUTTON_HEIGHT + 2
+	contentHeight = contentHeight + C.BUTTON_HEIGHT + 2
 end
 
 -- The Craft button, at the right of the shopping list button's row: starts the
@@ -215,8 +216,8 @@ local craftButton, craftButtonUsed
 -- The Max button, left of it: starts as many crafts as your materials make, as
 -- the game's Create All button does, and fills in the Crafts box.
 local maxButton
-local MAX_GAP = 4       -- between it and the Craft button
-local MAX_PADDING = 24  -- its width past its text
+C.MAX_GAP = 4       -- between it and the Craft button
+C.MAX_PADDING = 24  -- its width past its text
 local craftsBox, setCrafts
 
 -- Its text and whether it can be clicked follow the game's Create button and
@@ -231,7 +232,7 @@ local function updateCraftButton()
 	-- Max says how many that is: "Max 30".
 	local all = ns.Blizzard.CreateAllCount()
 	maxButton:SetText(all and format("Max %d", all) or "Max")
-	maxButton:SetWidth(maxButton:GetFontString():GetUnboundedStringWidth() + MAX_PADDING)
+	maxButton:SetWidth(maxButton:GetFontString():GetUnboundedStringWidth() + C.MAX_PADDING)
 	maxButton:SetEnabled(all ~= nil)
 end
 
@@ -271,7 +272,7 @@ local function addCraftButton(top)
 	if not craftButton then
 		craftButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
 		craftButton:SetFrameLevel(frame:GetFrameLevel() + 2)
-		craftButton:SetHeight(BUTTON_HEIGHT)
+		craftButton:SetHeight(C.BUTTON_HEIGHT)
 		craftButton:SetMotionScriptsWhileDisabled(true)
 		craftButton:SetScript("OnClick", function()
 			GameTooltip:Hide()
@@ -281,9 +282,9 @@ local function addCraftButton(top)
 		craftButton:SetScript("OnLeave", GameTooltip_Hide)
 		maxButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
 		maxButton:SetFrameLevel(frame:GetFrameLevel() + 2)
-		maxButton:SetHeight(BUTTON_HEIGHT)
+		maxButton:SetHeight(C.BUTTON_HEIGHT)
 		maxButton:SetMotionScriptsWhileDisabled(true)
-		maxButton:SetPoint("RIGHT", craftButton, "LEFT", -MAX_GAP, 0)
+		maxButton:SetPoint("RIGHT", craftButton, "LEFT", -C.MAX_GAP, 0)
 		maxButton:SetScript("OnClick", function()
 			GameTooltip:Hide()
 			local all = ns.Blizzard.CreateAllCount()
@@ -305,10 +306,10 @@ end
 
 -- A little extra space that sets the next row apart.
 -- The crafting strategy dropdown, on a row of its own with a label.
-local STRATEGY_WIDTH = 140
-local CONCENTRATION_WIDTH = 165 -- the concentration strategy's: its names are longer
-local IDLE_ALPHA = 0.45 -- how faded a dropdown is while it changes nothing for what's open
-local DROPDOWN_HEIGHT = 24
+C.STRATEGY_WIDTH = 140
+C.CONCENTRATION_WIDTH = 165 -- the concentration strategy's: its names are longer
+C.IDLE_ALPHA = 0.45 -- how faded a dropdown is while it changes nothing for what's open
+C.DROPDOWN_HEIGHT = 24
 
 -- The panel's dropdowns, by name, made the first time they're needed, and the
 -- ones this drawing shows (the rest are hidden after it).
@@ -320,7 +321,7 @@ local function addDropdownRow(name, label, make)
 	local dropdown = dropdowns[name]
 	if not dropdown then
 		dropdown = CreateFrame("DropdownButton", nil, frame, "WowStyle1DropdownTemplate")
-		dropdown:SetWidth(STRATEGY_WIDTH)
+		dropdown:SetWidth(C.STRATEGY_WIDTH)
 		dropdown:SetFrameLevel(frame:GetFrameLevel() + 2)
 		make(dropdown)
 		dropdown:HookScript("OnLeave", GameTooltip_Hide)
@@ -329,11 +330,11 @@ local function addDropdownRow(name, label, make)
 	local top = -Layout.PAD_TOP - contentHeight
 	local row = addRow(label)
 	row.left:ClearAllPoints()
-	row.left:SetPoint("LEFT", frame, "TOPLEFT", Layout.PAD_SIDE, top - DROPDOWN_HEIGHT / 2)
+	row.left:SetPoint("LEFT", frame, "TOPLEFT", Layout.PAD_SIDE, top - C.DROPDOWN_HEIGHT / 2)
 	contentHeight = contentHeight - math.max(Layout.LINE_HEIGHT, math.ceil(row.left:GetStringHeight()) + 3)
-		+ DROPDOWN_HEIGHT + 2
+		+ C.DROPDOWN_HEIGHT + 2
 	dropdown:ClearAllPoints()
-	dropdown:SetPoint("RIGHT", frame, "TOPRIGHT", -Layout.PAD_SIDE + 2, top - DROPDOWN_HEIGHT / 2)
+	dropdown:SetPoint("RIGHT", frame, "TOPRIGHT", -Layout.PAD_SIDE + 2, top - C.DROPDOWN_HEIGHT / 2)
 	dropdown:GenerateMenu()
 	dropdown:Show()
 	dropdownsUsed[name] = true
@@ -391,10 +392,10 @@ local function addConcentrationDropdown(idleNote)
 	local title = ns.CONCENTRATION_STRATEGY_TITLE
 	addChoiceRow("concentration", idleNote and Color("muted", title) or title, "concentrationStrategy", title,
 		ns.CONCENTRATION_STRATEGIES, "Also under the Patron tab's list and in the options.", ns.CONCENTRATION_STRATEGY_TIP,
-		CONCENTRATION_WIDTH)
+		C.CONCENTRATION_WIDTH)
 	local dropdown = dropdowns.concentration
 	dropdown.idleNote = idleNote
-	dropdown:SetAlpha(idleNote and IDLE_ALPHA or 1)
+	dropdown:SetAlpha(idleNote and C.IDLE_ALPHA or 1)
 end
 
 -- On a crafting order: Order materials, and with a minimum quality, Reach the
@@ -411,10 +412,10 @@ end
 
 -- The Crafts box, on a row of its own with a label: the crafting page's profit,
 -- materials and shopping list button are for the number typed in it.
-local CRAFTS_BOX_WIDTH, CRAFTS_BOX_HEIGHT = 44, 20
-local CRAFTS_ROW = 24
-local CRAFTS_STEP_SIZE = 22
-local CRAFTS_SHIFT_STEP = 10
+C.CRAFTS_BOX_WIDTH, C.CRAFTS_BOX_HEIGHT = 44, 20
+C.CRAFTS_ROW = 24
+C.CRAFTS_STEP_SIZE = 22
+C.CRAFTS_SHIFT_STEP = 10
 local craftsBoxUsed, craftsDec, craftsInc, queueButton
 
 local function updateQueueButton()
@@ -427,7 +428,7 @@ end
 
 local function createQueueButton()
 	local btn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-	btn:SetHeight(CRAFTS_BOX_HEIGHT)
+	btn:SetHeight(C.CRAFTS_BOX_HEIGHT)
 	btn:SetFrameLevel(frame:GetFrameLevel() + 3)
 	btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	btn:SetScript("OnClick", function(_, mouseButton)
@@ -478,12 +479,12 @@ end
 
 local function stepCrafts(delta)
 	if craftsBox then craftsBox:ClearFocus() end
-	setCrafts(crafts + delta * (IsShiftKeyDown() and CRAFTS_SHIFT_STEP or 1))
+	setCrafts(crafts + delta * (IsShiftKeyDown() and C.CRAFTS_SHIFT_STEP or 1))
 end
 
 local function createStepButton(direction, texturePrefix, title, stepDesc)
 	local btn = CreateFrame("Button", nil, frame)
-	btn:SetSize(CRAFTS_STEP_SIZE, CRAFTS_STEP_SIZE)
+	btn:SetSize(C.CRAFTS_STEP_SIZE, C.CRAFTS_STEP_SIZE)
 	btn:SetFrameLevel(frame:GetFrameLevel() + 3)
 	btn:SetNormalTexture("Interface\\Buttons\\" .. texturePrefix .. "-Up")
 	btn:SetPushedTexture("Interface\\Buttons\\" .. texturePrefix .. "-Down")
@@ -505,7 +506,7 @@ end
 
 local function createCraftsBox()
 	local box = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
-	box:SetSize(CRAFTS_BOX_WIDTH, CRAFTS_BOX_HEIGHT)
+	box:SetSize(C.CRAFTS_BOX_WIDTH, C.CRAFTS_BOX_HEIGHT)
 	box:SetFrameLevel(frame:GetFrameLevel() + 3)
 	box:SetAutoFocus(false)
 	box:SetNumeric(true)
@@ -545,10 +546,10 @@ local function addCraftsRow()
 	local top = -Layout.PAD_TOP - contentHeight
 	local row = addRow("Crafts")
 	row.left:ClearAllPoints()
-	row.left:SetPoint("LEFT", frame, "TOPLEFT", Layout.PAD_SIDE, top - CRAFTS_ROW / 2)
-	contentHeight = contentHeight - math.max(Layout.LINE_HEIGHT, math.ceil(row.left:GetStringHeight()) + 3) + CRAFTS_ROW
+	row.left:SetPoint("LEFT", frame, "TOPLEFT", Layout.PAD_SIDE, top - C.CRAFTS_ROW / 2)
+	contentHeight = contentHeight - math.max(Layout.LINE_HEIGHT, math.ceil(row.left:GetStringHeight()) + 3) + C.CRAFTS_ROW
 	craftsInc:ClearAllPoints()
-	craftsInc:SetPoint("RIGHT", frame, "TOPRIGHT", -Layout.PAD_SIDE + 2, top - CRAFTS_ROW / 2)
+	craftsInc:SetPoint("RIGHT", frame, "TOPRIGHT", -Layout.PAD_SIDE + 2, top - C.CRAFTS_ROW / 2)
 	craftsBox:ClearAllPoints()
 	craftsBox:SetPoint("RIGHT", craftsInc, "LEFT", -4, 0)
 	craftsDec:ClearAllPoints()
@@ -573,7 +574,7 @@ end
 
 -- The panel's checkboxes, by the setting they turn on and off, made the first
 -- time they're needed, and the ones this drawing shows (the rest are hidden after it).
-local CHECK_ROW, CHECK_SIZE = 24, 22
+C.CHECK_ROW, C.CHECK_SIZE = 24, 22
 local checks, checksUsed = {}, {}
 
 -- A row with a checkbox for the setting `key` and `label` after it.
@@ -582,7 +583,7 @@ local function addCheckRow(key, label, tooltip)
 	local check = checks[key]
 	if not check then
 		check = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
-		check:SetSize(CHECK_SIZE, CHECK_SIZE)
+		check:SetSize(C.CHECK_SIZE, C.CHECK_SIZE)
 		check:SetFrameLevel(frame:GetFrameLevel() + 3)
 		check:SetScript("OnClick", function(self) ns.Options.Set(key, self:GetChecked() == true) end)
 		check:SetScript("OnEnter", function(self)
@@ -596,11 +597,11 @@ local function addCheckRow(key, label, tooltip)
 	local top = -Layout.PAD_TOP - contentHeight
 	local row = addRow(label)
 	row.left:ClearAllPoints()
-	row.left:SetPoint("LEFT", frame, "TOPLEFT", Layout.PAD_SIDE + CHECK_SIZE, top - CHECK_ROW / 2)
-	row.left:SetWidth(Layout.WIDTH - 2 * Layout.PAD_SIDE - CHECK_SIZE)
-	contentHeight = contentHeight - math.max(Layout.LINE_HEIGHT, math.ceil(row.left:GetStringHeight()) + 3) + CHECK_ROW
+	row.left:SetPoint("LEFT", frame, "TOPLEFT", Layout.PAD_SIDE + C.CHECK_SIZE, top - C.CHECK_ROW / 2)
+	row.left:SetWidth(Layout.WIDTH - 2 * Layout.PAD_SIDE - C.CHECK_SIZE)
+	contentHeight = contentHeight - math.max(Layout.LINE_HEIGHT, math.ceil(row.left:GetStringHeight()) + 3) + C.CHECK_ROW
 	check:ClearAllPoints()
-	check:SetPoint("LEFT", frame, "TOPLEFT", Layout.PAD_SIDE - 4, top - CHECK_ROW / 2)
+	check:SetPoint("LEFT", frame, "TOPLEFT", Layout.PAD_SIDE - 4, top - C.CHECK_ROW / 2)
 	check:SetChecked(ns.db[key] == true)
 	-- The label is clickable too, like Blizzard's.
 	check:SetHitRectInsets(0, -(row.left:GetStringWidth() + 2), 0, 0)
@@ -651,19 +652,19 @@ end
 -- Decoration: tinted bands behind rows, fading lines, the header
 ---------------------------------------------------------------------------
 
-local WHITE = "Interface\\Buttons\\WHITE8X8"
-local GOLD = { 1, 0.82, 0 }
-local PROFIT_TINT, LOSS_TINT = { 0.2, 0.9, 0.3 }, { 1, 0.3, 0.3 }
-local EDGE = 4          -- the frame's border: decoration stays inside it
-local BOX_INSET = 6     -- panel edge to a box around rows
-local HERO_PAD = 6      -- inside the box around the profit, above and below
-local ICON = 36         -- the crafted item's icon in the header
-local HEADER_HEIGHT = ICON + 8
+C.WHITE = "Interface\\Buttons\\WHITE8X8"
+C.GOLD = { 1, 0.82, 0 }
+C.PROFIT_TINT, C.LOSS_TINT = { 0.2, 0.9, 0.3 }, { 1, 0.3, 0.3 }
+C.EDGE = 4          -- the frame's border: decoration stays inside it
+C.BOX_INSET = 6     -- panel edge to a box around rows
+C.HERO_PAD = 6      -- inside the box around the profit, above and below
+C.ICON = 36         -- the crafted item's icon in the header
+C.HEADER_HEIGHT = C.ICON + 8
 
 -- Colors a texture from one color at its left (or bottom) to another at its
 -- right (or top). Guarded: how the game takes a gradient differs between versions.
 local function gradient(texture, orientation, from, fromAlpha, to, toAlpha)
-	texture:SetTexture(WHITE)
+	texture:SetTexture(C.WHITE)
 	local ok = pcall(function()
 		texture:SetGradient(orientation, CreateColor(from[1], from[2], from[3], fromAlpha),
 			CreateColor(to[1], to[2], to[3], toAlpha))
@@ -701,7 +702,7 @@ local function addRule(inset)
 		line = frame:CreateTexture(nil, "ARTWORK")
 		dividers[dividerCount] = line
 	end
-	gradient(line, "HORIZONTAL", GOLD, 0.7, GOLD, 0)
+	gradient(line, "HORIZONTAL", C.GOLD, 0.7, C.GOLD, 0)
 	local y = -Layout.PAD_TOP - contentHeight
 	line:ClearAllPoints()
 	line:SetPoint("TOPLEFT", inset, y)
@@ -722,15 +723,15 @@ end
 -- A faint stripe behind the row that was just added at "top": every other line
 -- of a list, so amounts are easy to follow across.
 local function stripe(top)
-	local band = addBand(top - 2, contentHeight - top, BOX_INSET)
+	local band = addBand(top - 2, contentHeight - top, C.BOX_INSET)
 	gradient(band, "HORIZONTAL", { 1, 1, 1 }, 0.05, { 1, 1, 1 }, 0.05)
 end
 
 -- A red tint behind the row that was just added at "top": a material you're
 -- short of. It fades out to the right, under the amount.
 local function shortTint(top)
-	local band = addBand(top - 2, contentHeight - top, BOX_INSET)
-	gradient(band, "HORIZONTAL", LOSS_TINT, 0.28, LOSS_TINT, 0.04)
+	local band = addBand(top - 2, contentHeight - top, C.BOX_INSET)
+	gradient(band, "HORIZONTAL", C.LOSS_TINT, 0.28, C.LOSS_TINT, 0.04)
 end
 
 local header
@@ -738,18 +739,18 @@ local header
 local function createHeader()
 	header = {}
 	header.band = frame:CreateTexture(nil, "BORDER")
-	header.band:SetPoint("TOPLEFT", EDGE, -EDGE)
-	header.band:SetPoint("TOPRIGHT", -EDGE, -EDGE)
-	header.band:SetHeight(Layout.PAD_TOP + HEADER_HEIGHT - EDGE)
-	gradient(header.band, "VERTICAL", GOLD, 0.02, GOLD, 0.2)
+	header.band:SetPoint("TOPLEFT", C.EDGE, -C.EDGE)
+	header.band:SetPoint("TOPRIGHT", -C.EDGE, -C.EDGE)
+	header.band:SetHeight(Layout.PAD_TOP + C.HEADER_HEIGHT - C.EDGE)
+	gradient(header.band, "VERTICAL", C.GOLD, 0.02, C.GOLD, 0.2)
 	header.line = frame:CreateTexture(nil, "ARTWORK")
 	header.line:SetPoint("TOPLEFT", header.band, "BOTTOMLEFT")
 	header.line:SetPoint("TOPRIGHT", header.band, "BOTTOMRIGHT")
 	PixelUtil.SetHeight(header.line, 1, 1)
-	gradient(header.line, "HORIZONTAL", GOLD, 0.8, GOLD, 0.1)
+	gradient(header.line, "HORIZONTAL", C.GOLD, 0.8, C.GOLD, 0.1)
 
 	local icon = CreateFrame("Button", nil, frame)
-	icon:SetSize(ICON, ICON)
+	icon:SetSize(C.ICON, C.ICON)
 	icon:SetPoint("TOPLEFT", Layout.PAD_SIDE, -Layout.PAD_TOP)
 	icon:SetFrameLevel(frame:GetFrameLevel() + 2)
 	-- A rim in the item's rarity color, then the icon without its own border.
@@ -812,16 +813,14 @@ local function drawHeader(model, sub, link)
 		icon.rim:SetColorTexture(0.5, 0.5, 0.5, 1)
 	end
 	-- Room for the options button and the Ledger button at its right.
-	header.title:SetWidth(Layout.WIDTH - 2 * Layout.PAD_SIDE - ICON - 10 - Layout.GEAR_SPACE
+	header.title:SetWidth(Layout.WIDTH - 2 * Layout.PAD_SIDE - C.ICON - 10 - Layout.GEAR_SPACE
 		- ns.BestCraftsList.HeaderSpace())
 	header.title:SetText(model.title)
 	header.sub:SetText(sub or "")
-	contentHeight = contentHeight + HEADER_HEIGHT
+	contentHeight = contentHeight + C.HEADER_HEIGHT
 end
 
-local function signedMoney(amount)
-	return Color(ns.AmountColor(amount), (amount > 0 and "+" or "") .. Money(amount))
-end
+local signedMoney = ns.Format.SignedMoney
 
 ---------------------------------------------------------------------------
 -- Sections
@@ -877,9 +876,9 @@ local trail = {}
 -- a moment to open, and until then the panel still draws the recipe you left.
 -- headingCrafts is what its Crafts box starts on when it shows.
 local headingTo, headingUntil, headingCrafts = nil, 0, 1
-local HEADING_SECONDS = 3
-local BACK_ICON = "|TInterface\\Buttons\\UI-SpellbookIcon-PrevPage-Up:18|t"
-local CANT_OPEN = "Couldn't open the profession that makes %s right now."
+C.HEADING_SECONDS = 3
+C.BACK_ICON = "|TInterface\\Buttons\\UI-SpellbookIcon-PrevPage-Up:18|t"
+C.CANT_OPEN = "Couldn't open the profession that makes %s right now."
 
 -- How many crafts of its recipe make what you're short of a material for the
 -- crafts the panel shows: one when you have enough.
@@ -901,11 +900,11 @@ local function openCrafted(model, material)
 			crafts = count }
 	local cover = craftsToCover(material, recipe)
 	if not ns.Blizzard.OpenRecipe(recipe.recipeID, recipe.professionID) then
-		ns.Shopping.Say(format(CANT_OPEN, recipe.name or "it"))
+		ns.Shopping.Say(format(C.CANT_OPEN, recipe.name or "it"))
 		return
 	end
 	if from then trail[#trail + 1] = from end
-	headingTo, headingUntil, headingCrafts = recipe.recipeID, GetTime() + HEADING_SECONDS, cover
+	headingTo, headingUntil, headingCrafts = recipe.recipeID, GetTime() + C.HEADING_SECONDS, cover
 end
 
 -- The Back row's click: shows the recipe you last came from again.
@@ -914,10 +913,10 @@ local function goBack()
 	if not to then return end
 	GameTooltip:Hide()
 	if ns.Blizzard.OpenRecipe(to.recipeID, to.professionID) then
-		headingTo, headingUntil, headingCrafts = to.recipeID, GetTime() + HEADING_SECONDS, to.crafts or 1
+		headingTo, headingUntil, headingCrafts = to.recipeID, GetTime() + C.HEADING_SECONDS, to.crafts or 1
 	else
 		trail[#trail + 1] = to
-		ns.Shopping.Say(format(CANT_OPEN, to.name or "it"))
+		ns.Shopping.Say(format(C.CANT_OPEN, to.name or "it"))
 	end
 	Panel.Refresh()
 end
@@ -945,7 +944,7 @@ local function drawBack(model)
 	if not to then return end
 	local name = to.name or "the recipe"
 	addGap()
-	addRow(BACK_ICON .. " Back to " .. Color("heading", name), nil, nil, goBack, function(tip)
+	addRow(C.BACK_ICON .. " Back to " .. Color("heading", name), nil, nil, goBack, function(tip)
 		tip:SetText("Back to " .. name)
 		tip:AddLine("The recipe you clicked this material on.", 1, 1, 1, true)
 	end)
@@ -953,13 +952,13 @@ end
 
 -- A material in your bank, where crafting doesn't take it from there: the mark
 -- after its count, and under the materials.
-local BANK_ICON = "|TInterface\\Minimap\\Tracking\\Banker:14|t"
-local VENDOR_ICON = "|TInterface\\GossipFrame\\VendorGossipIcon:14|t"
-local AH_ICON = "|TInterface\\Minimap\\Tracking\\Auctioneer:14|t"
+C.BANK_ICON = ns.IconMarkup(ns.ICONS.BANK, 14)
+C.VENDOR_ICON = ns.IconMarkup(ns.ICONS.VENDOR, 14)
+C.AH_ICON = ns.IconMarkup(ns.ICONS.AH, 14)
 
 local function sourceIcon(from)
-	if from == "vendor" then return VENDOR_ICON end
-	if from == "tsm" or from == "saved" or from == "auctionator" or from == "own" then return AH_ICON end
+	if from == "vendor" then return C.VENDOR_ICON end
+	if from == "tsm" or from == "saved" or from == "auctionator" or from == "own" then return C.AH_ICON end
 end
 
 -- How many of a material crafting can take right now, and how many more are in
@@ -988,7 +987,7 @@ local function materialTooltip(model, material, canCycle)
 			local prefix = icon and (icon .. " ") or ""
 			local age = ns.Prices.MaterialAge(material.itemID)
 			if age ~= nil then
-				local stale = age == false or age >= STALE_DAYS
+				local stale = age == false or age >= C.STALE_DAYS
 				tip:AddLine(" ")
 				tip:AddLine(prefix .. Color(stale and "warning" or "muted",
 					(sourceLabel or "Auctionator") .. " price seen " .. ns.Prices.AgeText(age)))
@@ -1012,7 +1011,7 @@ local function materialTooltip(model, material, canCycle)
 		local bags, banked = onHand(material)
 		if banked > 0 then
 			tip:AddLine(" ")
-			tip:AddLine(format("%s %d in your bank, %d in your bags.", BANK_ICON, banked, bags), 1, 1, 1, true)
+			tip:AddLine(format("%s %d in your bank, %d in your bags.", C.BANK_ICON, banked, bags), 1, 1, 1, true)
 			if bags < material.qty * count then
 				tip:AddLine("Crafting only takes what's in your bags: take them out of the bank first.",
 					0.53, 0.53, 0.53, true)
@@ -1125,9 +1124,9 @@ local function drawActions(model)
 	if model.kind == "craft" and ns.Blizzard.ShowsCreate() then
 		if contentHeight == before then
 			addGap()
-			contentHeight = contentHeight + BUTTON_HEIGHT + 2
+			contentHeight = contentHeight + C.BUTTON_HEIGHT + 2
 		end
-		addCraftButton(contentHeight - BUTTON_HEIGHT - 2)
+		addCraftButton(contentHeight - C.BUTTON_HEIGHT - 2)
 	end
 end
 
@@ -1157,7 +1156,7 @@ local function drawMaterials(model)
 				local _, source = ns.Prices.MaterialFrom(material.itemID)
 				from = source
 			end
-			local icon = sourceIcon(from) or (ns.Prices.BuysAtVendor(material.itemID) and VENDOR_ICON or nil)
+			local icon = sourceIcon(from) or (ns.Prices.BuysAtVendor(material.itemID) and C.VENDOR_ICON or nil)
 			if icon then tag = tag .. "  " .. icon end
 		end
 		-- Click cycles qualities, or opens the recipe of a material you craft
@@ -1190,7 +1189,7 @@ local function drawMaterials(model)
 		local top = contentHeight
 		local short = owned < need
 		local countText = Color(short and "loss" or have < need and "missing" or "good", format("%d/%d", have, need))
-		if inBank then countText = countText .. " " .. BANK_ICON .. Color("missing", tostring(banked)) end
+		if inBank then countText = countText .. " " .. C.BANK_ICON .. Color("missing", tostring(banked)) end
 		local name = Item(material.itemID, need):gsub("^%d+x", countText, 1)
 		addRow(name .. tag, amount, nil, onClick, tooltip, cart)
 		if short then
@@ -1209,7 +1208,7 @@ local function drawMaterials(model)
 		end
 	end
 	if fetch then
-		addRow(Color("missing", BANK_ICON .. " In your bank: take them out to craft."))
+		addRow(Color("missing", C.BANK_ICON .. " In your bank: take them out to craft."))
 	end
 	drawActions(model)
 end
@@ -1290,7 +1289,7 @@ local function priceAgeText(model)
 	if oldest == nil then return "" end
 	if oldest == 0 then return ", seen today" end
 	local text = ", oldest " .. ns.Prices.AgeText(oldest)
-	if oldest == false or oldest >= STALE_DAYS then return "|r" .. Color("warning", text), true end
+	if oldest == false or oldest >= C.STALE_DAYS then return "|r" .. Color("warning", text), true end
 	return text
 end
 
@@ -1311,7 +1310,7 @@ local function drawHeadline(model)
 	if model.isProcessing then
 		addGap()
 		local top = contentHeight
-		contentHeight = contentHeight + HERO_PAD
+		contentHeight = contentHeight + C.HERO_PAD
 		addCraftsRow()
 		local times = count > 1 and (" " .. Color("muted", "x" .. count)) or ""
 		local summary = ns.SessionLog and ns.SessionLog.RecipeSummary and ns.SessionLog.RecipeSummary(model.recipeID)
@@ -1324,17 +1323,17 @@ local function drawHeadline(model)
 				Money(summary.cost or 0), Money(summary.value or 0))))
 			local share = ns.Format.ReturnShare(amount, summary.cost)
 			if share then addRow(Color("muted", "Return"), ns.Format.Return(share)) end
-			contentHeight = contentHeight + HERO_PAD - 2
-			local tint = amount >= 0 and PROFIT_TINT or LOSS_TINT
-			gradient(addBand(top, contentHeight - top, BOX_INSET), "HORIZONTAL", tint, 0.10, tint, 0)
-			gradient(addBand(top, contentHeight - top, BOX_INSET, 2), "HORIZONTAL", tint, 0.55, tint, 0.55)
+			contentHeight = contentHeight + C.HERO_PAD - 2
+			local tint = amount >= 0 and C.PROFIT_TINT or C.LOSS_TINT
+			gradient(addBand(top, contentHeight - top, C.BOX_INSET), "HORIZONTAL", tint, 0.10, tint, 0)
+			gradient(addBand(top, contentHeight - top, C.BOX_INSET, 2), "HORIZONTAL", tint, 0.55, tint, 0.55)
 		else
 			profitRow = addRow("Input cost" .. times,
 				model.cost > 0 and Money(model.cost * count) or Color("muted", "Pick target"), fonts.total)
 			addRow(Color("muted", "Tracks exact inputs & outputs as you process"))
-			contentHeight = contentHeight + HERO_PAD - 2
-			gradient(addBand(top, contentHeight - top, BOX_INSET), "HORIZONTAL", { 0.4, 0.7, 1 }, 0.08, { 0.4, 0.7, 1 }, 0)
-			gradient(addBand(top, contentHeight - top, BOX_INSET, 2), "HORIZONTAL", { 0.4, 0.7, 1 }, 0.45, { 0.4, 0.7, 1 }, 0.45)
+			contentHeight = contentHeight + C.HERO_PAD - 2
+			gradient(addBand(top, contentHeight - top, C.BOX_INSET), "HORIZONTAL", { 0.4, 0.7, 1 }, 0.08, { 0.4, 0.7, 1 }, 0)
+			gradient(addBand(top, contentHeight - top, C.BOX_INSET, 2), "HORIZONTAL", { 0.4, 0.7, 1 }, 0.45, { 0.4, 0.7, 1 }, 0.45)
 		end
 		return
 	end
@@ -1346,7 +1345,7 @@ local function drawHeadline(model)
 	addGap()
 	-- In a box of its own, green for a profit and red for a loss.
 	local top = contentHeight
-	contentHeight = contentHeight + HERO_PAD
+	contentHeight = contentHeight + C.HERO_PAD
 	if model.kind == "craft" then addCraftsRow() end
 	local times = count > 1 and (" " .. Color("muted", "x" .. count)) or ""
 	if expecting then
@@ -1363,13 +1362,13 @@ local function drawHeadline(model)
 	-- How much that is for the gold the materials take: the same for any number of crafts.
 	local share = model.kind == "craft" and ns.Format.ReturnShare(amount, model.cost)
 	if share then addRow(Color("muted", "Return"), ns.Format.Return(share), nil, nop, returnTooltip) end
-	contentHeight = contentHeight + HERO_PAD - 2
-	local tint = amount >= 0 and PROFIT_TINT or LOSS_TINT
-	gradient(addBand(top, contentHeight - top, BOX_INSET), "HORIZONTAL", tint, 0.10, tint, 0)
-	gradient(addBand(top, contentHeight - top, BOX_INSET, 2), "HORIZONTAL", tint, 0.55, tint, 0.55)
+	contentHeight = contentHeight + C.HERO_PAD - 2
+	local tint = amount >= 0 and C.PROFIT_TINT or C.LOSS_TINT
+	gradient(addBand(top, contentHeight - top, C.BOX_INSET), "HORIZONTAL", tint, 0.10, tint, 0)
+	gradient(addBand(top, contentHeight - top, C.BOX_INSET, 2), "HORIZONTAL", tint, 0.55, tint, 0.55)
 end
 
-local INFO_ICON = "|TInterface\\Common\\help-i:20:20|t"
+C.INFO_ICON = "|TInterface\\Common\\help-i:20:20|t"
 
 -- The footer's tooltip: this session and its luck (when `session`), then the
 -- notes about how the panel got its numbers.
@@ -1411,7 +1410,7 @@ local function drawFooter(model)
 	-- The bottom of the panel is a darker strip, under a line.
 	addGap()
 	local top = contentHeight
-	addRule(EDGE)
+	addRule(C.EDGE)
 	contentHeight = contentHeight + Layout.DIVIDER_GAP + 2
 	if notes.missing then
 		addRow(Color("warning", format("%d material(s) have no price, so profit is too high", notes.missing)))
@@ -1424,7 +1423,7 @@ local function drawFooter(model)
 	-- a session total; the other notes are in its tooltip.
 	if stale or not showSession then
 		local hasNotes = #quiet > 0
-		addRow(Color("muted", pricesText), hasNotes and INFO_ICON or nil, nil, hasNotes and nop or nil,
+		addRow(Color("muted", pricesText), hasNotes and C.INFO_ICON or nil, nil, hasNotes and nop or nil,
 			hasNotes and footerTooltip(false, quiet) or nil)
 	end
 	if showSession then
@@ -1434,7 +1433,7 @@ local function drawFooter(model)
 		local luck = ns.Procs.LuckText()
 		addRow(format("%s %s%s%d craft%s%s", Color("heading", "Session"), signedMoney(session.total), dot,
 			session.crafts, session.crafts == 1 and "" or "s", luck and (dot .. luck) or ""),
-			INFO_ICON, nil, function(mouseButton)
+			C.INFO_ICON, nil, function(mouseButton)
 				if mouseButton == "RightButton" then ns.Results.ConfirmResetSession() end
 			end, footerTooltip(true, sessionNotes))
 	end
@@ -1461,11 +1460,11 @@ local function drawFooter(model)
 			frame.sessionLogBtn = btn
 		end
 		btn:ClearAllPoints()
-		btn:SetPoint("RIGHT", frame, "TOPRIGHT", -Layout.PAD_SIDE + 2, -Layout.PAD_TOP - autoTop - CHECK_ROW / 2)
+		btn:SetPoint("RIGHT", frame, "TOPRIGHT", -Layout.PAD_SIDE + 2, -Layout.PAD_TOP - autoTop - C.CHECK_ROW / 2)
 		btn:Show()
 		frame.sessionLogBtnUsed = true
 	end
-	local band = addBand(top, contentHeight + Layout.PAD_BOTTOM - EDGE - top, EDGE)
+	local band = addBand(top, contentHeight + Layout.PAD_BOTTOM - C.EDGE - top, C.EDGE)
 	gradient(band, "HORIZONTAL", { 0, 0, 0 }, 0.35, { 0, 0, 0 }, 0.35)
 end
 
@@ -1592,10 +1591,10 @@ local function drawDemand(output, marketRow)
 end
 
 -- From this share of the profit, the auction house deposit is called high.
-local HIGH_DEPOSIT = 0.25
+C.HIGH_DEPOSIT = 0.25
 -- With TSM's sale rate for the item, a high deposit only matters under this: an
 -- item that mostly sells gives its deposit back.
-local LOW_SALE_RATE = 0.60
+C.LOW_SALE_RATE = 0.60
 
 -- A warning when the auction house deposit for what the crafts shown make is high
 -- against their profit, and the item often doesn't sell: you only get a deposit
@@ -1611,12 +1610,12 @@ local function drawDeposit(model, marketRow)
 		or (durations[ns.db.sellDuration] and ns.db.sellDuration or #durations)
 	local qty = math.max(math.floor(output.made * count + 0.5), 1)
 	local deposit = ns.Prices.Deposit(output.itemID, duration, qty)
-	if not deposit or deposit < HIGH_DEPOSIT * profit then return end
+	if not deposit or deposit < C.HIGH_DEPOSIT * profit then return end
 	local rate, rateFrom, sold, total
 	if ns.Prices.HasSaleRate() then rate, rateFrom, sold, total = ns.Prices.SaleRate(output.link, output.itemID) end
 	local minSamples = ns.Sales and ns.Sales.MIN_DECISION_SAMPLES or 3
 	local trustedRate = rate and (rateFrom == "tsm" or (total or 0) >= minSamples)
-	if trustedRate and rate >= LOW_SALE_RATE then return end
+	if trustedRate and rate >= C.LOW_SALE_RATE then return end
 	local share = math.floor(deposit / profit * 100 + 0.5)
 	marketRow(Color("missing", "High AH deposit ") .. Color("muted", format("(%s)", durations[duration])),
 		Color("missing", Money(deposit)), nil, nop, function(tip)
@@ -1632,14 +1631,14 @@ local function drawDeposit(model, marketRow)
 				end
 				tip:AddLine(prefix .. value, 1, 1, 1)
 				if trustedRate then
-					tip:AddLine(format("Shown from %d%% of the profit, when the sale rate is under %d%%.", HIGH_DEPOSIT * 100,
-						LOW_SALE_RATE * 100), 0.53, 0.53, 0.53, true)
+					tip:AddLine(format("Shown from %d%% of the profit, when the sale rate is under %d%%.", C.HIGH_DEPOSIT * 100,
+						C.LOW_SALE_RATE * 100), 0.53, 0.53, 0.53, true)
 				else
-					tip:AddLine(format("Shown from %d%% of the profit (needs %d+ finished auctions to hide).", HIGH_DEPOSIT * 100,
+					tip:AddLine(format("Shown from %d%% of the profit (needs %d+ finished auctions to hide).", C.HIGH_DEPOSIT * 100,
 						minSamples), 0.53, 0.53, 0.53, true)
 				end
 			else
-				tip:AddLine(format("Shown from %d%% of the profit.", HIGH_DEPOSIT * 100), 0.53, 0.53, 0.53)
+				tip:AddLine(format("Shown from %d%% of the profit.", C.HIGH_DEPOSIT * 100), 0.53, 0.53, 0.53)
 			end
 		end)
 end
@@ -1662,7 +1661,7 @@ local function drawExpectedDeposit(model, marketRow)
 	local expected = ns.Prices.ExpectedDeposit and ns.Prices.ExpectedDeposit(deposit, rate)
 	if not expected then return end
 	local profit = (model.procs and model.procs.total > 0 and model.expected or model.total or 0) * count
-	local high = profit > 0 and expected >= HIGH_DEPOSIT * profit
+	local high = profit > 0 and expected >= C.HIGH_DEPOSIT * profit
 	local label = "Expected deposit " .. Color("muted", format("(%s)", durations[duration]))
 	local value = expected == 0 and Color("muted", "None (100%)")
 		or (high and Color("missing", Money(expected)) or Money(expected))
@@ -1698,7 +1697,7 @@ local function drawExpectedDeposit(model, marketRow)
 	end)
 end
 
-local DISENCHANT_SOURCES = { tsm = "TSM", auctionator = "Auctionator" }
+C.DISENCHANT_SOURCES = { tsm = "TSM", auctionator = "Auctionator" }
 
 -- For a recipe that makes an item: recommends how to dispose of it (Disenchant,
 -- Auction House, or Vendor — noting the best selling fallback when Disenchant wins,
@@ -1799,7 +1798,7 @@ local function drawDisenchant(model)
 	local function deTooltip(tip)
 		tip:SetText("Disenchant value")
 		tip:AddLine(format("What disenchanting what %s make gives on average, at %s's prices. One item can give more "
-			.. "or less: disenchanting doesn't give the same every time.", craftsText(), DISENCHANT_SOURCES[source]),
+			.. "or less: disenchanting doesn't give the same every time.", craftsText(), C.DISENCHANT_SOURCES[source]),
 			1, 1, 1, true)
 		-- Each material it can give: its chance, and how many.
 		local into = ns.Prices.DisenchantsInto(output.link)
@@ -1823,7 +1822,7 @@ local function drawDisenchant(model)
 	end
 	if not ns.db.disenchant then return end
 	return function(marketRow)
-		marketRow("Disenchant value " .. Color("muted", format("(%s)", DISENCHANT_SOURCES[source])), Money(deValue * count),
+		marketRow("Disenchant value " .. Color("muted", format("(%s)", C.DISENCHANT_SOURCES[source])), Money(deValue * count),
 			nil, nop, deTooltip)
 		marketRow((net >= 0 and "Profit" or "Loss") .. " if disenchanted", signedMoney(net * count), nil, nop, deTooltip)
 	end
@@ -1949,7 +1948,7 @@ local function saleProceedsTooltip(output)
 	end
 end
 
-local WARNING_ICON = format("|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:%d:%d:0:-1|t ", Layout.ICON_SIZE - 2, Layout.ICON_SIZE - 2)
+C.WARNING_ICON = format("|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:%d:%d:0:-1|t ", Layout.ICON_SIZE - 2, Layout.ICON_SIZE - 2)
 local dismissedListMetric = nil
 
 -- Reminds the player when the profession window's recipe list isn't showing
@@ -1964,7 +1963,7 @@ local function drawListMetricWarning()
 	end
 	if dismissedListMetric == m then return end
 	addGap()
-	addRow(WARNING_ICON .. Color("warning", format("Recipe list shows %s (not profit)", info.label)), nil, nil, function(mouseButton)
+	addRow(C.WARNING_ICON .. Color("warning", format("Recipe list shows %s (not profit)", info.label)), nil, nil, function(mouseButton)
 		if mouseButton == "RightButton" then
 			if ns.RecipeProfit and ns.RecipeProfit.SetMetric then
 				ns.RecipeProfit.SetMetric("profit")
@@ -2361,7 +2360,7 @@ function Panel.OpenRecipe(recipeID, professionID, craftsCount)
 	if not ns.Blizzard.OpenRecipe(recipeID, professionID) then return false end
 	if craftsCount then
 		local amount = math.max(1, math.min(math.floor(craftsCount), ns.Shopping.MAX_CRAFTS))
-		headingTo, headingUntil, headingCrafts = recipeID, GetTime() + HEADING_SECONDS, amount
+		headingTo, headingUntil, headingCrafts = recipeID, GetTime() + C.HEADING_SECONDS, amount
 		if craftsKey == recipeID then setCrafts(amount) end
 	end
 	return true
@@ -2400,17 +2399,17 @@ end
 -- The panel's close button, and the room it takes left of the corner: the
 -- options button sits that much further in (see Layout.GEAR_SPACE, which has
 -- room for both).
-local CLOSE_SIZE, CLOSE_SPACE = 22, 18
+C.CLOSE_SIZE, C.CLOSE_SPACE = 22, 18
 
 -- The Craftonomics button on the profession window's title bar, left of where
 -- the window's own buttons and other addons' sit: it opens and closes the panel.
-local TOGGLE_WIDTH, TOGGLE_HEIGHT = 92, 20
-local TOGGLE_X, TOGGLE_Y = -104, -1 -- from the window's top right corner
+C.TOGGLE_WIDTH, C.TOGGLE_HEIGHT = 92, 20
+C.TOGGLE_X, C.TOGGLE_Y = -104, -1 -- from the window's top right corner
 
 local function createToggle()
 	local toggle = CreateFrame("Button", nil, ProfessionsFrame, "UIPanelButtonTemplate")
-	toggle:SetSize(TOGGLE_WIDTH, TOGGLE_HEIGHT)
-	toggle:SetPoint("TOPRIGHT", ProfessionsFrame, "TOPRIGHT", TOGGLE_X, TOGGLE_Y)
+	toggle:SetSize(C.TOGGLE_WIDTH, C.TOGGLE_HEIGHT)
+	toggle:SetPoint("TOPRIGHT", ProfessionsFrame, "TOPRIGHT", C.TOGGLE_X, C.TOGGLE_Y)
 	-- Over the title bar's art and TitleContainer drag handle (OneForAll etc.).
 	if ns.Blizzard.RaiseTitleButton then
 		ns.Blizzard.RaiseTitleButton(toggle)
@@ -2451,7 +2450,7 @@ local function createFrame()
 	-- so a higher strata. Also above other addons' buttons on its edge (AllTheThings).
 	frame:SetFrameStrata("HIGH")
 	frame:SetBackdrop({
-		bgFile = WHITE,
+		bgFile = C.WHITE,
 		edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
 		edgeSize = 16,
 		insets = { left = 4, right = 4, top = 4, bottom = 4 },
@@ -2483,7 +2482,7 @@ local function createFrame()
 	-- In the corner: closes the panel, as the Craftonomics button on the profession
 	-- window does (which opens it again).
 	local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
-	close:SetSize(CLOSE_SIZE, CLOSE_SIZE)
+	close:SetSize(C.CLOSE_SIZE, C.CLOSE_SIZE)
 	close:SetPoint("TOPRIGHT", -3, -4)
 	close:SetScript("OnClick", function()
 		if open then Panel.Toggle() end
@@ -2499,7 +2498,7 @@ local function createFrame()
 
 	local gear = CreateFrame("Button", nil, frame)
 	gear:SetSize(16, 16)
-	gear:SetPoint("TOPRIGHT", -(8 + CLOSE_SPACE), -8)
+	gear:SetPoint("TOPRIGHT", -(8 + C.CLOSE_SPACE), -8)
 	gear:SetNormalTexture("Interface\\Buttons\\UI-OptionsButton")
 	gear:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
 	gear:SetScript("OnClick", ns.Options.Open)

@@ -64,10 +64,6 @@ function CraftMetrics.DisposalIcon(method, size)
 	return format("|T%s:%d|t", path, size or 13)
 end
 
-function CraftMetrics.DisposalLabel(method)
-	return method and LABELS[method] or nil
-end
-
 function CraftMetrics.DisposalRank(method)
 	return method and SORT_RANKS[method] or nil
 end
@@ -422,9 +418,4 @@ function CraftMetrics.Station(recipeID)
 	local value = #names > 0 and table.concat(names, ", ") or false
 	stationCache[recipeID] = value
 	return value or nil
-end
-
-function CraftMetrics.ClearStationCache()
-	wipe(stationCache)
-	wipe(stationIconCache)
 end

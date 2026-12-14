@@ -703,13 +703,6 @@ function PriceScan.Refreshing()
 	return refreshState
 end
 
-function PriceScan.CancelRefresh()
-	if not refreshState then return end
-	refreshState = nil
-	Search.Drop(REFRESH_OWNER)
-	tell()
-end
-
 -- The scan that's running, as { items, pages }, or nil; and what the last one said.
 function PriceScan.State()
 	return state, lastMessage

@@ -27,9 +27,6 @@ local CELL_GAP = 8
 local TAB_PADDING = 16
 local REFRESH_DELAY = 0.15
 local PLUS, MINUS = "Interface\\Buttons\\UI-PlusButton-Up", "Interface\\Buttons\\UI-MinusButton-Up"
-local SORT_ARROW_ATLAS = "auctionhouse-ui-sortarrow"
-local SORT_ARROW_FILE = "Interface\\Buttons\\UI-SortArrow"
-local SORT_ARROW_SIZE = 10
 
 local TAB_KEYS = { "summary", "activity", "materials" }
 local TAB_LABELS = { "Summary", "Activity log", "Materials" }
@@ -73,9 +70,7 @@ local sorts = {
 }
 local refreshQueued = false
 
-local function signedMoney(amount)
-	return Color(ns.AmountColor(amount), (amount > 0 and "+" or "") .. Money(amount))
-end
+local signedMoney = ns.Format.SignedMoney
 
 local function plainMoney(amount, color)
 	if not amount or amount == 0 then return Color("muted", "-") end
@@ -479,13 +474,7 @@ local function createHeader()
 	local header = CreateFrame("Button", nil, frame)
 	header.text = header:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	header.text:SetAllPoints()
-	header.arrow = header:CreateTexture(nil, "OVERLAY")
-	header.arrow:SetSize(SORT_ARROW_SIZE, SORT_ARROW_SIZE)
-	if C_Texture.GetAtlasInfo(SORT_ARROW_ATLAS) then
-		header.arrow:SetAtlas(SORT_ARROW_ATLAS)
-	else
-		header.arrow:SetTexture(SORT_ARROW_FILE)
-	end
+	header.arrow = ns.UI.CreateSortArrow(header)
 	header:SetScript("OnClick", function(self)
 		local current = sorts[tab]
 		if not (current and self.sortKey) then return end
@@ -520,14 +509,7 @@ local function drawHeaders()
 		header.text:SetText(sorted and Color("heading", column.header) or column.header)
 		header.arrow:SetShown(sorted == true)
 		if sorted then
-			if sort.ascending then header.arrow:SetTexCoord(0, 1, 1, 0) else header.arrow:SetTexCoord(0, 1, 0, 1) end
-			header.arrow:ClearAllPoints()
-			local textWidth = header.text:GetStringWidth()
-			if left then
-				header.arrow:SetPoint("LEFT", header, "LEFT", textWidth + 3, 0)
-			else
-				header.arrow:SetPoint("RIGHT", header, "RIGHT", -textWidth - 3, 0)
-			end
+			ns.UI.PositionSortArrow(header.arrow, sort.ascending, header, header.text:GetStringWidth(), left)
 		end
 		header:Show()
 	end
@@ -700,22 +682,7 @@ local function kindMenu(_, root)
 end
 
 local function create()
-	frame = CreateFrame("Frame", "CraftonomicsSessionLog", UIParent, "ButtonFrameTemplate")
-	ButtonFrameTemplate_HidePortrait(frame)
-	ns.StyleWindow(frame)
-	frame:SetTitle("Craft Session Log")
-	frame:SetSize(WIDTH, HEIGHT)
-	frame:SetPoint("CENTER")
-	frame:SetFrameStrata("HIGH")
-	frame:SetToplevel(true)
-	frame:SetMovable(true)
-	frame:SetClampedToScreen(true)
-	frame:EnableMouse(true)
-	frame:RegisterForDrag("LeftButton")
-	frame:SetScript("OnDragStart", frame.StartMoving)
-	frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
-	frame:Hide()
-	tinsert(UISpecialFrames, "CraftonomicsSessionLog")
+	frame = ns.UI.CreateWindow("CraftonomicsSessionLog", "Craft Session Log", WIDTH, HEIGHT)
 	frame.Inset:ClearAllPoints()
 	frame.Inset:SetPoint("TOPLEFT", SIDE - 4, -INSET_TOP)
 	frame.Inset:SetPoint("BOTTOMRIGHT", -(SIDE - 4), 32)
@@ -773,16 +740,8 @@ local function create()
 	frame.Tabs[1]:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 12, 2)
 	PanelTemplates_SetNumTabs(frame, #TAB_LABELS)
 
-	scrollBox = CreateFrame("Frame", nil, frame, "WowScrollBoxList")
-	scrollBox:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", INSET_PAD, -(INSET_PAD + HEADER_HEIGHT))
-	scrollBox:SetPoint("BOTTOMRIGHT", frame.Inset, "BOTTOMRIGHT", -SCROLLBAR_ROOM, INSET_PAD)
-	local scrollBar = CreateFrame("EventFrame", nil, frame, "MinimalScrollBar")
-	scrollBar:SetPoint("TOPLEFT", scrollBox, "TOPRIGHT", 6, 0)
-	scrollBar:SetPoint("BOTTOMLEFT", scrollBox, "BOTTOMRIGHT", 6, 0)
-	local view = CreateScrollBoxListLinearView()
-	view:SetElementExtent(ROW_HEIGHT)
-	view:SetElementInitializer("Button", drawRow)
-	ScrollUtil.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, view)
+	scrollBox = ns.UI.CreateScrollList(
+		frame, ROW_HEIGHT, drawRow, frame.Inset, INSET_PAD + HEADER_HEIGHT, INSET_PAD, INSET_PAD, SCROLLBAR_ROOM)
 
 	headerBar = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
 	headerBar:SetPoint("BOTTOMLEFT", scrollBox, "TOPLEFT", 0, 0)

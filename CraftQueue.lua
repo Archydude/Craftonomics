@@ -586,26 +586,6 @@ function CraftQueue.EvaluateEntry(entry)
 	}
 end
 
--- Computes combined missing materials across the whole queue (or one
--- profession), sharing bag/bank stock and following Chains across jobs.
-function CraftQueue.MissingForQueue(professionName)
-	local jobs, totalCrafts, recipeCount, unresolved = {}, 0, 0, 0
-	for _, entry in ipairs(CraftQueue.Entries()) do
-		if (entry.qty or 0) > 0 and (not professionName or (entry.professionName or "Professions") == professionName) then
-			recipeCount = recipeCount + 1
-			totalCrafts = totalCrafts + entry.qty
-			local schematic, _, picks = resolveEntryContext(entry)
-			if schematic then
-				jobs[#jobs + 1] = { schematic = schematic, provided = {}, overrides = picks, crafts = entry.qty }
-			else
-				unresolved = unresolved + 1
-			end
-		end
-	end
-	if #jobs == 0 then return {}, totalCrafts, recipeCount, unresolved end
-	return ns.Model.MissingForAll(jobs), totalCrafts, recipeCount, unresolved
-end
-
 local function mergeMissing(lists)
 	local merged, byID = {}, {}
 	for _, list in ipairs(lists) do

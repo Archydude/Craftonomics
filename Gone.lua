@@ -107,9 +107,7 @@ local function recordBagOpen(bagID, items, via, openCount, dropCounts)
 	return true
 end
 
-local function maxPlayerBag()
-	return NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
-end
+local maxPlayerBag = ns.Bags.MaxBagSlot
 
 local function scanPlayerBags()
 	local tracked = {}

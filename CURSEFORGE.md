@@ -67,17 +67,21 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.45.2.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.45.3.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.45.2
+Craftonomics 5.45.3
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.45.3
+- **Fixed embedded Auction House tab polish:** kept the Auction House NPC portrait and frame border cleanly above Craftonomics' embedded tabs, and made Blizzard's underlying selected tab fade cleanly behind a height-matched unselected tab so only the active Craftonomics tab appears highlighted.
+- **Behind-the-scenes cleanup:** consolidated shared window, scroll list, sort arrow, money formatting, icon, and bag helpers and removed unused code with no changes to your settings or behavior.
+
 5.45.2
 - **100% Sale rate display & sorting for Vendor and Disenchant crafts:** recipes recommended for **Vendor** or **Disenchant** now display and sort as **100%** in the **Sale rate** column of **My crafts** and **All recipes** (plus `100% (Vendor)` / `100% (Disenchant)` in **All recipes** tooltips and consistent `100%` matching in the profession recipe list's Sale Rate filter), instead of showing their low auction house sale rate.
 

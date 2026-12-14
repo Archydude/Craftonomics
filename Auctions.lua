@@ -60,9 +60,7 @@ local calling, refused = false, false
 -- Auctions the game said came down this visit: id -> true.
 local gone = {}
 
-local function exact(copper)
-	return GetMoneyString(copper, true)
-end
+local exact = ns.Format.ExactMoney
 
 local function keyText(itemKey)
 	return table.concat({ itemKey.itemID, itemKey.itemLevel or 0, itemKey.itemSuffix or 0,

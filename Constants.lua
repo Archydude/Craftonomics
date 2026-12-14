@@ -19,6 +19,56 @@ ns.QUALITY_CRAFTING = select(4, GetBuildInfo()) >= 100000
 ns.SCROLL_ICON = "Interface\\Icons\\INV_Scroll_03"
 local QUESTION_MARK_ICON = 134400
 
+-- Shared icon texture paths and markup helper.
+ns.ICONS = {
+	VENDOR = "Interface\\GossipFrame\\VendorGossipIcon",
+	AH = "Interface\\Minimap\\Tracking\\Auctioneer",
+	BANK = "Interface\\Minimap\\Tracking\\Banker",
+	DISENCHANT = "Interface\\Icons\\INV_Enchant_Disenchant",
+	SEARCH = "Interface\\Common\\UI-Searchbox-Icon",
+	SORT_ARROW_ATLAS = "auctionhouse-ui-sortarrow",
+	SORT_ARROW_FILE = "Interface\\Buttons\\UI-SortArrow",
+}
+
+function ns.IconMarkup(path, size)
+	return string.format("|T%s:%d|t", path, size or 14)
+end
+
+-- Shared bag / bank container index helpers.
+ns.Bags = {}
+
+function ns.Bags.MaxBagSlot()
+	return _G.NUM_TOTAL_EQUIPPED_BAG_SLOTS or _G.NUM_BAG_SLOTS or 4
+end
+
+function ns.Bags.PlayerBags()
+	local BagIndex = Enum and Enum.BagIndex or {}
+	local bags = { BagIndex.Backpack or 0 }
+	for i = 1, ns.Bags.MaxBagSlot() do
+		bags[#bags + 1] = BagIndex["Bag_" .. i] or i
+	end
+	if BagIndex.ReagentBag then bags[#bags + 1] = BagIndex.ReagentBag end
+	return bags
+end
+
+function ns.Bags.BankBags()
+	local BagIndex = Enum and Enum.BagIndex or {}
+	local bags = {}
+	for i = 1, 10 do
+		local id = BagIndex["CharacterBankTab_" .. i]
+		if id then bags[#bags + 1] = id end
+	end
+	if #bags == 0 then
+		bags[1] = BagIndex.Bank or _G.BANK_CONTAINER or -1
+		local numBags = ns.Bags.MaxBagSlot()
+		for i = 1, _G.NUM_BANKBAGSLOTS or 6 do
+			bags[#bags + 1] = BagIndex["BankBag_" .. i] or (numBags + i)
+		end
+		if BagIndex.Reagentbank then bags[#bags + 1] = BagIndex.Reagentbank end
+	end
+	return bags
+end
+
 -- A recipe's picture as the game gave it, or the scroll in place of none or the
 -- question mark.
 function ns.RecipeIcon(icon)

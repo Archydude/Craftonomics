@@ -471,10 +471,6 @@ function Processing.ClearActive()
 	wipe(dudQueue)
 end
 
-function Processing.ActiveCast()
-	return activeCast
-end
-
 -- Marks the oldest pending dud-cast entry for `recipeID` as having received an output.
 local function markDudReceived(recipeID)
 	for _, entry in ipairs(dudQueue) do

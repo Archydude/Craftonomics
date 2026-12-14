@@ -24,9 +24,9 @@ local MIN_RETURN_BOUND, MAX_RETURN_BOUND = -1000, 100000
 local DISENCHANT_SPELL = 13262
 local ENCHANTING_ID = 333
 local BOP_BIND = (Enum and Enum.ItemBind and Enum.ItemBind.OnAcquire) or 1
-local VENDOR_ICON = "|TInterface\\GossipFrame\\VendorGossipIcon:13|t"
-local AH_ICON = "|TInterface\\Minimap\\Tracking\\Auctioneer:13|t"
-local DISENCHANT_ICON = "|TInterface\\Icons\\INV_Enchant_Disenchant:13|t"
+local VENDOR_ICON = ns.IconMarkup(ns.ICONS.VENDOR, 13)
+local AH_ICON = ns.IconMarkup(ns.ICONS.AH, 13)
+local DISENCHANT_ICON = ns.IconMarkup(ns.ICONS.DISENCHANT, 13)
 
 local scrollBox       -- the game's recipe list
 local toggle          -- top-bar button toggling Profit vs Crafting cost on the recipe list

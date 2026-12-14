@@ -527,27 +527,7 @@ end
 -- The crafting page, for the Best crafts list
 ---------------------------------------------------------------------------
 
--- The recipe details on the crafting page: the list covers them while it's open.
-function Blizzard.RecipeDetails()
-	return ProfessionsFrame.CraftingPage.SchematicForm
-end
-
--- The recipe details' quality bar has two parts Blizzard draws on a strata above
--- the rest of the window (its fill and its divider glow), so they show through
--- whatever covers the details. `covered` puts them on the details' own strata;
--- false puts them back.
-local RAISED_STRATA = "HIGH"
-function Blizzard.SetDetailsCovered(covered)
-	local details = ProfessionsFrame.CraftingPage.SchematicForm.Details
-	local meter = details and details.QualityMeter
-	if not meter then return end
-	local strata = covered and details:GetFrameStrata() or RAISED_STRATA
-	for _, frame in ipairs({ meter.Center and meter.Center.Fill or false, meter.DividerGlow or false }) do
-		if frame then frame:SetFrameStrata(strata) end
-	end
-end
-
--- The recipe list on the crafting page: the list covers it too.
+-- The recipe list on the crafting page.
 function Blizzard.RecipeList()
 	return ProfessionsFrame.CraftingPage.RecipeList
 end
@@ -633,16 +613,6 @@ function Blizzard.ShowRecipesTab()
 	end
 end
 
--- The profession window's Recipes tab.
-function Blizzard.RecipesTab()
-	return ProfessionsFrame:GetTabButton(ProfessionsFrame.recipesTabID)
-end
-
--- Whether the profession window shows its tabs (not in the small view).
-function Blizzard.TabsShown()
-	return not ProfessionsUtil.IsCraftingMinimized()
-end
-
 -- Whether `region` is `target` or anchored/parented (directly or transitively)
 -- to `target`, so anchoring `target` to `region` wouldn't create a cycle.
 local function dependsOn(region, target, seen)
@@ -662,21 +632,6 @@ local function dependsOn(region, target, seen)
 		end
 	end
 	return false
-end
-
--- What a new tab goes after: the last tab, which may be another addon's.
-function Blizzard.LastTab(own)
-	local other = _G.OpenChatOrdersButton
-	if other and other:IsShown() and not (own and dependsOn(other, own)) then return other end
-	return ProfessionsFrame.TabSystem
-end
-
--- Our tab isn't one of Blizzard's: it can't join their tab system without tainting
--- it. So while ours is open, the Recipes tab looks unselected, and stays clickable.
-function Blizzard.SetRecipesTabSelected(selected)
-	if not Blizzard.HasTabBar() or ProfessionsFrame:GetTab() ~= ProfessionsFrame.recipesTabID then return end
-	local button = Blizzard.RecipesTab()
-	if button:IsSelected() ~= selected then button:SetTabSelected(selected) end
 end
 
 -- Calls onClick() after a click on a tab, and onRedraw() when the tabs were drawn

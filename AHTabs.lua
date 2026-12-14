@@ -13,11 +13,9 @@ local Color = ns.Color
 local Search = ns.AuctionSearch
 
 local SHOP_OWNER = "ahtab_shop"
-local SEARCH_ICON = "Interface\\Common\\UI-Searchbox-Icon"
-local BANK_ICON = "|TInterface\\Minimap\\Tracking\\Banker:14|t"
-local VENDOR_ICON = "|TInterface\\GossipFrame\\VendorGossipIcon:14|t"
-local SORT_ARROW_ATLAS = "auctionhouse-ui-sortarrow"
-local SORT_ARROW_FILE = "Interface\\Buttons\\UI-SortArrow"
+local SEARCH_ICON = ns.ICONS.SEARCH
+local BANK_ICON = ns.IconMarkup(ns.ICONS.BANK, 14)
+local VENDOR_ICON = ns.IconMarkup(ns.ICONS.VENDOR, 14)
 local INSET_PAD = 4
 local SCROLLBAR_ROOM = 22
 local LEFT_WIDTH = 266
@@ -58,28 +56,31 @@ local BLIZZARD_SUBFRAMES = {
 	"CommoditiesBuyFrame", "ItemBuyFrame", "ItemSellFrame", "ItemSellList",
 	"CommoditiesSellFrame", "CommoditiesSellList", "WoWTokenSellFrame", "AuctionsFrame",
 }
-local BLIZZARD_CHROME = { "PortraitContainer", "TitleContainer", "CloseButton", "DialogOverlay" }
+local BLIZZARD_CHROME = { "NineSlice", "PortraitContainer", "TitleContainer", "CloseButton", "DialogOverlay" }
 
 local NESTED_SUBKEYS = { "ItemDisplay", "ItemButton", "PostButton", "ItemList", "ScrollBox", "BuyDisplay", "QuantityInput", "PriceInput" }
 
-local function maxDescendantLevel(frame, depth, seen)
+local function maxDescendantLevel(frame, depth, seen, ceiling)
 	if not (frame and frame.GetFrameLevel) then return 0 end
 	seen = seen or {}
 	if seen[frame] then return 0 end
 	seen[frame] = true
-	local best = frame:GetFrameLevel() or 0
+	local own = frame:GetFrameLevel() or 0
+	local best = (not ceiling or own < ceiling) and own or 0
 	if (depth or 0) >= 6 then return best end
 	if frame.GetChildren then
 		local children = { frame:GetChildren() }
 		for _, child in ipairs(children) do
-			local lv = maxDescendantLevel(child, (depth or 0) + 1, seen)
-			if lv > best then best = lv end
+			if child ~= frame.NineSlice then
+				local lv = maxDescendantLevel(child, (depth or 0) + 1, seen, ceiling)
+				if lv > best then best = lv end
+			end
 		end
 	end
 	for _, key in ipairs(NESTED_SUBKEYS) do
 		local child = frame[key]
 		if type(child) == "table" and child.GetFrameLevel then
-			local lv = maxDescendantLevel(child, (depth or 0) + 1, seen)
+			local lv = maxDescendantLevel(child, (depth or 0) + 1, seen, ceiling)
 			if lv > best then best = lv end
 		end
 	end
@@ -88,33 +89,36 @@ end
 
 -- Picks a FrameLevel above all Blizzard AH content panels and their nested
 -- children (such as CommoditiesSellFrame.ItemDisplay and PostButton) while
--- staying below PortraitContainer, TitleContainer, CloseButton, and DialogOverlay.
+-- staying strictly below NineSlice, PortraitContainer, TitleContainer,
+-- CloseButton, and DialogOverlay so the NPC portrait and frame border stay on top.
 local function overlayFrameLevel(ah)
-	local maxSub = (ah and ah.GetFrameLevel and ah:GetFrameLevel()) or 1
-	if ah then
-		for _, name in ipairs(BLIZZARD_SUBFRAMES) do
-			local sub = ah[name]
-			if sub then
-				local lv = maxDescendantLevel(sub, 0)
-				if lv > maxSub then maxSub = lv end
-			end
-		end
-	end
+	local base = (ah and ah.GetFrameLevel and ah:GetFrameLevel()) or 1
 	local minChrome
 	if ah then
 		for _, name in ipairs(BLIZZARD_CHROME) do
 			local c = ah[name]
 			if c and c.GetFrameLevel then
 				local lv = c:GetFrameLevel() or 0
-				if lv > maxSub + 10 and (not minChrome or lv < minChrome) then
+				if lv > base + 5 and (not minChrome or lv < minChrome) then
 					minChrome = lv
 				end
 			end
 		end
 	end
-	local level = maxSub + 25
-	if minChrome and level > minChrome - 10 then
-		level = minChrome - 10
+	local maxSub = base
+	if ah then
+		for _, name in ipairs(BLIZZARD_SUBFRAMES) do
+			local sub = ah[name]
+			if sub then
+				local lv = maxDescendantLevel(sub, 0, nil, minChrome)
+				if lv > maxSub then maxSub = lv end
+			end
+		end
+	end
+	local level = maxSub + 20
+	if minChrome and level > minChrome - 15 then
+		level = math.max(maxSub + 2, minChrome - 15)
+		if level >= minChrome then level = minChrome - 1 end
 	end
 	return level
 end
@@ -148,8 +152,11 @@ local function applyOverlayChrome(holder, ah)
 	local tc = ah and ah.TitleContainer
 	if tc then
 		local bar = CreateFrame("Frame", nil, holder)
-		bar:SetPoint("TOPLEFT", tc, "TOPLEFT", 4, -3)
-		bar:SetPoint("BOTTOMRIGHT", tc, "BOTTOMRIGHT", -4, 3)
+		-- Keep clear of PortraitContainer on the left (x < 62) and CloseButton on the right.
+		bar:SetPoint("TOPLEFT", ah, "TOPLEFT", 62, -3)
+		bar:SetPoint("TOPRIGHT", ah, "TOPRIGHT", -30, -3)
+		bar:SetHeight(18)
+		if bar.SetFixedFrameLevel then bar:SetFixedFrameLevel(true) end
 		if bar.SetFrameLevel and tc.GetFrameLevel then
 			bar:SetFrameLevel(tc:GetFrameLevel() + 5)
 		end
@@ -214,39 +221,57 @@ end
 
 local sellStayToken = 0
 
+local function restoreBlizzardTabAlpha(holder)
+	local catcher = holder and holder.blizzTabCatcher
+	if catcher and catcher.hiddenTarget then
+		if catcher.hiddenTarget.SetAlpha then catcher.hiddenTarget:SetAlpha(1) end
+		catcher.hiddenTarget = nil
+	end
+end
+
 local function hideCraftonomicsHolders()
 	sellStayToken = sellStayToken + 1
 	activeKey = nil
 	for _, key in ipairs(TAB_ORDER) do
+		restoreBlizzardTabAlpha(holders[key])
 		if holders[key] then holders[key]:Hide() end
 		if buttons[key] then deselectTabButton(buttons[key]) end
 	end
 end
 
 -- Blizzard's currently selected AH tab is disabled by PanelTemplates_SelectTab
--- and stays highlighted yellow unless deselected. Rather than mutating ah.Tabs
--- (which taints AuctionHouseFrame), place our own deselected tab button directly
--- over Blizzard's selected tab while a Craftonomics holder is open: it visually
--- looks unselected, and clicking it hides our holder back to Blizzard's tab.
+-- and stays highlighted yellow (with taller active textures extending below the
+-- tab) unless deselected. Rather than calling PanelTemplates_DeselectTab on
+-- ah.Tabs (which taints AuctionHouseFrame), place our own deselected tab button
+-- over Blizzard's selected tab and fade Blizzard's tab to alpha 0 (pure C-side
+-- property, no Lua table writes) while a Craftonomics holder is open.
 local function syncBlizzardTabCatcher(holder, ah)
-	if not (holder and ah and ah.Tabs) then return end
+	if not (holder and ah) then return end
+	restoreBlizzardTabAlpha(holder)
+	local tabs = ah.Tabs
+	if not tabs then
+		tabs = {}
+		for _, field in ipairs({ "BuyTab", "SellTab", "AuctionsTab" }) do
+			if ah[field] then tabs[#tabs + 1] = ah[field] end
+		end
+	end
+	if #tabs == 0 then return end
 	local catcher = holder.blizzTabCatcher
 	if not catcher then
 		local template = (C_XMLUtil and C_XMLUtil.GetTemplateInfo and C_XMLUtil.GetTemplateInfo("AuctionHouseFrameDisplayModeTabTemplate"))
 			and "AuctionHouseFrameDisplayModeTabTemplate" or "PanelTabButtonTemplate"
 		catcher = CreateFrame("Button", nil, holder, template)
-		local mask = catcher:CreateTexture(nil, "BACKGROUND", nil, -8)
-		mask:SetPoint("TOPLEFT", catcher, "TOPLEFT", 2, -2)
-		mask:SetPoint("BOTTOMRIGHT", catcher, "BOTTOMRIGHT", -2, 2)
-		mask:SetColorTexture(0.06, 0.06, 0.07, 1)
+		if catcher.SetFixedFrameLevel then catcher:SetFixedFrameLevel(true) end
 		catcher:SetScript("OnClick", hideCraftonomicsHolders)
 		holder.blizzTabCatcher = catcher
 	end
 	local selectedIdx = _G.PanelTemplates_GetSelectedTab and _G.PanelTemplates_GetSelectedTab(ah) or nil
-	local target = selectedIdx and ah.Tabs[selectedIdx] or nil
+	local target = selectedIdx and tabs[selectedIdx] or nil
 	if not target then
-		for _, tab in ipairs(ah.Tabs) do
-			if tab and tab.IsEnabled and not tab:IsEnabled() then
+		for _, tab in ipairs(tabs) do
+			if tab and (tab.isSelected
+				or (tab.MiddleActive and tab.MiddleActive.IsShown and tab.MiddleActive:IsShown())
+				or (tab.IsEnabled and not tab:IsEnabled())) then
 				target = tab
 				break
 			end
@@ -255,21 +280,36 @@ local function syncBlizzardTabCatcher(holder, ah)
 	if target and (not target.IsShown or target:IsShown()) then
 		local label = target.GetText and target:GetText() or ""
 		local w = target.GetWidth and target:GetWidth() or 0
-		local h = target.GetHeight and target:GetHeight() or 0
+		-- Use a deselected sibling tab's height (selected tabs are ~3-4px taller).
+		local refH
+		for _, tab in ipairs(tabs) do
+			if tab ~= target and tab.GetHeight and (tab:GetHeight() or 0) > 0 then
+				refH = tab:GetHeight()
+				break
+			end
+		end
 		if catcher.SetText then catcher:SetText(label) end
 		if w > 0 and _G.PanelTemplates_TabResize then
 			_G.PanelTemplates_TabResize(catcher, 0, w)
-		elseif w > 0 and h > 0 then
-			catcher:SetSize(w, h)
+		elseif w > 0 then
+			catcher:SetWidth(w)
 		end
 		deselectTabButton(catcher)
+		if refH then catcher:SetHeight(refH) end
 		catcher:ClearAllPoints()
 		catcher:SetPoint("TOPLEFT", target, "TOPLEFT", 0, 0)
-		if w > 0 and h > 0 then catcher:SetSize(w, h) end
+		if catcher.SetFrameStrata and target.GetFrameStrata then
+			local strata = target:GetFrameStrata()
+			if strata then catcher:SetFrameStrata(strata) end
+		end
 		if catcher.SetFrameLevel then
 			local lv = math.max((target.GetFrameLevel and target:GetFrameLevel() or 0) + 10,
 				(holder.GetFrameLevel and holder:GetFrameLevel() or 0) + 2)
 			catcher:SetFrameLevel(lv)
+		end
+		if target.SetAlpha then
+			target:SetAlpha(0)
+			catcher.hiddenTarget = target
 		end
 		catcher:Show()
 	else
@@ -512,9 +552,7 @@ end
 -- Embedded two-pane Shopping tab (lists + live AH search & results table)
 ---------------------------------------------------------------------------
 
-local function exact(copper)
-	return GetMoneyString(copper, true)
-end
+local exact = ns.Format.ExactMoney
 
 local function marketDiffPercent(itemID, livePrice)
 	if not (livePrice and livePrice > 0 and ns.Prices and ns.Prices.MarketValue) then return nil end
@@ -999,15 +1037,7 @@ local function buildShoppingPane(parent)
 	leftInset:SetPoint("BOTTOMLEFT", 6, 30)
 	leftInset:SetWidth(LEFT_WIDTH)
 
-	local listBox = CreateFrame("Frame", nil, parent, "WowScrollBoxList")
-	listBox:SetPoint("TOPLEFT", leftInset, "TOPLEFT", INSET_PAD, -INSET_PAD)
-	listBox:SetPoint("BOTTOMRIGHT", leftInset, "BOTTOMRIGHT", -SCROLLBAR_ROOM, INSET_PAD)
-	local listBar = CreateFrame("EventFrame", nil, parent, "MinimalScrollBar")
-	listBar:SetPoint("TOPLEFT", listBox, "TOPRIGHT", 6, 0)
-	listBar:SetPoint("BOTTOMLEFT", listBox, "BOTTOMRIGHT", 6, 0)
-	local listView = CreateScrollBoxListLinearView()
-	listView:SetElementExtent(LIST_ROW_HEIGHT)
-	listView:SetElementInitializer("Button", function(row, data)
+	local listBox = ns.UI.CreateScrollList(parent, LIST_ROW_HEIGHT, function(row, data)
 		if not row.text then
 			row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 			row.headerBg = row:CreateTexture(nil, "BACKGROUND")
@@ -1141,8 +1171,7 @@ local function buildShoppingPane(parent)
 			end
 			row.tag:SetText(tag)
 		end
-	end)
-	ScrollUtil.InitScrollBoxListWithScrollBar(listBox, listBar, listView)
+	end, leftInset, INSET_PAD, INSET_PAD, INSET_PAD, SCROLLBAR_ROOM)
 	local leftEmpty = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	leftEmpty:SetPoint("CENTER", leftInset, "CENTER")
 	leftEmpty:SetWidth(LEFT_WIDTH - 36)
@@ -1181,19 +1210,12 @@ local function buildShoppingPane(parent)
 		btn.text:SetPoint(justify == "LEFT" and "LEFT" or "RIGHT", 0, 0)
 		btn.text:SetText(label)
 		if sortable then
-			btn.arrow = btn:CreateTexture(nil, "OVERLAY")
-			btn.arrow:SetSize(10, 10)
-			if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(SORT_ARROW_ATLAS) then
-				btn.arrow:SetAtlas(SORT_ARROW_ATLAS)
-			else
-				btn.arrow:SetTexture(SORT_ARROW_FILE)
-			end
+			btn.arrow = ns.UI.CreateSortArrow(btn)
 			if justify == "LEFT" then
 				btn.arrow:SetPoint("LEFT", btn.text, "RIGHT", 3, 0)
 			else
 				btn.arrow:SetPoint("RIGHT", btn.text, "LEFT", -3, 0)
 			end
-			btn.arrow:Hide()
 			btn:SetScript("OnClick", function()
 				if shopUI.sortCol == key then
 					shopUI.sortAsc = not (shopUI.sortAsc ~= false)
@@ -1225,15 +1247,7 @@ local function buildShoppingPane(parent)
 	hName:SetPoint("RIGHT", hPrice, "LEFT", -COL_GAP, 0)
 	shopUI.hAvail, shopUI.hNeed, shopUI.hMkt = hAvail, hNeed, hMkt
 
-	local resultBox = CreateFrame("Frame", nil, parent, "WowScrollBoxList")
-	resultBox:SetPoint("TOPLEFT", rightInset, "TOPLEFT", INSET_PAD, -(INSET_PAD + HEADER_HEIGHT))
-	resultBox:SetPoint("BOTTOMRIGHT", rightInset, "BOTTOMRIGHT", -SCROLLBAR_ROOM, INSET_PAD)
-	local resultBar = CreateFrame("EventFrame", nil, parent, "MinimalScrollBar")
-	resultBar:SetPoint("TOPLEFT", resultBox, "TOPRIGHT", 6, 0)
-	resultBar:SetPoint("BOTTOMLEFT", resultBox, "BOTTOMRIGHT", 6, 0)
-	local resultView = CreateScrollBoxListLinearView()
-	resultView:SetElementExtent(RESULT_ROW_HEIGHT)
-	resultView:SetElementInitializer("Button", function(row, data)
+	local resultBox, resultBar = ns.UI.CreateScrollList(parent, RESULT_ROW_HEIGHT, function(row, data)
 		if not row.price then
 			row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 			row.stripe = row:CreateTexture(nil, "BACKGROUND")
@@ -1360,8 +1374,7 @@ local function buildShoppingPane(parent)
 		else
 			row.avail:SetText(BreakUpLargeNumbers(data.available or 0))
 		end
-	end)
-	ScrollUtil.InitScrollBoxListWithScrollBar(resultBox, resultBar, resultView)
+	end, rightInset, INSET_PAD + HEADER_HEIGHT, INSET_PAD, INSET_PAD, SCROLLBAR_ROOM)
 
 	local resultEmpty = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	resultEmpty:SetPoint("CENTER", rightInset, "CENTER")
@@ -1528,8 +1541,8 @@ selectCraftonomicsTab = function(key)
 	btn.tabHeader = title
 	selectTabButton(btn)
 	setHolderTitle(holder, title)
-	syncBlizzardTabCatcher(holder, ah)
 	if holder.SetFrameLevel then holder:SetFrameLevel(overlayFrameLevel(ah)) end
+	syncBlizzardTabCatcher(holder, ah)
 	holder:Show()
 	return true
 end
@@ -1560,11 +1573,12 @@ local function ensureCreated()
 			local title = tabTitle(key)
 			if buttons[key] then buttons[key].tabHeader = title end
 			setHolderTitle(self, title)
-			syncBlizzardTabCatcher(self, ah)
 			if self.SetFrameLevel then self:SetFrameLevel(overlayFrameLevel(ah)) end
+			syncBlizzardTabCatcher(self, ah)
 			attachTabContent(key, self)
 		end)
-		holder:SetScript("OnHide", function()
+		holder:SetScript("OnHide", function(self)
+			restoreBlizzardTabAlpha(self)
 			if activeKey == key then activeKey = nil end
 			if key == "shop" then
 				closeInlineBuy(true)

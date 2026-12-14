@@ -7,8 +7,8 @@ local Shopping = {}
 ns.Shopping = Shopping
 
 local format = string.format
-local BANK_ICON = "|TInterface\\Minimap\\Tracking\\Banker:14|t"
-local VENDOR_ICON = "|TInterface\\GossipFrame\\VendorGossipIcon:14|t"
+local BANK_ICON = ns.IconMarkup(ns.ICONS.BANK, 14)
+local VENDOR_ICON = ns.IconMarkup(ns.ICONS.VENDOR, 14)
 
 -- Bind types that can be bought on the auction house.
 local TRADEABLE = {

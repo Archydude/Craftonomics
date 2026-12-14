@@ -55,9 +55,7 @@ for _, globalName in ipairs({ "ITEM_BIND_ON_EQUIP", "ITEM_BIND_ON_USE" }) do
 	if type(text) == "string" and text ~= "" then TRADEABLE_LINES[text] = true end
 end
 
--- The game's money text, with a minus for a loss: it can't show one by itself
--- (a loss of 16s 66c came out as 83s 34c).
-local function money(copper)
+local money = (ns.Format and ns.Format.ExactMoney) or function(copper)
 	copper = math.floor(copper + 0.5)
 	local text = GetMoneyString(math.abs(copper), true)
 	return copper < 0 and ("-" .. text) or text

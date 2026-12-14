@@ -498,32 +498,13 @@ local function queueRefresh()
 end
 
 local function create()
-	frame = CreateFrame("Frame", "CraftonomicsCraftQueue", UIParent, "ButtonFrameTemplate")
-	ButtonFrameTemplate_HidePortrait(frame)
-	ns.StyleWindow(frame)
-	frame:SetTitle("Craft Queue")
-	frame:SetSize(DEFAULT_WIDTH, DEFAULT_HEIGHT)
-	frame:SetPoint("CENTER")
-	frame:SetFrameStrata("HIGH")
-	frame:SetToplevel(true)
-	frame:SetMovable(true)
-	if frame.SetResizable then frame:SetResizable(true) end
-	if frame.SetResizeBounds then
-		frame:SetResizeBounds(MIN_WIDTH, MIN_HEIGHT, MAX_WIDTH, MAX_HEIGHT)
-	else
-		if frame.SetMinResize then frame:SetMinResize(MIN_WIDTH, MIN_HEIGHT) end
-		if frame.SetMaxResize then frame:SetMaxResize(MAX_WIDTH, MAX_HEIGHT) end
-	end
-	frame:SetClampedToScreen(true)
-	frame:EnableMouse(true)
-	frame:RegisterForDrag("LeftButton")
-	frame:SetScript("OnDragStart", frame.StartMoving)
-	frame:SetScript("OnDragStop", function(self)
-		self:StopMovingOrSizing()
-		saveLayout()
-	end)
-	frame:Hide()
-	tinsert(UISpecialFrames, "CraftonomicsCraftQueue")
+	frame = ns.UI.CreateWindow("CraftonomicsCraftQueue", "Craft Queue", DEFAULT_WIDTH, DEFAULT_HEIGHT, {
+		minWidth = MIN_WIDTH, minHeight = MIN_HEIGHT, maxWidth = MAX_WIDTH, maxHeight = MAX_HEIGHT,
+		onDragStop = function(self)
+			self:StopMovingOrSizing()
+			saveLayout()
+		end,
+	})
 
 	summaryLeft = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	summaryLeft:SetPoint("TOPLEFT", SIDE + 2, -SUMMARY_TOP)
@@ -535,16 +516,8 @@ local function create()
 	frame.Inset:SetPoint("TOPLEFT", SIDE - 4, -INSET_TOP)
 	frame.Inset:SetPoint("BOTTOMRIGHT", -(SIDE - 4), INSET_BOTTOM)
 
-	scrollBox = CreateFrame("Frame", nil, frame, "WowScrollBoxList")
-	scrollBox:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", INSET_PAD, -INSET_PAD)
-	scrollBox:SetPoint("BOTTOMRIGHT", frame.Inset, "BOTTOMRIGHT", -SCROLLBAR_ROOM, INSET_PAD)
-	local scrollBar = CreateFrame("EventFrame", nil, frame, "MinimalScrollBar")
-	scrollBar:SetPoint("TOPLEFT", scrollBox, "TOPRIGHT", 6, 0)
-	scrollBar:SetPoint("BOTTOMLEFT", scrollBox, "BOTTOMRIGHT", 6, 0)
-	local view = CreateScrollBoxListLinearView()
-	view:SetElementExtent(ROW_HEIGHT)
-	view:SetElementInitializer("Button", drawRow)
-	ScrollUtil.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, view)
+	scrollBox = ns.UI.CreateScrollList(
+		frame, ROW_HEIGHT, drawRow, frame.Inset, INSET_PAD, INSET_PAD, INSET_PAD, SCROLLBAR_ROOM)
 
 	empty = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	empty:SetPoint("CENTER", scrollBox, "CENTER")

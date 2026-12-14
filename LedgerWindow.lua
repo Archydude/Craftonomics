@@ -10,40 +10,41 @@ ns.LedgerWindow = LedgerWindow
 local Color, Money = ns.Color, ns.Format.Money
 local format = string.format
 
-local WIDTH, HEIGHT = 1240, 660
-local SIDE = 12             -- window edge to its content
-local FILTERS_TOP = 30      -- window top to the filters
-local TILES_TOP = 62        -- window top to the totals
-local TILE_WIDTH, TILE_HEIGHT = 186, 64 -- narrow enough that the bar's five parts fit beside the totals
-local TILE_GAP = 6
-local CARDS_TOP = TILES_TOP + TILE_HEIGHT + TILE_GAP -- window top to the three things that stand out
-local CARD_HEIGHT = 46
-local INSET_TOP = CARDS_TOP + CARD_HEIGHT + 8        -- window top to the list's box on Crafting,
-local INSET_TOP_BOUGHT = TILES_TOP + TILE_HEIGHT + 8 -- and on Purchases, which has no such things
-local INSET_PAD = 8         -- that box's edge to what's in it
-local SCROLLBAR_ROOM = 20
-local HEADER_HEIGHT = 22
-local ROW_HEIGHT = 24
-local ICON_SIZE = 20
-local TOGGLE_SIZE = 14      -- the plus or minus in front of an item that opens
-local CELL_GAP = 8
-local TAB_PADDING = 16      -- room beside a tab's label, so it's never cut short
-local TAB_KEYS = ns.QUALITY_CRAFTING and { "items", "process", "sales", "bought" } or { "items", "sales", "bought" }
-local TAB_LABELS = ns.QUALITY_CRAFTING and { "Crafting", "Processing", "Sales", "Purchases" } or { "Crafting", "Sales", "Purchases" }
-local TILE_LABELS = {
+local C = {}
+C.WIDTH, C.HEIGHT = 1240, 660
+C.SIDE = 12             -- window edge to its content
+C.FILTERS_TOP = 30      -- window top to the filters
+C.TILES_TOP = 62        -- window top to the totals
+C.TILE_WIDTH, C.TILE_HEIGHT = 186, 64 -- narrow enough that the bar's five parts fit beside the totals
+C.TILE_GAP = 6
+C.CARDS_TOP = C.TILES_TOP + C.TILE_HEIGHT + C.TILE_GAP -- window top to the three things that stand out
+C.CARD_HEIGHT = 46
+C.INSET_TOP = C.CARDS_TOP + C.CARD_HEIGHT + 8        -- window top to the list's box on Crafting,
+C.INSET_TOP_BOUGHT = C.TILES_TOP + C.TILE_HEIGHT + 8 -- and on Purchases, which has no such things
+C.INSET_PAD = 8         -- that box's edge to what's in it
+C.SCROLLBAR_ROOM = 20
+C.HEADER_HEIGHT = 22
+C.ROW_HEIGHT = 24
+C.ICON_SIZE = 20
+C.TOGGLE_SIZE = 14      -- the plus or minus in front of an item that opens
+C.CELL_GAP = 8
+C.TAB_PADDING = 16      -- room beside a tab's label, so it's never cut short
+C.TAB_KEYS = ns.QUALITY_CRAFTING and { "items", "process", "sales", "bought" } or { "items", "sales", "bought" }
+C.TAB_LABELS = ns.QUALITY_CRAFTING and { "Crafting", "Processing", "Sales", "Purchases" } or { "Crafting", "Sales", "Purchases" }
+C.TILE_LABELS = {
 	items = { "Profit so far", "On the auction house", "If it all sells" },
 	process = { "Input cost", "Output value", "Net profit / loss" },
 	sales = { "Sold for", "From crafts", "Other auctions" },
 	bought = { "Spent", "Against your price", "Resale profit" },
 }
-local FLOW_BAR_HEIGHT = 12  -- the bar of where the materials' gold went
-local UNDER_FORECAST = 0.10 -- from this far under its forecast, an item's row says so
-local SLOW_DAYS = 3         -- an item with nothing sold after this many days isn't selling
-local PLUS, MINUS = "Interface\\Buttons\\UI-PlusButton-Up", "Interface\\Buttons\\UI-MinusButton-Up"
-local WHITE = "Interface\\Buttons\\WHITE8X8"
+C.FLOW_BAR_HEIGHT = 12  -- the bar of where the materials' gold went
+C.UNDER_FORECAST = 0.10 -- from this far under its forecast, an item's row says so
+C.SLOW_DAYS = 3         -- an item with nothing sold after this many days isn't selling
+C.PLUS, C.MINUS = "Interface\\Buttons\\UI-PlusButton-Up", "Interface\\Buttons\\UI-MinusButton-Up"
+C.WHITE = "Interface\\Buttons\\WHITE8X8"
 -- The parts of that bar, left to right: what flowOf calls it, its name, its color
 -- and what its tooltip says.
-local FLOW_PARTS = {
+C.FLOW_PARTS = {
 	{ key = "sold", name = "Sold", color = { 0.30, 0.72, 0.36 },
 		tip = "In items that sold, and in orders, which are paid when they're done." },
 	{ key = "posted", name = "Posted", color = { 0.93, 0.62, 0.15 },
@@ -59,44 +60,41 @@ local FLOW_PARTS = {
 }
 -- The three things that stand out: each one's name, its color, and what it says
 -- with nothing to show.
-local CARDS = {
+C.CARDS = {
 	{ title = "Best earner", color = "good", none = "Nothing has made a profit yet" },
 	{ title = "Not selling", color = "missing", none = "Nothing is waiting with none sold" },
 	{ title = "Furthest under its forecast", color = "loss", none = "Nothing sold under its forecast" },
 }
-local SORT_ARROW_ATLAS = "auctionhouse-ui-sortarrow"
-local SORT_ARROW_FILE = "Interface\\Buttons\\UI-SortArrow"
-local SORT_ARROW_SIZE = 10
-local INFO_ICON = "Interface\\Common\\help-i"
-local EXPORT_BACKDROP = {
+C.INFO_ICON = "Interface\\Common\\help-i"
+C.EXPORT_BACKDROP = {
 	bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
 	edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
 	tile = true, tileSize = 16, edgeSize = 16,
 	insets = { left = 4, right = 4, top = 4, bottom = 4 },
 }
-local REFRESH_DELAY = 0.2   -- redraws are batched this long
-local DAY = 86400
-local RANGES = { { 7, "Last 7 days" }, { 30, "Last 30 days" }, { 90, "Last 90 days" } }
-local KIND_SHORT = { craft = "Regular", process = "Processing", patron = "Patron", personal = "Personal", guild = "Guild", public = "Public" }
+C.REFRESH_DELAY = 0.2   -- redraws are batched this long
+C.DAY = 86400
+C.RANGES = { { 7, "Last 7 days" }, { 30, "Last 30 days" }, { 90, "Last 90 days" } }
+C.KIND_SHORT = { craft = "Regular", process = "Processing", patron = "Patron", personal = "Personal", guild = "Guild", public = "Public" }
 local function isSellableKind(kind)
 	return kind == "craft" or kind == "process"
 end
 -- Whether crafts come in types. WoW Forever has no crafting orders, so every
 -- craft there is a regular one: no type filter, section, column or label.
-local SHOWS_TYPES = ns.QUALITY_CRAFTING
+C.SHOWS_TYPES = ns.QUALITY_CRAFTING
 -- Whether crafts proc. WoW Forever has no multicraft or resourcefulness, so no
 -- procs columns or lines there; the forecast stays, since prices still move.
-local SHOWS_PROCS = ns.QUALITY_CRAFTING
-local NO_CRAFTS = "Nothing here yet. Crafts are recorded from now on, with what the panel forecast for them."
-local NO_PROCESS = "Nothing here yet. Shattering, Prospecting, Milling, Crushing, Unraveling and Thaumaturgy are recorded from now on."
-local NO_SALES = "Nothing here yet. Auction sales are recorded from now on when you open your mailbox."
-local NO_BOUGHT = "Nothing here yet. What you buy on the auction house, and materials from vendors, are recorded from now on."
-local NO_MATCH = "Nothing matches the filters."
+C.SHOWS_PROCS = ns.QUALITY_CRAFTING
+C.NO_CRAFTS = "Nothing here yet. Crafts are recorded from now on, with what the panel forecast for them."
+C.NO_PROCESS = "Nothing here yet. Shattering, Prospecting, Milling, Crushing, Unraveling and Thaumaturgy are recorded from now on."
+C.NO_SALES = "Nothing here yet. Auction sales are recorded from now on when you open your mailbox."
+C.NO_BOUGHT = "Nothing here yet. What you buy on the auction house, and materials from vendors, are recorded from now on."
+C.NO_MATCH = "Nothing matches the filters."
 -- How it's known what's on the auction house, for the tooltips that count it.
-local POSTED_NOTE = "An auction counts until it sells, you cancel it or its time is over. One you posted or "
+C.POSTED_NOTE = "An auction counts until it sells, you cancel it or its time is over. One you posted or "
 	.. "cancelled before this version counts as up for as long as an auction can last."
-local NO_COST = "Crafted while the Craftonomics panel wasn't showing this recipe, so what its materials cost isn't known. It's left out of profit."
-local MATCH_NOTE = "A sale counts toward your oldest unsold craft of that item and rank, so one craft's result is an estimate. Totals are what really sold."
+C.NO_COST = "Crafted while the Craftonomics panel wasn't showing this recipe, so what its materials cost isn't known. It's left out of profit."
+C.MATCH_NOTE = "A sale counts toward your oldest unsold craft of that item and rank, so one craft's result is an estimate. Totals are what really sold."
 
 local frame, scrollBox, headerBar, footer, empty, searchBox, exportFrame, flow, salesChart
 local tiles, headers, cards = {}, {}, {}
@@ -114,9 +112,7 @@ local crafts, other, bought, sales, processes -- unpacked while the window is op
 local stale = false -- new records came in: unpack again at the next redraw
 local refreshQueued = false
 
-local function signedMoney(amount)
-	return Color(ns.AmountColor(amount), (amount > 0 and "+" or "") .. Money(amount))
-end
+local signedMoney = ns.Format.SignedMoney
 
 local function plainMoney(amount, color)
 	if not amount or amount == 0 then return Color("muted", "-") end
@@ -175,7 +171,7 @@ end
 
 -- When the range starts: whole days, today being the last.
 local function rangeStart()
-	return midnight() - (ns.db.ledgerRange - 1) * DAY
+	return midnight() - (ns.db.ledgerRange - 1) * C.DAY
 end
 
 -- What's being searched for.
@@ -312,7 +308,7 @@ local function resolveSaleItemID(entry)
 	return entry.itemID
 end
 
-local SALE_SOURCE_TEXT = {
+C.SALE_SOURCE_TEXT = {
 	craft = { "Crafted", "good" },
 	resold = { "Resold", "simulated" },
 	other = { "Other", "muted" },
@@ -320,7 +316,7 @@ local SALE_SOURCE_TEXT = {
 }
 
 local function saleSourceLabel(row)
-	local info = SALE_SOURCE_TEXT[row.source] or SALE_SOURCE_TEXT.other
+	local info = C.SALE_SOURCE_TEXT[row.source] or C.SALE_SOURCE_TEXT.other
 	return info[1], info[2]
 end
 
@@ -420,7 +416,7 @@ local function daysWaiting(item)
 	for _, craft in ipairs(item.made) do
 		if craft.left > 0 and (not oldest or craft.t < oldest) then oldest = craft.t end
 	end
-	return oldest and math.floor((time() - oldest) / DAY) or 0
+	return oldest and math.floor((time() - oldest) / C.DAY) or 0
 end
 
 -- What became of the ones that are gone without a sale: "40 used, 22 given away".
@@ -448,7 +444,7 @@ local function itemStatus(item)
 		return Color("muted", table.concat(words, ", ")), 1
 	end
 	local off = ns.Ledger.Off(item)
-	local under = off and off <= -UNDER_FORECAST and format("%.0f%% under its forecast", -off * 100)
+	local under = off and off <= -C.UNDER_FORECAST and format("%.0f%% under its forecast", -off * 100)
 	if item.unsold == 0 then
 		if item.vendored == item.sold then return Color("good", "Sold to a vendor"), 2 end
 		if under then return Color("loss", "Sold out, " .. under), 5 end
@@ -459,7 +455,7 @@ local function itemStatus(item)
 		-- Nothing of it is on the auction house: it can't sell from your bags.
 		if item.posted == 0 then return Color("missing", "Not posted" .. worth), 4 end
 		local days = daysWaiting(item)
-		if days >= SLOW_DAYS then return Color("missing", format("Not selling for %d days%s", days, worth)), 6 end
+		if days >= C.SLOW_DAYS then return Color("missing", format("Not selling for %d days%s", days, worth)), 6 end
 		return Color("missing", "On the auction house" .. worth), 4
 	end
 	if under then return Color("loss", under), 5 end
@@ -535,8 +531,8 @@ end
 -- Retail the type of craft when it isn't a regular one.
 local function itemName(row)
 	local name = row.itemID and ns.Format.RarityColored(row.itemID, nameOf(row)) or nameOf(row)
-	if SHOWS_TYPES and row.kind and row.kind ~= "craft" then
-		return name .. rankMarkup(row) .. " " .. Color("muted", KIND_SHORT[row.kind] or row.kind)
+	if C.SHOWS_TYPES and row.kind and row.kind ~= "craft" then
+		return name .. rankMarkup(row) .. " " .. Color("muted", C.KIND_SHORT[row.kind] or row.kind)
 	end
 	-- What a disenchant gave you says so.
 	if row.recipeID == ns.Ledger.DISENCHANT then return name .. rankMarkup(row) .. "  " .. Color("muted", "from disenchanting") end
@@ -572,7 +568,7 @@ local function profitText(row)
 	return signedMoney(row.earned)
 end
 
-local COLUMNS = {
+C.COLUMNS = {
 	items = {
 		{ key = "name", header = "Item", sort = function(row) return nameOf(row):lower() end },
 		{ key = "items", header = "Made", width = 60, sort = "items",
@@ -666,9 +662,9 @@ local function columnPlaces(columns, width)
 	for i = #columns, 2, -1 do
 		local column = columns[i]
 		places[i] = { x = right - column.width, width = column.width }
-		right = right - column.width - CELL_GAP
+		right = right - column.width - C.CELL_GAP
 	end
-	local nameX = 4 + ((tab == "items" or tab == "process" or tab == "sales") and TOGGLE_SIZE + 4 or 0) + ICON_SIZE + 6
+	local nameX = 4 + ((tab == "items" or tab == "process" or tab == "sales") and C.TOGGLE_SIZE + 4 or 0) + C.ICON_SIZE + 6
 	places[1] = { x = nameX, width = right - nameX }
 	return places
 end
@@ -676,7 +672,7 @@ end
 local function sortRows(rows)
 	local sort = sorts[tab]
 	local valueOf
-	for _, column in ipairs(COLUMNS[tab]) do
+	for _, column in ipairs(C.COLUMNS[tab]) do
 		if column.key == sort.key then valueOf = column.sort end
 	end
 	local function read(row)
@@ -729,14 +725,14 @@ local function craftTooltip(craft)
 	local disenchant = craft.recipeID == ns.Ledger.DISENCHANT
 	if disenchant then
 		addPair("Made by", "Disenchanting")
-	elseif SHOWS_TYPES then
+	elseif C.SHOWS_TYPES then
 		addPair("Type", ns.Ledger.KINDS[craft.kind] or craft.kind)
 	end
 	addPair(disenchant and "Cost of what you disenchanted" or "Materials cost",
 		craft.noCost and Color("muted", "Not known") or Money(craft.cost))
 	if craft.noCost then
 		-- No forecast either.
-	elseif not SHOWS_PROCS then
+	elseif not C.SHOWS_PROCS then
 		if craft.expected ~= 0 then addPair("Forecast", signedMoney(craft.expected)) end
 	elseif craft.hasProcs then
 		if craft.expected ~= 0 then addPair("Forecast without procs", signedMoney(craft.expected)) end
@@ -761,16 +757,16 @@ local function craftTooltip(craft)
 	end
 	GameTooltip:AddLine(" ")
 	if craft.noCost then
-		GameTooltip:AddLine(NO_COST, 1, 0.82, 0, true)
+		GameTooltip:AddLine(C.NO_COST, 1, 0.82, 0, true)
 		GameTooltip:AddLine(" ")
 	end
-	GameTooltip:AddLine(MATCH_NOTE, 0.53, 0.53, 0.53, true)
+	GameTooltip:AddLine(C.MATCH_NOTE, 0.53, 0.53, 0.53, true)
 end
 
 -- An item. How many were made, sold, gone and left, and the profit, are in its row.
 local function itemTooltip(item)
 	startTooltip(item)
-	if SHOWS_TYPES then addPair("Type", ns.Ledger.KINDS[item.kind] or item.kind) end
+	if C.SHOWS_TYPES then addPair("Type", ns.Ledger.KINDS[item.kind] or item.kind) end
 	addPair("Materials cost", Money(item.cost))
 	if item.unitCost then addPair("Cost each", Money(item.unitCost)) end
 	if item.unitPrice then
@@ -790,7 +786,7 @@ local function itemTooltip(item)
 	if item.pending > 0 then addPair("Worth when crafted, what's left", Money(item.pending)) end
 	if item.forecast ~= 0 then
 		addPair("Forecast for what's done", signedMoney(item.forecast))
-		if item.unitProcs and SHOWS_PROCS then addPair("Procs added", procsText(item.procs)) end
+		if item.unitProcs and C.SHOWS_PROCS then addPair("Procs added", procsText(item.procs)) end
 		addPair("Off by", offText(ns.Ledger.Off(item)))
 	end
 end
@@ -976,10 +972,10 @@ local function createRow(button)
 	highlight:SetAllPoints()
 	highlight:SetColorTexture(1, 1, 1, 0.08)
 	button.toggle = button:CreateTexture(nil, "ARTWORK")
-	button.toggle:SetSize(TOGGLE_SIZE, TOGGLE_SIZE)
+	button.toggle:SetSize(C.TOGGLE_SIZE, C.TOGGLE_SIZE)
 	button.toggle:SetPoint("LEFT", 4, 0)
 	button.icon = button:CreateTexture(nil, "ARTWORK")
-	button.icon:SetSize(ICON_SIZE, ICON_SIZE)
+	button.icon:SetSize(C.ICON_SIZE, C.ICON_SIZE)
 	button.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	button.stripe = button:CreateTexture(nil, "BACKGROUND")
 	button.stripe:SetAllPoints()
@@ -1012,7 +1008,7 @@ end
 local function drawRow(button, row)
 	if not button.cells then createRow(button) end
 	button.row = row
-	local columns = COLUMNS[tab]
+	local columns = C.COLUMNS[tab]
 	local places = columnPlaces(columns, scrollBox:GetWidth())
 	for i, cell in ipairs(button.cells) do cell:SetShown(i <= #columns) end
 	for i, column in ipairs(columns) do
@@ -1034,7 +1030,7 @@ local function drawRow(button, row)
 	button.shade:SetShown(row.detail == true)
 	button.rule:SetShown(row.heading ~= nil)
 	button.toggle:SetShown(opens)
-	if opens then button.toggle:SetTexture(expanded[row.key] and MINUS or PLUS) end
+	if opens then button.toggle:SetTexture(expanded[row.key] and C.MINUS or C.PLUS) end
 	if not row.itemID and not row.heading and not row.month and tab == "sales" then resolveSaleItemID(row) end
 	local first = button.cells[1]
 	local iconTexture
@@ -1080,7 +1076,7 @@ local function drawRow(button, row)
 	end
 	if hasIcon then
 		button.icon:ClearAllPoints()
-		button.icon:SetPoint("LEFT", button, "LEFT", places[1].x - ICON_SIZE - 6, 0)
+		button.icon:SetPoint("LEFT", button, "LEFT", places[1].x - C.ICON_SIZE - 6, 0)
 		button.icon:SetTexture(iconTexture)
 	end
 end
@@ -1093,13 +1089,7 @@ local function createHeader()
 	local header = CreateFrame("Button", nil, frame)
 	header.text = header:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	header.text:SetAllPoints()
-	header.arrow = header:CreateTexture(nil, "OVERLAY")
-	header.arrow:SetSize(SORT_ARROW_SIZE, SORT_ARROW_SIZE)
-	if C_Texture.GetAtlasInfo(SORT_ARROW_ATLAS) then
-		header.arrow:SetAtlas(SORT_ARROW_ATLAS)
-	else
-		header.arrow:SetTexture(SORT_ARROW_FILE)
-	end
+	header.arrow = ns.UI.CreateSortArrow(header)
 	header:SetScript("OnClick", function(self)
 		local current = sorts[tab]
 		if not (current and self.sortKey) then return end
@@ -1114,7 +1104,7 @@ local function createHeader()
 end
 
 local function drawHeaders()
-	local columns = COLUMNS[tab]
+	local columns = C.COLUMNS[tab]
 	local places = columnPlaces(columns, scrollBox:GetWidth())
 	for _, header in ipairs(headers) do header:Hide() end
 	local sort = sorts[tab]
@@ -1127,21 +1117,14 @@ local function drawHeaders()
 		local left = i == 1 or column.left
 		header:ClearAllPoints()
 		header:SetPoint("BOTTOMLEFT", scrollBox, "TOPLEFT", places[i].x, 0)
-		header:SetSize(places[i].width, HEADER_HEIGHT)
+		header:SetSize(places[i].width, C.HEADER_HEIGHT)
 		header.sortKey = column.sort and column.key or nil
 		header.text:SetJustifyH(left and "LEFT" or "RIGHT")
 		local sorted = sort.key == column.key
 		header.text:SetText(sorted and Color("heading", column.header) or column.header)
 		header.arrow:SetShown(sorted)
 		if sorted then
-			if sort.ascending then header.arrow:SetTexCoord(0, 1, 1, 0) else header.arrow:SetTexCoord(0, 1, 0, 1) end
-			header.arrow:ClearAllPoints()
-			local textWidth = header.text:GetStringWidth()
-			if left then
-				header.arrow:SetPoint("LEFT", header, "LEFT", textWidth + 3, 0)
-			else
-				header.arrow:SetPoint("RIGHT", header, "RIGHT", -textWidth - 3, 0)
-			end
+			ns.UI.PositionSortArrow(header.arrow, sort.ascending, header, header.text:GetStringWidth(), left)
 		end
 		header:Show()
 	end
@@ -1151,7 +1134,7 @@ end
 -- says: a text, or a function that adds its lines to the tooltip.
 local function setTile(index, value, sub, note)
 	local tile = tiles[index]
-	tile.label = TILE_LABELS[tab][index]
+	tile.label = C.TILE_LABELS[tab][index]
 	tile.name:SetText(tile.label)
 	tile.value:SetText(value)
 	tile.sub:SetText(Color("muted", sub))
@@ -1204,7 +1187,7 @@ local function drawTiles(total, parts)
 			addLeftOut(tip)
 			if off then
 				tip:AddLine(" ")
-				tip:AddLine(SHOWS_PROCS
+				tip:AddLine(C.SHOWS_PROCS
 					and format("Against the forecast: leaving procs out, what's done made %s, forecast %s. Procs added %s.",
 						signedMoney(total.actual), signedMoney(total.forecast), procsText(total.procs))
 					or format("Against the forecast: what's done made %s, forecast %s.", signedMoney(total.actual),
@@ -1229,7 +1212,7 @@ local function drawTiles(total, parts)
 			end
 			addLeftOut(tip)
 			tip:AddLine(" ")
-			tip:AddLine(POSTED_NOTE, 0.6, 0.6, 0.6, true)
+			tip:AddLine(C.POSTED_NOTE, 0.6, 0.6, 0.6, true)
 		end)
 
 	setTile(3, signedMoney(total.earned + toCome),
@@ -1325,7 +1308,7 @@ local function drawFlow(parts)
 		or "Where the gold you put into materials went")
 	flow.none:SetShown(all == 0)
 	local x, legend = 0, {}
-	for index, part in ipairs(FLOW_PARTS) do
+	for index, part in ipairs(C.FLOW_PARTS) do
 		local amount = parts[part.key]
 		local segment = flow.segments[index]
 		local size = all > 0 and amount / all * flow.barWidth or 0
@@ -1333,12 +1316,12 @@ local function drawFlow(parts)
 		if size >= 1 then
 			segment:ClearAllPoints()
 			segment:SetPoint("LEFT", flow.bar, "LEFT", x, 0)
-			segment:SetSize(size, FLOW_BAR_HEIGHT)
+			segment:SetSize(size, C.FLOW_BAR_HEIGHT)
 			x = x + size
 		end
 		segment.amount, segment.share = amount, all > 0 and amount / all or 0
 		local color = part.color
-		legend[index] = format("|T%s:10:10:0:0:8:8:0:8:0:8:%d:%d:%d|t %s %s", WHITE, math.floor(color[1] * 255),
+		legend[index] = format("|T%s:10:10:0:0:8:8:0:8:0:8:%d:%d:%d|t %s %s", C.WHITE, math.floor(color[1] * 255),
 			math.floor(color[2] * 255), math.floor(color[3] * 255), part.name,
 			amount > 0 and Money(amount) or Color("muted", "-"))
 	end
@@ -1368,12 +1351,12 @@ local function drawCards(items)
 		local item = picks[index] or nil
 		card.item = item
 		card.tip = nil
-		card.title:SetText(Color(CARDS[index].color, CARDS[index].title))
+		card.title:SetText(Color(C.CARDS[index].color, C.CARDS[index].title))
 		if item then
 			local icon = item.itemID and C_Item.GetItemIconByID(item.itemID)
 			card.text:SetText((icon and format("|T%s:16|t ", icon) or "") .. itemName(item) .. "    " .. words[index])
 		else
-			card.text:SetText(Color("muted", CARDS[index].none))
+			card.text:SetText(Color("muted", C.CARDS[index].none))
 		end
 	end
 end
@@ -1565,7 +1548,7 @@ local function renderProcessTab()
 	for _, entry in ipairs(list) do totalCasts = totalCasts + (entry.casts or 1) end
 	footer:SetText(Color("muted", format("%s processing casts across %s operations · Prices: %s",
 		BreakUpLargeNumbers(totalCasts), BreakUpLargeNumbers(#groups), ns.Prices.SourceLabel())))
-	return withProcesses(groups), #(processes or {}) > 0, NO_PROCESS
+	return withProcesses(groups), #(processes or {}) > 0, C.NO_PROCESS
 end
 
 local function renderSalesTab()
@@ -1597,16 +1580,16 @@ local function renderSalesTab()
 	for _, entry in ipairs(list) do totalItems = totalItems + (entry.qty or 0) end
 	footer:SetText(Color("muted", format("%s sales, %s items · Prices: %s", BreakUpLargeNumbers(#list),
 		BreakUpLargeNumbers(totalItems), ns.Prices.SourceLabel())))
-	return withSales(groups), #(sales or {}) > 0, NO_SALES
+	return withSales(groups), #(sales or {}) > 0, C.NO_SALES
 end
 
 local function showNote(self)
 	GameTooltip:SetOwner(self, "ANCHOR_TOP")
 	GameTooltip:SetText("How this is worked out")
-	GameTooltip:AddLine(MATCH_NOTE, 1, 1, 1, true)
+	GameTooltip:AddLine(C.MATCH_NOTE, 1, 1, 1, true)
 	GameTooltip:AddLine(" ")
 	GameTooltip:AddLine("Forecasts and prices use your price options, as they were when each craft or purchase was recorded, so they don't change later."
-		.. (SHOWS_PROCS and " Forecasts leave procs out, because they're luck: what procs really added shows on its own. Crafts from before that was saved show a forecast with average procs." or ""),
+		.. (C.SHOWS_PROCS and " Forecasts leave procs out, because they're luck: what procs really added shows on its own. Crafts from before that was saved show a forecast with average procs." or ""),
 		1, 1, 1, true)
 	if other and other.qty > 0 then
 		GameTooltip:AddLine(" ")
@@ -1626,17 +1609,17 @@ function LedgerWindow.Render()
 	local crafting = tab == "items"
 	local isProcess = tab == "process"
 	local isSales = tab == "sales"
-	PanelTemplates_SetTab(frame, tIndexOf(TAB_KEYS, tab))
+	PanelTemplates_SetTab(frame, tIndexOf(C.TAB_KEYS, tab))
 	-- The selected tab's label uses a smaller font: a width measured then would cut
 	-- it short once another tab is picked, so all of them measure again each time.
-	for _, button in ipairs(frame.Tabs) do PanelTemplates_TabResize(button, TAB_PADDING) end
+	for _, button in ipairs(frame.Tabs) do PanelTemplates_TabResize(button, C.TAB_PADDING) end
 	-- Only Crafting has type filter and flow bar; Crafting & Processing have profession filter; Sales has hourly chart.
 	professionDropdown:SetShown(crafting or isProcess)
-	kindDropdown:SetShown(crafting and SHOWS_TYPES)
+	kindDropdown:SetShown(crafting and C.SHOWS_TYPES)
 	flow:SetShown(crafting)
 	if salesChart then salesChart.frame:SetShown(isSales) end
 	for _, card in ipairs(cards) do card:SetShown(crafting or isSales) end
-	frame.Inset:SetPoint("TOPLEFT", SIDE - 4, -((crafting or isSales) and INSET_TOP or INSET_TOP_BOUGHT))
+	frame.Inset:SetPoint("TOPLEFT", C.SIDE - 4, -((crafting or isSales) and C.INSET_TOP or C.INSET_TOP_BOUGHT))
 
 	local rows, hasRecords, emptyText
 	if crafting then
@@ -1661,7 +1644,7 @@ function LedgerWindow.Render()
 			BreakUpLargeNumbers(total.items),
 			total.unknown > 0 and format(" · %s with no cost on record, left out of the totals", BreakUpLargeNumbers(total.unknown)) or "",
 			ns.Prices.SourceLabel())))
-		hasRecords, emptyText = #(crafts or {}) > 0, NO_CRAFTS
+		hasRecords, emptyText = #(crafts or {}) > 0, C.NO_CRAFTS
 	elseif isProcess then
 		rows, hasRecords, emptyText = renderProcessTab()
 	elseif isSales then
@@ -1673,10 +1656,10 @@ function LedgerWindow.Render()
 		sortRows(rows)
 		footer:SetText(Color("muted", format("%s purchases · Prices: %s", BreakUpLargeNumbers(#purchases),
 			ns.Prices.SourceLabel())))
-		hasRecords, emptyText = #(bought or {}) > 0, NO_BOUGHT
+		hasRecords, emptyText = #(bought or {}) > 0, C.NO_BOUGHT
 	end
 	-- Nothing recorded yet, or nothing the filters leave.
-	empty:SetText(hasRecords and NO_MATCH or emptyText)
+	empty:SetText(hasRecords and C.NO_MATCH or emptyText)
 	empty:SetShown(#rows == 0)
 	local striped = 0
 	for _, row in ipairs(rows) do
@@ -1699,7 +1682,7 @@ end
 -- A redraw swaps the rows' frames, so it waits for a click or a menu in progress.
 local function renderWhenIdle()
 	if IsMouseButtonDown("LeftButton") or IsMouseButtonDown("RightButton") or Menu.GetManager():GetOpenMenu() then
-		C_Timer.After(REFRESH_DELAY, renderWhenIdle)
+		C_Timer.After(C.REFRESH_DELAY, renderWhenIdle)
 		return
 	end
 	LedgerWindow.Render()
@@ -1708,7 +1691,7 @@ end
 local function refresh()
 	if refreshQueued or not (frame and frame:IsShown()) then return end
 	refreshQueued = true
-	C_Timer.After(REFRESH_DELAY, renderWhenIdle)
+	C_Timer.After(C.REFRESH_DELAY, renderWhenIdle)
 end
 
 -- New records while it's open: unpack again, once for all that come together.
@@ -1771,7 +1754,7 @@ local function exportText()
 		-- No cost on record: no forecast or profit either.
 		local known = not craft.noCost
 		lines[#lines + 1] = table.concat({ date("%Y-%m-%d %H:%M", craft.t), csvField(craft.character or "?"),
-			csvField(craft.profession or "?"), csvField(nameOf(craft)), craft.rank, KIND_SHORT[craft.kind] or craft.kind,
+			csvField(craft.profession or "?"), csvField(nameOf(craft)), craft.rank, C.KIND_SHORT[craft.kind] or craft.kind,
 			craft.qty, craft.sold, craft.used, craft.left, known and gold(craft.cost) or "", known and gold(craft.expected) or "",
 			known and craft.hasProcs and gold(craft.procGain) or "", gold(craft.money), known and gold(craft.earned) or "" }, ",")
 	end
@@ -1870,17 +1853,17 @@ local function showExport()
 		exportFrame:SetPoint("TOPLEFT", 40, -60)
 		exportFrame:SetPoint("BOTTOMRIGHT", -40, 60)
 		exportFrame:SetFrameLevel(frame:GetFrameLevel() + 30)
-		exportFrame:SetBackdrop(EXPORT_BACKDROP)
+		exportFrame:SetBackdrop(C.EXPORT_BACKDROP)
 		exportFrame:SetBackdropColor(0.05, 0.05, 0.05, 1)
 		exportFrame:EnableMouse(true)
 		local label = exportFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-		label:SetPoint("TOPLEFT", SIDE, -SIDE)
+		label:SetPoint("TOPLEFT", C.SIDE, -C.SIDE)
 		label:SetText("Copy with Ctrl+C, then paste into a spreadsheet")
 		local close = CreateFrame("Button", nil, exportFrame, "UIPanelCloseButton")
 		close:SetPoint("TOPRIGHT", -2, -2)
 		local scroll = CreateFrame("ScrollFrame", nil, exportFrame, "UIPanelScrollFrameTemplate")
-		scroll:SetPoint("TOPLEFT", SIDE, -(SIDE + 24))
-		scroll:SetPoint("BOTTOMRIGHT", -(SIDE + 24), SIDE)
+		scroll:SetPoint("TOPLEFT", C.SIDE, -(C.SIDE + 24))
+		scroll:SetPoint("BOTTOMRIGHT", -(C.SIDE + 24), C.SIDE)
 		local box = CreateFrame("EditBox", nil, scroll)
 		box:SetMultiLine(true)
 		box:SetFontObject("GameFontHighlight")
@@ -1891,7 +1874,7 @@ local function showExport()
 		exportFrame.box = box
 	end
 	exportFrame:Show()
-	exportFrame.box:SetWidth(exportFrame:GetWidth() - 2 * SIDE - 24)
+	exportFrame.box:SetWidth(exportFrame:GetWidth() - 2 * C.SIDE - 24)
 	exportFrame.box:SetText(exportText())
 	exportFrame.box:SetFocus()
 	exportFrame.box:HighlightText()
@@ -1927,7 +1910,7 @@ local function distinct(field)
 end
 
 local function rangeMenu(_, root)
-	for _, range in ipairs(RANGES) do
+	for _, range in ipairs(C.RANGES) do
 		root:CreateRadio(range[2], function() return ns.db.ledgerRange == range[1] end, function()
 			ns.db.ledgerRange = range[1]
 			LedgerWindow.Render()
@@ -1985,7 +1968,7 @@ local function createDropdown(menu, width)
 end
 
 local function createTabs()
-	for index, label in ipairs(TAB_LABELS) do
+	for index, label in ipairs(C.TAB_LABELS) do
 		local button = CreateFrame("Button", nil, frame, "PanelTabButtonTemplate")
 		button:SetID(index)
 		button:SetText(label)
@@ -1993,13 +1976,13 @@ local function createTabs()
 		button:SetHighlightFontObject("GameFontHighlight")
 		button:SetDisabledFontObject("GameFontHighlight")
 		button:SetScript("OnClick", function()
-			tab = TAB_KEYS[index]
+			tab = C.TAB_KEYS[index]
 			LedgerWindow.Render()
 		end)
-		PanelTemplates_TabResize(button, TAB_PADDING)
+		PanelTemplates_TabResize(button, C.TAB_PADDING)
 	end
 	frame.Tabs[1]:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 12, 2)
-	PanelTemplates_SetNumTabs(frame, #TAB_LABELS)
+	PanelTemplates_SetNumTabs(frame, #C.TAB_LABELS)
 end
 
 -- A dark box with a gold line along its top, as the totals and the things that
@@ -2018,8 +2001,8 @@ end
 local function createTiles()
 	for index = 1, 3 do
 		local tile = CreateFrame("Frame", nil, frame)
-		tile:SetSize(TILE_WIDTH, TILE_HEIGHT)
-		tile:SetPoint("TOPLEFT", SIDE + (index - 1) * (TILE_WIDTH + TILE_GAP), -TILES_TOP)
+		tile:SetSize(C.TILE_WIDTH, C.TILE_HEIGHT)
+		tile:SetPoint("TOPLEFT", C.SIDE + (index - 1) * (C.TILE_WIDTH + C.TILE_GAP), -C.TILES_TOP)
 		addBox(tile)
 		tile.name = tile:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 		tile.name:SetPoint("TOPLEFT", 10, -7)
@@ -2051,17 +2034,17 @@ end
 
 -- Right of the totals: the bar of where the gold put into materials went.
 local function createFlow()
-	local left = SIDE + 3 * (TILE_WIDTH + TILE_GAP)
+	local left = C.SIDE + 3 * (C.TILE_WIDTH + C.TILE_GAP)
 	flow = CreateFrame("Frame", nil, frame)
-	flow:SetPoint("TOPLEFT", left, -TILES_TOP)
-	flow:SetSize(WIDTH - SIDE - left, TILE_HEIGHT)
+	flow:SetPoint("TOPLEFT", left, -C.TILES_TOP)
+	flow:SetSize(C.WIDTH - C.SIDE - left, C.TILE_HEIGHT)
 	addBox(flow)
 	flow.title = flow:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	flow.title:SetPoint("TOPLEFT", 10, -7)
-	flow.barWidth = WIDTH - SIDE - left - 20
+	flow.barWidth = C.WIDTH - C.SIDE - left - 20
 	flow.bar = CreateFrame("Frame", nil, flow)
 	flow.bar:SetPoint("TOPLEFT", 10, -27)
-	flow.bar:SetSize(flow.barWidth, FLOW_BAR_HEIGHT)
+	flow.bar:SetSize(flow.barWidth, C.FLOW_BAR_HEIGHT)
 	local ground = flow.bar:CreateTexture(nil, "BACKGROUND")
 	ground:SetAllPoints()
 	ground:SetColorTexture(1, 1, 1, 0.06)
@@ -2071,7 +2054,7 @@ local function createFlow()
 	flow.legend = flow:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	flow.legend:SetPoint("BOTTOMLEFT", 10, 6)
 	flow.segments = {}
-	for index, part in ipairs(FLOW_PARTS) do
+	for index, part in ipairs(C.FLOW_PARTS) do
 		local segment = CreateFrame("Frame", nil, flow.bar)
 		segment:EnableMouse(true)
 		local fill = segment:CreateTexture(nil, "ARTWORK")
@@ -2092,10 +2075,10 @@ end
 
 -- Right of the Sales totals: 24-hour chart of when your auctions sell.
 local function createSalesChart()
-	local left = SIDE + 3 * (TILE_WIDTH + TILE_GAP)
+	local left = C.SIDE + 3 * (C.TILE_WIDTH + C.TILE_GAP)
 	local box = CreateFrame("Frame", nil, frame)
-	box:SetPoint("TOPLEFT", left, -TILES_TOP)
-	box:SetSize(WIDTH - SIDE - left, TILE_HEIGHT)
+	box:SetPoint("TOPLEFT", left, -C.TILES_TOP)
+	box:SetSize(C.WIDTH - C.SIDE - left, C.TILE_HEIGHT)
 	addBox(box)
 	box:Hide()
 
@@ -2121,7 +2104,7 @@ local function createSalesChart()
 	end)
 	toggle:SetScript("OnLeave", GameTooltip_Hide)
 
-	local barWidth = WIDTH - SIDE - left - 20
+	local barWidth = C.WIDTH - C.SIDE - left - 20
 	local barHeight = 22
 	local barArea = CreateFrame("Frame", nil, box)
 	barArea:SetPoint("TOPLEFT", 10, -24)
@@ -2208,11 +2191,11 @@ end
 
 -- Under the totals: the three things that stand out.
 local function createCards()
-	local width = (WIDTH - 2 * SIDE - 2 * TILE_GAP) / 3
-	for index, about in ipairs(CARDS) do
+	local width = (C.WIDTH - 2 * C.SIDE - 2 * C.TILE_GAP) / 3
+	for index, about in ipairs(C.CARDS) do
 		local card = CreateFrame("Button", nil, frame)
-		card:SetSize(width, CARD_HEIGHT)
-		card:SetPoint("TOPLEFT", SIDE + (index - 1) * (width + TILE_GAP), -CARDS_TOP)
+		card:SetSize(width, C.CARD_HEIGHT)
+		card:SetPoint("TOPLEFT", C.SIDE + (index - 1) * (width + C.TILE_GAP), -C.CARDS_TOP)
 		addBox(card)
 		local highlight = card:CreateTexture(nil, "HIGHLIGHT")
 		highlight:SetAllPoints()
@@ -2252,43 +2235,28 @@ local function createCards()
 end
 
 local function create()
-	frame = CreateFrame("Frame", "CraftonomicsLedger", UIParent, "ButtonFrameTemplate")
-	ButtonFrameTemplate_HidePortrait(frame)
-	ns.StyleWindow(frame)
-	frame:SetTitle("Ledger")
-	frame:SetSize(WIDTH, HEIGHT)
-	frame:SetPoint("CENTER")
-	frame:SetFrameStrata("HIGH")
-	frame:SetToplevel(true)
-	frame:SetMovable(true)
-	frame:SetClampedToScreen(true)
-	frame:EnableMouse(true)
-	frame:RegisterForDrag("LeftButton")
-	frame:SetScript("OnDragStart", frame.StartMoving)
-	frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
-	frame:Hide()
-	tinsert(UISpecialFrames, "CraftonomicsLedger")
+	frame = ns.UI.CreateWindow("CraftonomicsLedger", "Ledger", C.WIDTH, C.HEIGHT)
 	frame.Inset:ClearAllPoints()
-	frame.Inset:SetPoint("TOPLEFT", SIDE - 4, -INSET_TOP)
-	frame.Inset:SetPoint("BOTTOMRIGHT", -(SIDE - 4), 32)
+	frame.Inset:SetPoint("TOPLEFT", C.SIDE - 4, -C.INSET_TOP)
+	frame.Inset:SetPoint("BOTTOMRIGHT", -(C.SIDE - 4), 32)
 
 	searchBox = CreateFrame("EditBox", nil, frame, "SearchBoxTemplate")
 	searchBox:SetSize(200, 20)
-	searchBox:SetPoint("TOPLEFT", SIDE + 6, -(FILTERS_TOP + 2))
+	searchBox:SetPoint("TOPLEFT", C.SIDE + 6, -(C.FILTERS_TOP + 2))
 	searchBox:SetAutoFocus(false)
 	searchBox:SetFontObject("GameFontHighlight")
 	if searchBox.Instructions then searchBox.Instructions:SetFontObject("GameFontDisable") end
 	searchBox:HookScript("OnTextChanged", refresh)
 
 	rangeDropdown = createDropdown(rangeMenu, 130)
-	rangeDropdown:SetPoint("TOPRIGHT", -SIDE, -FILTERS_TOP)
+	rangeDropdown:SetPoint("TOPRIGHT", -C.SIDE, -C.FILTERS_TOP)
 	characterDropdown = createDropdown(characterMenu, 150)
 	characterDropdown:SetPoint("RIGHT", rangeDropdown, "LEFT", -8, 0)
 	professionDropdown = createDropdown(professionMenu, 150)
 	professionDropdown:SetPoint("RIGHT", characterDropdown, "LEFT", -8, 0)
 	kindDropdown = createDropdown(kindMenu, 130)
 	kindDropdown:SetPoint("RIGHT", professionDropdown, "LEFT", -8, 0)
-	kindDropdown:SetShown(SHOWS_TYPES)
+	kindDropdown:SetShown(C.SHOWS_TYPES)
 
 	createTabs()
 	createTiles()
@@ -2296,32 +2264,24 @@ local function create()
 	createSalesChart()
 	createCards()
 
-	scrollBox = CreateFrame("Frame", nil, frame, "WowScrollBoxList")
-	scrollBox:SetPoint("TOPLEFT", frame.Inset, "TOPLEFT", INSET_PAD, -(INSET_PAD + HEADER_HEIGHT))
-	scrollBox:SetPoint("BOTTOMRIGHT", frame.Inset, "BOTTOMRIGHT", -SCROLLBAR_ROOM, INSET_PAD)
-	local scrollBar = CreateFrame("EventFrame", nil, frame, "MinimalScrollBar")
-	scrollBar:SetPoint("TOPLEFT", scrollBox, "TOPRIGHT", 6, 0)
-	scrollBar:SetPoint("BOTTOMLEFT", scrollBox, "BOTTOMRIGHT", 6, 0)
-	local view = CreateScrollBoxListLinearView()
-	view:SetElementExtent(ROW_HEIGHT)
-	view:SetElementInitializer("Button", drawRow)
-	ScrollUtil.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, view)
+	scrollBox = ns.UI.CreateScrollList(frame, C.ROW_HEIGHT, drawRow, frame.Inset,
+		C.INSET_PAD + C.HEADER_HEIGHT, C.INSET_PAD, C.INSET_PAD, C.SCROLLBAR_ROOM)
 
 	headerBar = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
 	headerBar:SetPoint("BOTTOMLEFT", scrollBox, "TOPLEFT", 0, 0)
 	headerBar:SetPoint("BOTTOMRIGHT", scrollBox, "TOPRIGHT", 0, 0)
-	headerBar:SetHeight(HEADER_HEIGHT)
+	headerBar:SetHeight(C.HEADER_HEIGHT)
 	headerBar:SetColorTexture(0, 0, 0, 0.5)
 
 	empty = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	empty:SetPoint("CENTER", scrollBox, "CENTER")
-	empty:SetWidth(WIDTH - 200)
-	empty:SetText(NO_CRAFTS)
+	empty:SetWidth(C.WIDTH - 200)
+	empty:SetText(C.NO_CRAFTS)
 
 	local export = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
 	export:SetText("Export")
 	export:SetSize(export:GetFontString():GetUnboundedStringWidth() + 24, 22)
-	export:SetPoint("BOTTOMRIGHT", -SIDE + 4, 6)
+	export:SetPoint("BOTTOMRIGHT", -C.SIDE + 4, 6)
 	export:SetScript("OnClick", showExport)
 
 	local clear = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
@@ -2339,12 +2299,12 @@ local function create()
 	check:SetScript("OnLeave", GameTooltip_Hide)
 
 	footer = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	footer:SetPoint("BOTTOMLEFT", SIDE + 4, 10)
+	footer:SetPoint("BOTTOMLEFT", C.SIDE + 4, 10)
 
 	local info = CreateFrame("Button", nil, frame)
 	info:SetSize(20, 20)
 	info:SetPoint("LEFT", footer, "RIGHT", 6, 0)
-	info:SetNormalTexture(INFO_ICON)
+	info:SetNormalTexture(C.INFO_ICON)
 	info:SetScript("OnEnter", showNote)
 	info:SetScript("OnLeave", GameTooltip_Hide)
 

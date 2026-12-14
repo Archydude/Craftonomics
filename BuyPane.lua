@@ -45,7 +45,7 @@ local state = {
 	updatingBox = false,
 }
 
-local function exact(copper)
+local exact = (ns.Format and ns.Format.ExactMoney) or function(copper)
 	return GetMoneyString(copper or 0, true)
 end
 

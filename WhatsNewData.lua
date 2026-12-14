@@ -2,10 +2,14 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.45.2",
+	version = "5.45.3",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.45.3",
+			"|cffffd100Fixed embedded Auction House tab polish:|r kept the Auction House NPC portrait and frame border cleanly above Craftonomics' embedded tabs, and made Blizzard's underlying selected tab fade cleanly behind a height-matched unselected tab so only the active Craftonomics tab appears highlighted.",
+			"|cffffd100Behind-the-scenes cleanup:|r consolidated shared window, scroll list, sort arrow, money formatting, icon, and bag helpers and removed unused code with no changes to your settings or behavior.",
+		},
 		{ "5.45.2",
 			"|cffffd100100% Sale rate display & sorting for Vendor and Disenchant crafts:|r recipes recommended for |cffffd100Vendor|r or |cffffd100Disenchant|r now display and sort as |cffffd100100%|r in the |cffffd100Sale rate|r column of |cffffd100My crafts|r and |cffffd100All recipes|r (plus |cffffd100100% (Vendor)|r / |cffffd100100% (Disenchant)|r in |cffffd100All recipes|r tooltips and consistent |cffffd100100%|r matching in the profession recipe list's Sale Rate filter), instead of showing their low auction house sale rate.",
 		},
@@ -41,9 +45,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 			"|cffffd100Recommended sell icons & 100% Vendor/Disenchant sale rate on Best Craft tooltips:|r |cffffd100Best Craft|r and |cffffd100Recipe Profit|r item tooltips now show the recommended disposal icon (|cffffd100Auction House|r, |cffffd100Vendor|r, or |cffffd100Disenchant|r) beside the profit (matching the profession recipe list). Crafts recommended to |cffffd100Vendor|r or |cffffd100Disenchant|r now count as a |cffffd100100% sale rate|r in Best Craft scoring (|cffffd100Weigh best craft by sale rate|r / |cffffd100Minimum sale rate|r), tooltip display (|cffffd100100% (Vendor)|r / |cffffd100100% (Disenchant)|r), and recipe sale-rate filters, so profitable vendor crafts like bombs beat lower-profit AH crafts even when their AH sale rate is low.",
 			"|cffffd100Optional Disenchant recommendations in Best Craft (|cffffd100Include disenchanting in best craft|r, off by default):|r added under |cffffd100Options → Craftonomics → Tooltips|r so |cffffd100Best Craft|r only recommends crafting gear to disenchant (with real DE profit and 100% sale rate) when opted in.",
 			"|cffffd100Fixed Shopping list commodity quantity pre-fill:|r clicking a commodity in the |cffffd100Shopping|r tab or |cffffd100Shopping list|r now updates |cffffd100CommoditiesBuyFrame.ItemList|r alongside |cffffd100BuyDisplay|r so the needed quantity stays pre-filled and highlighted after live listings load.",
-		},
-		{ "5.40.3",
-			"|cffffd100Fixed |cffffd100ADDON_ACTION_FORBIDDEN|r on Bank open (|cffffd100PurchaseBankTab|r) after using Craftonomics' Auction House tabs or Shopping list:|r embedded Auction House tabs now render as a taint-free overlay above Blizzard's content subframes (and below the portrait, title bar, border, and dialogs) without ever calling |cffffd100AuctionHouseFrame:SetDisplayMode()|r or writing |cffffd100AuctionHouseFrame.displayMode|r / |cffffd100selectedTab|r, and clicking a Shopping list item opens Blizzard's |cffffd100CommoditiesBuyFrame|r / |cffffd100ItemBuyFrame|r directly over a backing cover (dismissed cleanly on |cffffd100Back|r, tab switch, or AH close) so |cffffd100AuctionHouseFrame:OnShow()|r → |cffffd100OpenAllBags()|r stays 100% secure.",
 		},
 	},
 })
