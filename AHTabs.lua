@@ -58,26 +58,45 @@ local BLIZZARD_SUBFRAMES = {
 	"CommoditiesBuyFrame", "ItemBuyFrame", "ItemSellFrame", "ItemSellList",
 	"CommoditiesSellFrame", "CommoditiesSellList", "WoWTokenSellFrame", "AuctionsFrame",
 }
-local BLIZZARD_CHROME = { "NineSlice", "PortraitContainer", "TitleContainer", "CloseButton", "DialogOverlay" }
+local BLIZZARD_CHROME = { "PortraitContainer", "TitleContainer", "CloseButton", "DialogOverlay" }
 
--- Picks a FrameLevel above all Blizzard AH content panels (so our opaque overlay
--- covers them without calling SetDisplayMode or hiding Blizzard subframes) while
--- staying below PortraitContainer, NineSlice, TitleContainer, CloseButton, and DialogOverlay.
+local NESTED_SUBKEYS = { "ItemDisplay", "ItemButton", "PostButton", "ItemList", "ScrollBox", "BuyDisplay", "QuantityInput", "PriceInput" }
+
+local function maxDescendantLevel(frame, depth, seen)
+	if not (frame and frame.GetFrameLevel) then return 0 end
+	seen = seen or {}
+	if seen[frame] then return 0 end
+	seen[frame] = true
+	local best = frame:GetFrameLevel() or 0
+	if (depth or 0) >= 6 then return best end
+	if frame.GetChildren then
+		local children = { frame:GetChildren() }
+		for _, child in ipairs(children) do
+			local lv = maxDescendantLevel(child, (depth or 0) + 1, seen)
+			if lv > best then best = lv end
+		end
+	end
+	for _, key in ipairs(NESTED_SUBKEYS) do
+		local child = frame[key]
+		if type(child) == "table" and child.GetFrameLevel then
+			local lv = maxDescendantLevel(child, (depth or 0) + 1, seen)
+			if lv > best then best = lv end
+		end
+	end
+	return best
+end
+
+-- Picks a FrameLevel above all Blizzard AH content panels and their nested
+-- children (such as CommoditiesSellFrame.ItemDisplay and PostButton) while
+-- staying below PortraitContainer, TitleContainer, CloseButton, and DialogOverlay.
 local function overlayFrameLevel(ah)
 	local maxSub = (ah and ah.GetFrameLevel and ah:GetFrameLevel()) or 1
 	if ah then
 		for _, name in ipairs(BLIZZARD_SUBFRAMES) do
 			local sub = ah[name]
-			if sub and sub.GetFrameLevel then
-				local lv = sub:GetFrameLevel() or 0
+			if sub then
+				local lv = maxDescendantLevel(sub, 0)
 				if lv > maxSub then maxSub = lv end
-				for _, childKey in ipairs({ "ItemList", "ScrollBox", "BuyDisplay" }) do
-					local child = sub[childKey]
-					if child and child.GetFrameLevel then
-						local clv = child:GetFrameLevel() or 0
-						if clv > maxSub then maxSub = clv end
-					end
-				end
 			end
 		end
 	end
@@ -93,7 +112,7 @@ local function overlayFrameLevel(ah)
 			end
 		end
 	end
-	local level = maxSub + 20
+	local level = maxSub + 25
 	if minChrome and level > minChrome - 10 then
 		level = minChrome - 10
 	end
@@ -124,6 +143,30 @@ local function applyOverlayChrome(holder, ah)
 	else
 		sbg:SetColorTexture(0.09, 0.10, 0.12, 1)
 	end
+	-- Cover Blizzard's title text with our own overlay instead of calling
+	-- AuctionHouseFrame:SetTitle() / UpdateTitle() (which taints AuctionHouseFrame).
+	local tc = ah and ah.TitleContainer
+	if tc then
+		local bar = CreateFrame("Frame", nil, holder)
+		bar:SetPoint("TOPLEFT", tc, "TOPLEFT", 4, -3)
+		bar:SetPoint("BOTTOMRIGHT", tc, "BOTTOMRIGHT", -4, 3)
+		if bar.SetFrameLevel and tc.GetFrameLevel then
+			bar:SetFrameLevel(tc:GetFrameLevel() + 5)
+		end
+		local tbg = bar:CreateTexture(nil, "BACKGROUND")
+		tbg:SetAllPoints()
+		tbg:SetColorTexture(0.10, 0.10, 0.11, 1)
+		local text = bar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		text:SetPoint("CENTER", bar, "CENTER", 0, 0)
+		bar.text = text
+		holder.titleOverlay = bar
+	end
+end
+
+local function setHolderTitle(holder, title)
+	if holder and holder.titleOverlay and holder.titleOverlay.text then
+		holder.titleOverlay.text:SetText(title or "")
+	end
 end
 
 local function hookBuyBackButtons()
@@ -153,8 +196,10 @@ end
 
 ---------------------------------------------------------------------------
 -- LibAHTab-1-0 compatibility (shared with Auctionator when both are loaded)
--- Never calls AuctionHouseFrame:SetDisplayMode() or writes displayMode /
--- selectedTab, so AuctionHouseFrame:OnShow -> OpenAllBags stays taint-free.
+-- Never calls AuctionHouseFrame:SetDisplayMode(), SetTitle(), UpdateTitle(), or
+-- PanelTemplates_* on Blizzard's AuctionHouseFrame.Tabs, and never writes
+-- displayMode / selectedTab — so AuctionHouseFrame:OnShow -> OpenAllBags and
+-- BankFrame / ContainerFrame:UseContainerItem stay 100% taint-free.
 ---------------------------------------------------------------------------
 
 local function selectTabButton(btn)
@@ -167,26 +212,10 @@ local function deselectTabButton(btn)
 	if fn and btn then fn(btn) end
 end
 
-local function restoreBlizzardTabVisuals(ah, mode, clickedTab)
-	if not ah then return end
-	if ah.Tabs then
-		local target = clickedTab
-		if not target and mode and ah.tabsForDisplayMode and ah.tabsForDisplayMode[mode] then
-			target = ah.Tabs[ah.tabsForDisplayMode[mode]]
-		end
-		if not target then
-			local getTab = _G.PanelTemplates_GetSelectedTab
-			local idx = getTab and getTab(ah) or 1
-			target = ah.Tabs[idx] or ah.Tabs[1]
-		end
-		for _, tab in ipairs(ah.Tabs) do
-			if tab == target then selectTabButton(tab) else deselectTabButton(tab) end
-		end
-	end
-	if ah.UpdateTitle then pcall(ah.UpdateTitle, ah) end
-end
+local sellStayToken = 0
 
 local function hideCraftonomicsHolders()
+	sellStayToken = sellStayToken + 1
 	activeKey = nil
 	for _, key in ipairs(TAB_ORDER) do
 		if holders[key] then holders[key]:Hide() end
@@ -194,11 +223,104 @@ local function hideCraftonomicsHolders()
 	end
 end
 
-local function deactivateToBlizzard(ah, mode, clickedTab)
-	local wasActive = activeKey ~= nil
+-- Blizzard's currently selected AH tab is disabled by PanelTemplates_SelectTab
+-- and stays highlighted yellow unless deselected. Rather than mutating ah.Tabs
+-- (which taints AuctionHouseFrame), place our own deselected tab button directly
+-- over Blizzard's selected tab while a Craftonomics holder is open: it visually
+-- looks unselected, and clicking it hides our holder back to Blizzard's tab.
+local function syncBlizzardTabCatcher(holder, ah)
+	if not (holder and ah and ah.Tabs) then return end
+	local catcher = holder.blizzTabCatcher
+	if not catcher then
+		local template = (C_XMLUtil and C_XMLUtil.GetTemplateInfo and C_XMLUtil.GetTemplateInfo("AuctionHouseFrameDisplayModeTabTemplate"))
+			and "AuctionHouseFrameDisplayModeTabTemplate" or "PanelTabButtonTemplate"
+		catcher = CreateFrame("Button", nil, holder, template)
+		local mask = catcher:CreateTexture(nil, "BACKGROUND", nil, -8)
+		mask:SetPoint("TOPLEFT", catcher, "TOPLEFT", 2, -2)
+		mask:SetPoint("BOTTOMRIGHT", catcher, "BOTTOMRIGHT", -2, 2)
+		mask:SetColorTexture(0.06, 0.06, 0.07, 1)
+		catcher:SetScript("OnClick", hideCraftonomicsHolders)
+		holder.blizzTabCatcher = catcher
+	end
+	local selectedIdx = _G.PanelTemplates_GetSelectedTab and _G.PanelTemplates_GetSelectedTab(ah) or nil
+	local target = selectedIdx and ah.Tabs[selectedIdx] or nil
+	if not target then
+		for _, tab in ipairs(ah.Tabs) do
+			if tab and tab.IsEnabled and not tab:IsEnabled() then
+				target = tab
+				break
+			end
+		end
+	end
+	if target and (not target.IsShown or target:IsShown()) then
+		local label = target.GetText and target:GetText() or ""
+		local w = target.GetWidth and target:GetWidth() or 0
+		local h = target.GetHeight and target:GetHeight() or 0
+		if catcher.SetText then catcher:SetText(label) end
+		if w > 0 and _G.PanelTemplates_TabResize then
+			_G.PanelTemplates_TabResize(catcher, 0, w)
+		elseif w > 0 and h > 0 then
+			catcher:SetSize(w, h)
+		end
+		deselectTabButton(catcher)
+		catcher:ClearAllPoints()
+		catcher:SetPoint("TOPLEFT", target, "TOPLEFT", 0, 0)
+		if w > 0 and h > 0 then catcher:SetSize(w, h) end
+		if catcher.SetFrameLevel then
+			local lv = math.max((target.GetFrameLevel and target:GetFrameLevel() or 0) + 10,
+				(holder.GetFrameLevel and holder:GetFrameLevel() or 0) + 2)
+			catcher:SetFrameLevel(lv)
+		end
+		catcher:Show()
+	else
+		catcher:Hide()
+	end
+end
+
+local function deactivateToBlizzard()
 	hideCraftonomicsHolders()
-	if wasActive then
-		restoreBlizzardTabVisuals(ah or AuctionHouseFrame, mode, clickedTab)
+end
+
+local selectCraftonomicsTab, tabEnabled
+
+local function isSellDisplayMode(mode)
+	if type(mode) ~= "table" then return false end
+	local dm = _G.AuctionHouseFrameDisplayMode
+	if dm and (mode == dm.CommoditiesSell or mode == dm.ItemSell) then return true end
+	for _, subName in ipairs(mode) do
+		if subName == "CommoditiesSellFrame" or subName == "ItemSellFrame" then return true end
+	end
+	return false
+end
+
+local function blizzardTabHovered(ah)
+	if not (ah and ah.Tabs) then return false end
+	for _, tab in ipairs(ah.Tabs) do
+		if tab and tab.IsMouseOver and tab:IsMouseOver() then return true end
+	end
+	return false
+end
+
+local function raiseActiveOverlay(ah)
+	if not (activeKey and holders[activeKey]) then return end
+	local holder = holders[activeKey]
+	if holder.SetFrameLevel then holder:SetFrameLevel(overlayFrameLevel(ah)) end
+	syncBlizzardTabCatcher(holder, ah)
+end
+
+local function scheduleKeepSell(ah)
+	if not (AHTabs.IsActive() and tabEnabled("sell")) then return end
+	sellStayToken = sellStayToken + 1
+	local token = sellStayToken
+	local function keepSell()
+		if token ~= sellStayToken or not Search.IsOpen() or not (ns.db and ns.db.embedAHTabs) then return end
+		if selectCraftonomicsTab then selectCraftonomicsTab("sell") end
+		raiseActiveOverlay(ah)
+	end
+	if C_Timer and C_Timer.After then
+		C_Timer.After(0, keepSell)
+	else
+		keepSell()
 	end
 end
 
@@ -207,17 +329,46 @@ local function hookBlizzardTabs(ah)
 	ahHooked[ah] = true
 	if hooksecurefunc and ah.SetDisplayMode then
 		hooksecurefunc(ah, "SetDisplayMode", function(self, mode)
-			if activeKey ~= nil and mode ~= nil and #mode > 0 then
-				deactivateToBlizzard(self, mode)
+			if activeKey == nil or mode == nil or #mode == 0 then return end
+			-- Right-clicking a bag item while a Craftonomics tab is open fires
+			-- SetDisplayMode(CommoditiesSell / ItemSell) from ContainerFrame.
+			-- Defer re-selecting Craftonomics - Sell by 0s so it runs AFTER any
+			-- external LibAHTab-1-0 SetDisplayMode hook hides tab.frameRef.
+			if isSellDisplayMode(mode) and tabEnabled("sell") and not blizzardTabHovered(self) then
+				scheduleKeepSell(self)
+				return
 			end
+			deactivateToBlizzard()
 		end)
 	end
 	if ah.Tabs then
 		for _, tab in ipairs(ah.Tabs) do
 			if tab and tab.HookScript then
-				tab:HookScript("OnClick", function(self)
-					if activeKey ~= nil then
-						deactivateToBlizzard(ah, self.displayMode, self)
+				tab:HookScript("OnClick", function()
+					if activeKey ~= nil then deactivateToBlizzard() end
+				end)
+			end
+		end
+	end
+	for _, sellName in ipairs({ "CommoditiesSellFrame", "ItemSellFrame" }) do
+		local sf = ah[sellName]
+		if sf then
+			if hooksecurefunc and sf.SetItem then
+				hooksecurefunc(sf, "SetItem", function(_, itemLocation)
+					-- Right-clicking a bag item calls SetItem(itemLocation) even when
+					-- starting from Blizzard's Buy / Sell / Auctions tab: open
+					-- Craftonomics - Sell instead of Blizzard's sell pane.
+					if itemLocation ~= nil and AHTabs.IsActive() and tabEnabled("sell") then
+						scheduleKeepSell(ah)
+					end
+				end)
+			end
+			if sf.HookScript then
+				sf:HookScript("OnShow", function()
+					if activeKey == nil then return end
+					raiseActiveOverlay(ah)
+					if C_Timer and C_Timer.After then
+						C_Timer.After(0, function() raiseActiveOverlay(ah) end)
 					end
 				end)
 			end
@@ -304,8 +455,7 @@ local function getLibAHTab()
 	end
 
 	-- Taint-free tab activation: overlays the tab frame above Blizzard's content
-	-- subframes without calling AuctionHouseFrame:SetDisplayMode() or writing
-	-- AuctionHouseFrame.displayMode / selectedTab.
+	-- subframes without touching AuctionHouseFrame methods or Blizzard's Tabs.
 	function lib:SetSelected(tabID)
 		if type(tabID) ~= "string" then error("tabID should be a string") end
 		if not lib.internalState or not lib:DoesIDExist(tabID) then error("Tab doesn't exist") end
@@ -313,16 +463,10 @@ local function getLibAHTab()
 			tab.frameRef:Hide()
 			deselectTabButton(tab)
 		end
-		if AuctionHouseFrame and AuctionHouseFrame.Tabs then
-			for _, tab in ipairs(AuctionHouseFrame.Tabs) do
-				deselectTabButton(tab)
-			end
-		end
 		local selectedTab = lib:GetButton(tabID)
 		selectTabButton(selectedTab)
-		if AuctionHouseFrame and AuctionHouseFrame.SetTitle then
-			AuctionHouseFrame:SetTitle(selectedTab.tabHeader)
-		end
+		setHolderTitle(selectedTab.frameRef, selectedTab.tabHeader)
+		syncBlizzardTabCatcher(selectedTab.frameRef, AuctionHouseFrame)
 		selectedTab.frameRef:Show()
 	end
 
@@ -356,7 +500,7 @@ local function tabTitle(key)
 	return title
 end
 
-local function tabEnabled(key)
+tabEnabled = function(key)
 	if not (ns.db and ns.db.embedAHTabs) then return false end
 	if ns.ShoppingList and ns.ShoppingList.TabShown then
 		return ns.ShoppingList.TabShown(key)
@@ -1356,7 +1500,7 @@ end
 -- Taint-free selection of a Craftonomics embedded tab: hides any other LibAHTab
 -- frames (e.g. Auctionator's) and overlays our holder without ever calling
 -- AuctionHouseFrame:SetDisplayMode() or writing displayMode / selectedTab.
-local function selectCraftonomicsTab(key)
+selectCraftonomicsTab = function(key)
 	local ah = Search.GameWindow() or AuctionHouseFrame
 	local holder = holders[key]
 	local btn = buttons[key]
@@ -1379,16 +1523,12 @@ local function selectCraftonomicsTab(key)
 	for k, b in pairs(buttons) do
 		if k ~= key then deselectTabButton(b) end
 	end
-	if ah.Tabs then
-		for _, tab in ipairs(ah.Tabs) do
-			deselectTabButton(tab)
-		end
-	end
 	local title = tabTitle(key)
 	activeKey = key
 	btn.tabHeader = title
 	selectTabButton(btn)
-	if ah.SetTitle then ah:SetTitle(title) end
+	setHolderTitle(holder, title)
+	syncBlizzardTabCatcher(holder, ah)
 	if holder.SetFrameLevel then holder:SetFrameLevel(overlayFrameLevel(ah)) end
 	holder:Show()
 	return true
@@ -1402,6 +1542,7 @@ local function ensureCreated()
 	if not lib then return false end
 	created = true
 	hookBlizzardTabs(ah)
+	if tabEnabled("sell") and ns.Sell and ns.Sell.Follow then ns.Sell.Follow() end
 
 	for _, key in ipairs(TAB_ORDER) do
 		local spec = TAB_SPECS[key]
@@ -1418,7 +1559,8 @@ local function ensureCreated()
 			if tabEnabled("sell") and ns.Sell and ns.Sell.Follow then ns.Sell.Follow() end
 			local title = tabTitle(key)
 			if buttons[key] then buttons[key].tabHeader = title end
-			if ah.SetTitle then ah:SetTitle(title) end
+			setHolderTitle(self, title)
+			syncBlizzardTabCatcher(self, ah)
 			if self.SetFrameLevel then self:SetFrameLevel(overlayFrameLevel(ah)) end
 			attachTabContent(key, self)
 		end)
@@ -1450,7 +1592,7 @@ function AHTabs.IsActive()
 end
 
 function AHTabs.HideActive()
-	deactivateToBlizzard(Search.GameWindow() or AuctionHouseFrame)
+	deactivateToBlizzard()
 end
 
 function AHTabs.Sync()
@@ -1458,16 +1600,12 @@ function AHTabs.Sync()
 	if not (ns.db and ns.db.embedAHTabs) then
 		if not created then return end
 		local lib = getLibAHTab()
-		local wasSelected = activeKey ~= nil
 		for _, key in ipairs(TAB_ORDER) do
 			if buttons[key] then buttons[key]:Hide() end
 			if holders[key] then holders[key]:Hide() end
 		end
 		activeKey = nil
 		reflowTabs(lib)
-		if wasSelected then
-			restoreBlizzardTabVisuals(Search.GameWindow() or AuctionHouseFrame)
-		end
 		return
 	end
 
@@ -1489,7 +1627,6 @@ function AHTabs.Sync()
 	reflowTabs(lib)
 	if activeHidden then
 		activeKey = nil
-		restoreBlizzardTabVisuals(Search.GameWindow() or AuctionHouseFrame)
 	end
 end
 
@@ -1543,7 +1680,7 @@ events:SetScript("OnEvent", function(_, event)
 		shopUI.listHasUnnamed = false
 		shopUI.listNameTries = 0
 		returnToShop = false
-		deactivateToBlizzard(AuctionHouseFrame)
+		deactivateToBlizzard()
 		return
 	end
 	if not (holders.shop and holders.shop:IsShown()) then return end

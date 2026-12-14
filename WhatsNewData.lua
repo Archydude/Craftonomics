@@ -2,10 +2,14 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.45.0",
+	version = "5.45.1",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.45.1",
+			"|cffffd100Fixed remaining |cffffd100ADDON_ACTION_FORBIDDEN|r (|cffffd100UseContainerItem|r) taint from embedded Auction House tabs:|r removed the last remaining mutations on Blizzard's |cffffd100AuctionHouseFrame|r (|cffffd100AuctionHouseFrame:SetTitle()|r, |cffffd100UpdateTitle()|r, and |cffffd100PanelTemplates_SelectTab|r/|cffffd100DeselectTab|r on |cffffd100AuctionHouseFrame.Tabs|r). Embedded Craftonomics tabs now render their own title strip overlay over |cffffd100TitleContainer|r and a matching deselected tab overlay over Blizzard's active tab so only the active Craftonomics tab appears selected while leaving |cffffd100AuctionHouseFrame|r completely untouched and taint-free.",
+			"|cffffd100Fixed Blizzard Sell bleed-through and bag right-click handling on embedded tabs:|r |cffffd100overlayFrameLevel|r now recursively scans all nested children of Blizzard's AH subframes (including |cffffd100CommoditiesSellFrame.ItemDisplay|r and |cffffd100PostButton|r) so Blizzard's Sell widgets never poke through |cffffd100Craftonomics - Sell|r, and right-clicking an item in your bags from any AH tab (including Blizzard's |cffffd100Buy|r / |cffffd100Sell|r / |cffffd100Auctions|r tabs) now opens |cffffd100Craftonomics - Sell|r directly with that item selected.",
+		},
 		{ "5.45.0",
 			"|cffffd100Opt-in Disenchant profit & recommendations (|cffffd100Use disenchant value as sale price|r, off by default):|r disenchanting is now opt-in under |cffffd100Options → Craftonomics → Prices|r and directly inside the profession window's |cffffd100Filter|r menu and |cffffd100My crafts → Filter|r menu (so players without an enchanter aren't shown Disenchant recommendations by default). When opted in and disenchanting pays more on average than the auction house (after fees) or a vendor, Craftonomics now uses the real |cffffd100Disenchant profit|r (with no AH fees or deposits) everywhere it shows the purple Disenchant icon — on the crafting panel (|cffffd100Sale proceeds (disenchant)|r), profession recipe list, |cffffd100My crafts|r, |cffffd100All recipes|r, and tooltips. When off, Disenchant value stays informational under |cffffd100Market details|r only.",
 			"|cffffd100Multi-select |cffffd100Sell to|r checkboxes:|r converted the |cffffd100Sell to|r filter to checkboxes (|cffffd100Auction House|r, |cffffd100Vendor|r, and |cffffd100Disenchant|r when opted in) across Blizzard's profession window |cffffd100Filter|r menu, |cffffd100My crafts → Filter|r, and |cffffd100All recipes → Filters|r (inline checkboxes) so you can combine any disposal methods at once; |cffffd100Disenchant|r stays hidden while opted out and auto-clears if disabled.",
@@ -40,9 +44,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "5.40.2",
 			"|cffffd100Fixed frequent |cffffd100\"The auction house is busy. Try again in a moment.\"|r errors when posting from the Sell tab:|r removed background lookahead prefetch queries that consumed Blizzard's shared Auction House throttle right before clicking |cffffd100Post|r (keeping the live session search cache and faster queue preemption), auto-cleared the busy notice on |cffffd100AUCTION_HOUSE_THROTTLED_SYSTEM_READY|r, and fixed a duplicate item icon in the embedded Sell tab's selected-item header.",
-		},
-		{ "5.40.1",
-			"|cffffd100Bind on Pickup crafted outputs now use vendor sell price:|r BoP items (such as enchanting rods and soulbound crafts) no longer show |cffffd100no price|r / |cffffd100-100%|r in |cffffd100Sale proceeds|r, |cffffd100Net profit/loss|r, |cffffd100My crafts|r, or the recipe list — they now price directly from their vendor sell value with |cffffd1000|r AH fees, hide irrelevant AH |cffffd100Break-even price|r and AH |cffffd100Market details|r (|cffffd100Sale rate|r, |cffffd100Trend|r, |cffffd100Deposit|r) on the crafting panel, and show clear BoP explanations in the |cffffd100Sale proceeds|r and |cffffd100Recommended|r tooltips.",
 		},
 	},
 })
