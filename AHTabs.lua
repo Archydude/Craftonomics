@@ -453,6 +453,42 @@ local function drawResultHeaders()
 	end
 end
 
+local function buyPaneOpen()
+	return ns.BuyPane ~= nil and ns.BuyPane.IsShown ~= nil and ns.BuyPane.IsShown() == true
+end
+
+local function setResultsShown(shown)
+	if shopUI.headerBar then shopUI.headerBar:SetShown(shown) end
+	if shopUI.resultBox then shopUI.resultBox:SetShown(shown) end
+	if shopUI.resultBar then shopUI.resultBar:SetShown(shown) end
+	if not shown and shopUI.resultEmpty then shopUI.resultEmpty:Hide() end
+end
+
+local function closeInlineBuy(silent)
+	if ns.BuyPane and ns.BuyPane.Close then ns.BuyPane.Close(silent) end
+	setResultsShown(true)
+end
+
+local function needForItem(itemID)
+	if not itemID then return 0 end
+	local lists = ns.db and ns.db.ownLists or {}
+	local targetList = shopUI.selectedList
+	local listQty = 0
+	if targetList then
+		if not (ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(targetList, itemID)) then
+			listQty = (lists[targetList] and lists[targetList][itemID]) or 0
+		end
+	else
+		for name, items in pairs(lists) do
+			if not (ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(name, itemID)) then
+				listQty = listQty + (items[itemID] or 0)
+			end
+		end
+	end
+	local inBank = (not ns.Model.CRAFTS_FROM_BANK) and select(2, ns.Model.InBags(itemID)) or 0
+	return math.max(0, listQty - math.min(inBank, listQty))
+end
+
 local function drawResults()
 	if not shopUI.resultBox then return end
 	sortResults()
@@ -460,7 +496,7 @@ local function drawResults()
 	for index, row in ipairs(rows) do row.stripe = index % 2 == 0 end
 	shopUI.resultBox:SetDataProvider(CreateDataProvider(rows), ScrollBoxConstants.RetainScrollPosition)
 	if shopUI.resultEmpty then
-		if #rows == 0 then
+		if #rows == 0 and not buyPaneOpen() then
 			shopUI.resultEmpty:SetText(shopUI.emptyMessage or Color("muted",
 				"Pick a shopping list on the left or search above to see live auction house prices."))
 			shopUI.resultEmpty:Show()
@@ -496,7 +532,7 @@ local function drawResults()
 					#rows, #rows == 1 and "" or "s", ns.Format.Money(matsCost)))
 			else
 				shopUI.status:SetText(format("%d result%s  ·  %s",
-					#rows, #rows == 1 and "" or "s", Color("muted", "Click an item to open it in the Buy tab")))
+					#rows, #rows == 1 and "" or "s", Color("muted", "Click an item to buy")))
 			end
 		else
 			shopUI.status:SetText("")
@@ -511,6 +547,21 @@ local function stopShopSearch(message)
 	Search.Drop(SHOP_OWNER)
 	if message then shopUI.statusMessage = message end
 	drawResults()
+end
+
+local function openInlineBuy(itemID, qty, itemKey)
+	if not itemID then return end
+	if ns.BuyPane and ns.BuyPane.Open then
+		stopShopSearch()
+		setResultsShown(false)
+		if ns.BuyPane.Open(itemID, qty, itemKey) then return end
+		setResultsShown(true)
+	end
+	if ns.ShoppingList and ns.ShoppingList.BuyItem then
+		hookBuyBackButtons()
+		returnToShop = true
+		ns.ShoppingList.BuyItem(itemID, qty or 1, itemKey)
+	end
 end
 
 local function formatRowName(data)
@@ -574,6 +625,7 @@ end
 
 local function searchItems(items, label)
 	if not Search.IsOpen() then return end
+	closeInlineBuy(true)
 	stopShopSearch()
 	shopUI.mode = "list"
 	shopUI.sortCol, shopUI.sortAsc = "default", true
@@ -584,9 +636,13 @@ local function searchItems(items, label)
 		local isOutput = item.isOutput == true
 		local inBank = (not isOutput and not ns.Model.CRAFTS_FROM_BANK) and select(2, ns.Model.InBags(id)) or 0
 		local need = isOutput and 0 or math.max(0, (item.qty or 1) - math.min(inBank, item.qty or 1))
+		local knownName = ns.Format and ns.Format.ItemName and ns.Format.ItemName(id)
+		local unnamed = not (knownName and knownName ~= "")
+		if unnamed then shopUI.hasUnnamed = true end
 		local row = {
 			itemID = id,
 			name = resolveName(id),
+			unnamed = unnamed,
 			need = need,
 			isOutput = isOutput,
 			price = nil,
@@ -684,6 +740,7 @@ local function runBrowseSearch(term)
 		return
 	end
 	if not Search.IsOpen() then return end
+	closeInlineBuy(true)
 	stopShopSearch()
 	shopUI.mode = "browse"
 	shopUI.sortCol, shopUI.sortAsc = "price", true
@@ -738,6 +795,8 @@ local function runBrowseSearch(term)
 		drawResults()
 	end)
 end
+
+local syncResultNeeds
 
 local function buildShoppingPane(parent)
 	if shopUI.built then return end
@@ -879,7 +938,10 @@ local function buildShoppingPane(parent)
 					local _, link = C_Item.GetItemInfo(d.itemID)
 					if link then HandleModifiedItemClick(link) end
 				else
-					searchItems({ { itemID = d.itemID, qty = d.qty } }, resolveName(d.itemID))
+					shopUI.selectedList = d.listName
+					if shopUI.drawLists then shopUI.drawLists() end
+					local want = (d.buyQty and d.buyQty > 0) and d.buyQty or (d.qty or 1)
+					openInlineBuy(d.itemID, want)
 				end
 			end)
 			row:SetScript("OnEnter", function(self)
@@ -897,7 +959,7 @@ local function buildShoppingPane(parent)
 					elseif d.buyQty == 0 and d.bankQty > 0 then
 						GameTooltip:AddLine(BANK_ICON .. " " .. Color("simulated", format("All %d in your bank", d.bankQty)))
 					else
-						GameTooltip:AddLine(Color("simulated", "Click: check live AH price"))
+						GameTooltip:AddLine(Color("simulated", "Click: buy here"))
 					end
 					GameTooltip:AddLine(Color("simulated", "Right-click: remove from list"))
 				end
@@ -1088,11 +1150,7 @@ local function buildShoppingPane(parent)
 					if link then HandleModifiedItemClick(link) end
 					return
 				end
-				if ns.ShoppingList and ns.ShoppingList.BuyItem then
-					hookBuyBackButtons()
-					returnToShop = true
-					ns.ShoppingList.BuyItem(d.itemID, (d.need and d.need > 0) and d.need or 1, d.itemKey)
-				end
+				openInlineBuy(d.itemID, (d.need and d.need > 0) and d.need or 1, d.itemKey)
 			end)
 			row:SetScript("OnEnter", function(self)
 				local d = self.data
@@ -1106,9 +1164,9 @@ local function buildShoppingPane(parent)
 					GameTooltip:AddLine(Color("muted", format("Need %d  ·  Total: ", d.need)) .. exact(d.price * d.need))
 				end
 				if d.need and d.need > 0 then
-					GameTooltip:AddLine(Color("simulated", format("Click: open in Buy tab (%d pre-filled)", d.need)))
+					GameTooltip:AddLine(Color("simulated", format("Click: buy here (%d pre-filled)", d.need)))
 				else
-					GameTooltip:AddLine(Color("simulated", "Click: open in Buy tab"))
+					GameTooltip:AddLine(Color("simulated", "Click: buy here"))
 				end
 				GameTooltip:Show()
 			end)
@@ -1168,14 +1226,32 @@ local function buildShoppingPane(parent)
 	status:SetPoint("BOTTOMLEFT", leftInset, "BOTTOMRIGHT", 10, -22)
 	status:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -10, 8)
 	status:SetJustifyH("LEFT")
+	shopUI.headerBar, shopUI.resultBar, shopUI.rightInset = headerBar, resultBar, rightInset
 	shopUI.resultBox, shopUI.resultEmpty, shopUI.status = resultBox, resultEmpty, status
+	if ns.BuyPane and ns.BuyPane.Attach then
+		ns.BuyPane.Attach(parent, rightInset, {
+			onClose = function()
+				setResultsShown(true)
+				syncResultNeeds()
+				drawResults()
+			end,
+			getNeed = needForItem,
+		})
+	end
 
 	shopUI.drawLists = function()
 		if not shopUI.listBox then return end
 		local rows, total, itemCount = {}, 0, 0
+		local listUnnamed = false
 		for _, list in ipairs(ns.Shopping.OwnLists()) do
 			rows[#rows + 1] = { header = true, name = list.name, count = #list.items }
 			for index, item in ipairs(list.items) do
+				if not (ns.Format and ns.Format.ItemName and ns.Format.ItemName(item.itemID)) then
+					listUnnamed = true
+					if C_Item and C_Item.RequestLoadItemDataByID then
+						C_Item.RequestLoadItemDataByID(item.itemID)
+					end
+				end
 				local isOutput = ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(list.name, item.itemID) or false
 				local inBank = (not isOutput and not ns.Model.CRAFTS_FROM_BANK) and select(2, ns.Model.InBags(item.itemID)) or 0
 				local bankQty = math.min(inBank, item.qty)
@@ -1207,6 +1283,19 @@ local function buildShoppingPane(parent)
 		else
 			shopUI.leftFooter:SetText("")
 		end
+		shopUI.listHasUnnamed = listUnnamed
+		if not listUnnamed then
+			shopUI.listNameTries = 0
+		elseif not shopUI.listNameRetryDue and (shopUI.listNameTries or 0) < 20 then
+			shopUI.listNameRetryDue = true
+			shopUI.listNameTries = (shopUI.listNameTries or 0) + 1
+			C_Timer.After(0.5, function()
+				shopUI.listNameRetryDue = false
+				if holders.shop and holders.shop:IsShown() and shopUI.listHasUnnamed and shopUI.drawLists then
+					shopUI.drawLists()
+				end
+			end)
+		end
 	end
 
 	drawResults()
@@ -1216,7 +1305,7 @@ end
 -- Creating, syncing, and selecting embedded tabs
 ---------------------------------------------------------------------------
 
-local function syncResultNeeds()
+syncResultNeeds = function()
 	if shopUI.mode ~= "list" or not (shopUI.results and #shopUI.results > 0) then return false end
 	local lists = ns.db and ns.db.ownLists or {}
 	local targetList = shopUI.selectedList
@@ -1335,7 +1424,10 @@ local function ensureCreated()
 		end)
 		holder:SetScript("OnHide", function()
 			if activeKey == key then activeKey = nil end
-			if key == "shop" then stopShopSearch() end
+			if key == "shop" then
+				closeInlineBuy(true)
+				stopShopSearch()
+			end
 			GameTooltip:Hide()
 		end)
 		if not lib:DoesIDExist(spec.id) then
@@ -1422,6 +1514,7 @@ function AHTabs.Refresh()
 	if holders.shop and holders.shop:IsShown() then
 		if shopUI.drawLists then shopUI.drawLists() end
 		if updated then drawResults() end
+		if ns.BuyPane and ns.BuyPane.RefreshNeed then ns.BuyPane.RefreshNeed() end
 	end
 end
 
@@ -1441,28 +1534,36 @@ events:RegisterEvent("ITEM_KEY_ITEM_INFO_RECEIVED")
 events:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 events:SetScript("OnEvent", function(_, event)
 	if event == "AUCTION_HOUSE_CLOSED" then
+		closeInlineBuy(true)
 		stopShopSearch()
 		shopUI.results = {}
 		shopUI.selectedList = nil
 		shopUI.statusMessage = nil
 		shopUI.hasUnnamed = false
+		shopUI.listHasUnnamed = false
+		shopUI.listNameTries = 0
 		returnToShop = false
 		deactivateToBlizzard(AuctionHouseFrame)
 		return
 	end
 	if not (holders.shop and holders.shop:IsShown()) then return end
-	if not shopUI.hasUnnamed or shopUI.nameRefreshDue then return end
+	if not (shopUI.hasUnnamed or shopUI.listHasUnnamed) or shopUI.nameRefreshDue then return end
 	shopUI.nameRefreshDue = true
 	C_Timer.After(0.15, function()
 		shopUI.nameRefreshDue = false
 		if not (holders.shop and holders.shop:IsShown()) then return end
-		local stillUnnamed, changed = false, false
-		for _, row in ipairs(shopUI.results or {}) do
-			if row.unnamed then
-				if resolveRowInfo(row) then changed = true else stillUnnamed = true end
-			end
+		if shopUI.listHasUnnamed and shopUI.drawLists then
+			shopUI.drawLists()
 		end
-		shopUI.hasUnnamed = stillUnnamed
-		if changed then drawResults() end
+		if shopUI.hasUnnamed then
+			local stillUnnamed, changed = false, false
+			for _, row in ipairs(shopUI.results or {}) do
+				if row.unnamed then
+					if resolveRowInfo(row) then changed = true else stillUnnamed = true end
+				end
+			end
+			shopUI.hasUnnamed = stillUnnamed
+			if changed then drawResults() end
+		end
 	end)
 end)

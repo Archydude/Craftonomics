@@ -37,7 +37,7 @@ Craftonomics answers in gold: **profit or loss?** A panel next to your professio
 - **My crafts & All recipes**: resizable tabbed window (`12pt`–`20pt`) combining **My crafts** (per-profession, **All my professions**, or **All characters**) and **All recipes** (uncapped columns + **trend heatmap**), with **Sell** method icons, **Station** column, **Profit/s**, **Gold/day**, **Sells/day**, and one-click **Search AH**
 - **Recipe list metrics**: profit, **Profit/sec**, craft cost, or skill-up cost on every recipe with AH/Vendor/DE icons and **Sale Rate**, **Return**, and **Sell to** filters
 - **Ledger & Craft Session Log**: crafted profit, posted auctions, Retail **Processing** tab (Shattering, Prospecting, Milling, Crushing, Unraveling, Thaumaturgy), a **Sales** tab with posting-hour charts, and a live **Craft Session Log** (Summary, Activity log, and Materials in/out)
-- **Auction house window & optional embedded tabs**: **Shopping** (live search, **`vs Mkt`**, and recipe profit bar), fast cached **Sell** (with competing auctions), **My auctions** undercut cancelling, and **Craftonomics** scan tab — docked beside the AH or embedded directly on Blizzard's AH window
+- **Auction house window & optional embedded tabs**: **Shopping** (live search, **`vs Mkt`**, recipe profit bar, and built-in inline **Buy** pane), fast cached **Sell** (with competing auctions), **My auctions** undercut cancelling, and **Craftonomics** scan tab — docked beside the AH or embedded directly on Blizzard's AH window
 - **Works alone or with addons**: 60-day scan & mailbox sale rate, **TSM**, **Auctionator**, or **freshest** prices
 - **Patron orders**: order profits, knowledge & learned bag values, and one-click shopping/crafting
 
@@ -67,17 +67,21 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.43.1.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.44.0.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.43.1
+Craftonomics 5.44.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.44.0
+- **Inline Buy pane in the embedded Shopping tab:** clicking any item in your left shopping list or right search results now opens a built-in Buy view directly inside the right pane of **Craftonomics - Shopping** while keeping your shopping lists visible on the left — no more switching out to Blizzard's Buy tab. Supports **commodities** (pre-filled needed quantity + **Need** button, clickable price-tier table highlighted up to your quantity, weighted unit/total price, and inline **Buy → Confirm / Cancel** with price-increase and wide-range warnings) and **non-commodity items** (Buyout / Bid / Qty / ilvl listings with full item tooltips and two-step **Buyout → Confirm buyout**), with live **Need → Done** updates after each purchase.
+- **Fixed stuck `Loading...` item names in the embedded Shopping tab:** the left shopping lists and inline Buy header now proactively request item data, listen to `GET_ITEM_INFO_RECEIVED`, and retry briefly when WoW delays item-name resolution so uncached items resolve automatically.
+
 5.43.1
 - **Fixed immediate Auction House purchase check-off for Auctionator shopping lists:** buying items on the Auction House now updates Auctionator shopping lists in-place via `AlterShoppingListItem` / `DeleteShoppingListItem` (without deleting/recreating the list or closing Auctionator's Buy screen), checks off the currently expanded Auctionator list first (including Auctionator's temporary Reagent Search lists while leaving quantity-less watchlists untouched), tracks temporary Auctionator lists created by `Search AH` (with Retail reagent quality tiers), supports cross-character / bank-alt shopping with shared mail credits, and catches non-commodity `PlaceBid` buyouts reliably via cached `ITEM_SEARCH_RESULTS_UPDATED` results and `AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION`.
 

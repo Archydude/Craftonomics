@@ -110,13 +110,14 @@ local function readCommodity(itemID)
 end
 
 -- Any other item's listings with a buyout, cheapest first:
--- { price, qty, mine, itemLevel, auctionID, order }.
+-- { price, bid, qty, mine, itemLevel, itemLink, auctionID, order }.
 local function readItem(itemKey)
 	local rows = {}
 	for index = 1, math.min(C_AuctionHouse.GetNumItemSearchResults(itemKey), MAX_ROWS) do
 		local info = C_AuctionHouse.GetItemSearchResultInfo(itemKey, index)
 		if info and info.buyoutAmount then
-			rows[#rows + 1] = { price = info.buyoutAmount, qty = info.quantity, itemLevel = info.itemKey.itemLevel,
+			rows[#rows + 1] = { price = info.buyoutAmount, bid = info.bidAmount, qty = info.quantity,
+				itemLevel = info.itemKey.itemLevel, itemLink = info.itemLink,
 				auctionID = info.auctionID, order = index,
 				mine = info.containsOwnerItem or info.containsAccountItem or false }
 		end
