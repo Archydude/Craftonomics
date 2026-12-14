@@ -1901,7 +1901,9 @@ local function saleProceedsTooltip(output)
 				0.53, 0.53, 0.53, true)
 			return
 		end
-		tip:AddDoubleLine("Auction house price", Money(output.sale * count), 1, 1, 1, 1, 1, 1)
+		if output.sale then
+			tip:AddDoubleLine("Auction house price", Money(output.sale * count), 1, 1, 1, 1, 1, 1)
+		end
 		if info.rawAhCut and info.rawAhCut > 0 then
 			tip:AddDoubleLine(format("Auction house cut (%d%%)", ns.AH_CUT * 100),
 				Money(-info.rawAhCut * count), 1, 1, 1, 1, 1, 1)
@@ -1913,8 +1915,12 @@ local function saleProceedsTooltip(output)
 				Money(-info.rawExpectedDeposit * count), 1, 1, 1, 1, 1, 1)
 		end
 		if info.soldToVendor then
-			tip:AddDoubleLine("AH proceeds after fees", Money(info.ahNet * count), 0.53, 0.53, 0.53, 0.53, 0.53, 0.53)
-			tip:AddDoubleLine("Vendor sell price", Money(info.vendorProceeds * count), 1, 1, 1, 1, 1, 1)
+			if info.ahNet then
+				tip:AddDoubleLine("AH proceeds after fees", Money(info.ahNet * count), 0.53, 0.53, 0.53, 0.53, 0.53, 0.53)
+			end
+			if info.vendorProceeds then
+				tip:AddDoubleLine("Vendor sell price", Money(info.vendorProceeds * count), 1, 1, 1, 1, 1, 1)
+			end
 			tip:AddLine(" ")
 			tip:AddLine("Vendor pays more than selling on the auction house after fees, so the vendor price is used with no AH fees.",
 				0.53, 0.53, 0.53, true)

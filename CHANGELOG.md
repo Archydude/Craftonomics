@@ -1,5 +1,8 @@
 # Changelog
 
+## 5.44.1
+- **Fixed `Format.lua:16` nil arithmetic Lua error in Best crafts, All recipes, and crafting panel tooltips:** hovering a vendor-priced craft with no auction house price (or a Bind on Pickup item) no longer passes a `nil` `ahNet` value into `Format.Money` — tooltips now omit `AH after fees` when unpriced and note `Bind on Pickup (not auctionable)` for BoP crafts.
+
 ## 5.44.0
 - **Inline Buy pane in the embedded Shopping tab:** clicking any item in your left shopping list or right search results now opens a built-in Buy view directly inside the right pane of **Craftonomics - Shopping** while keeping your shopping lists visible on the left — no more switching out to Blizzard's Buy tab. Supports **commodities** (pre-filled needed quantity + **Need** button, clickable price-tier table highlighted up to your quantity, weighted unit/total price, and inline **Buy → Confirm / Cancel** with price-increase and wide-range warnings) and **non-commodity items** (Buyout / Bid / Qty / ilvl listings with full item tooltips and two-step **Buyout → Confirm buyout**), with live **Need → Done** updates after each purchase.
 - **Fixed stuck `Loading...` item names in the embedded Shopping tab:** the left shopping lists and inline Buy header now proactively request item data, listen to `GET_ITEM_INFO_RECEIVED`, and retry briefly when WoW delays item-name resolution so uncached items resolve automatically.

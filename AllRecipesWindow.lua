@@ -627,7 +627,9 @@ local function showRowTooltip(button)
 	if row.soldToVendor then
 		addPair(row.made == 1 and "Sells for (vendor)" or format("Sells for (vendor, %sx)", tostring(row.made)),
 			Money(row.gross))
-		addPair(Color("muted", "Auction house (after fees)"), Color("muted", Money(row.ahNet)))
+		if row.ahNet then
+			addPair(Color("muted", "Auction house (after fees)"), Color("muted", Money(row.ahNet)))
+		end
 	else
 		addPair(row.made == 1 and "Sells for" or format("Sells for (%s x %s)", tostring(row.made), Money(row.each)),
 			Money(row.each * row.made))

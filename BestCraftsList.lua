@@ -596,7 +596,11 @@ local function rowTooltip(tip, row)
 		local info = row.saleInfo
 		if info and info.soldToVendor then
 			addPair(tip, "Sells for " .. Color("muted", "(vendor)"), Money(row.sale))
-			addPair(tip, Color("muted", "  AH after fees"), Color("muted", Money(info.ahNet)))
+			if info.bop then
+				addLine(tip, Color("muted", "  Bind on Pickup (not auctionable)"))
+			elseif info.ahNet then
+				addPair(tip, Color("muted", "  AH after fees"), Color("muted", Money(info.ahNet)))
+			end
 		else
 			local sellText
 			if info and info.ahCut > 0 and info.expectedDeposit > 0 then
