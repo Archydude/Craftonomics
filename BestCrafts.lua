@@ -905,7 +905,11 @@ local function priceEntry(entry)
 
 	row.output = row.quality and entry.outputs[row.quality] or entry.outputs[entry.maxRank] or entry.outputs[1]
 	row.saleEach = row.quality and sales[row.quality] or (row.output and salePrice(row.output.link, row.output.itemID))
-	if row.saleInfo and row.saleInfo.bop and row.output and ns.Prices.VendorSell then
+	if row.saleInfo and row.saleInfo.soldToDisenchant and row.saleInfo.disenchantProceeds then
+		local schem = entry.schematic
+		local qtyMade = schem and (((schem.quantityMin or 1) + (schem.quantityMax or 1)) / 2) or 1
+		row.saleEach = row.saleInfo.disenchantProceeds / (qtyMade > 0 and qtyMade or 1)
+	elseif row.saleInfo and row.saleInfo.bop and row.output and ns.Prices.VendorSell then
 		row.saleEach = ns.Prices.VendorSell(row.output.link, row.output.itemID)
 	end
 	row.group = groupOf(row.output and row.output.itemID)
@@ -1194,18 +1198,33 @@ local function bestFrom(itemID, unitCost, onPath, pathSteps, found)
 		local made = row.output and row.output.itemID
 		if row.unpriced == 0 and not (made and onPath[made]) then
 			local stepCost, stepProfit, resAdjust, usable = row.cost or 0, nil, 0, true
-			local useDE = ns.db.tipBestDisenchant == true
-				and row.disposal and row.disposal.method == "disenchant" and row.disposal.deValue ~= nil
 			local tipDisposal = row.disposal
-			if tipDisposal and tipDisposal.method == "disenchant" and not useDE then
-				local fallbackMethod = row.saleInfo and row.saleInfo.soldToVendor and "vendor"
-					or (row.sale and "ah" or nil)
-				tipDisposal = fallbackMethod and { method = fallbackMethod } or nil
+			local useDE = false
+			local tipDEValue = nil
+			if row.disposal and row.disposal.method == "disenchant" and row.disposal.deValue ~= nil then
+				useDE = true
+				tipDEValue = row.disposal.deValue
+			elseif ns.db.tipBestDisenchant == true and row.output and row.output.link and ns.Prices and ns.Prices.Disenchant then
+				local isBoP = ns.CraftMetrics and ns.CraftMetrics.IsBindOnPickup and ns.CraftMetrics.IsBindOnPickup(row.output.link, row.output.itemID)
+				if not isBoP or (ns.CraftMetrics and ns.CraftMetrics.KnowsDisenchant and ns.CraftMetrics.KnowsDisenchant()) then
+					local eachDE = ns.Prices.Disenchant(row.output.link)
+					local schem = entry.schematic
+					local qtyMade = schem and (((schem.quantityMin or 1) + (schem.quantityMax or 1)) / 2) or 1
+					if eachDE and eachDE > 0 then
+						local totalDE = eachDE * (qtyMade > 0 and qtyMade or 1)
+						if totalDE > (row.sale or 0) then
+							useDE = true
+							tipDEValue = totalDE
+							tipDisposal = { method = "disenchant", proceeds = totalDE, deValue = totalDE }
+						end
+					end
+				end
 			end
 			local baseProfit
-			if useDE then
-				baseProfit = row.effectiveProfit ~= nil and row.effectiveProfit
-					or (row.disposal.deValue - (row.cost or 0)
+			if useDE and tipDEValue ~= nil then
+				baseProfit = (row.saleInfo and row.saleInfo.soldToDisenchant)
+					and (ns.db.countProcs and row.expected or row.profit)
+					or (tipDEValue - (row.cost or 0)
 						+ (ns.db.countProcs and row.procs and row.procs.resourcefulness or 0))
 			else
 				baseProfit = ns.db.countProcs and row.expected or row.profit

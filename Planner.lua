@@ -395,11 +395,15 @@ function Planner.RankPrices(sales, maxRank, schematic, outputs)
 			perCraft[rank] = price * made * keep
 		end
 	end
-	if outputs and ns.Prices.NetProceeds and ns.Prices.IsBindOnPickup then
+	if outputs and ns.Prices.NetProceeds then
+		local checkDE = ns.db and ns.db.disenchantFloor == true
 		for rank, out in pairs(outputs) do
-			if perCraft[rank] == nil and ns.Prices.IsBindOnPickup(out.link, out.itemID) then
-				local net, info = ns.Prices.NetProceeds(out.link, out.itemID, nil, made, true)
-				if net and info then perCraft[rank], details[rank] = net, info end
+			if perCraft[rank] == nil then
+				local isBoP = ns.Prices.IsBindOnPickup and ns.Prices.IsBindOnPickup(out.link, out.itemID) or false
+				if isBoP or checkDE then
+					local net, info = ns.Prices.NetProceeds(out.link, out.itemID, nil, made, isBoP)
+					if net and info then perCraft[rank], details[rank] = net, info end
+				end
 			end
 		end
 	end

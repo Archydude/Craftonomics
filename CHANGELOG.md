@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.45.0
+- **Opt-in Disenchant profit & recommendations (`Use disenchant value as sale price`, off by default):** disenchanting is now opt-in under **Options → Craftonomics → Prices** and directly inside the profession window's **Filter** menu and **My crafts → Filter** menu (so players without an enchanter aren't shown Disenchant recommendations by default). When opted in and disenchanting pays more on average than the auction house (after fees) or a vendor, Craftonomics now uses the real **Disenchant profit** (with no AH fees or deposits) everywhere it shows the purple Disenchant icon — on the crafting panel (`Sale proceeds (disenchant)`), profession recipe list, **My crafts**, **All recipes**, and tooltips. When off, Disenchant value stays informational under **Market details** only.
+- **Multi-select `Sell to` checkboxes:** converted the **Sell to** filter to checkboxes (**Auction House**, **Vendor**, and **Disenchant** when opted in) across Blizzard's profession window **Filter** menu, **My crafts → Filter**, and **All recipes → Filters** (inline checkboxes) so you can combine any disposal methods at once; **Disenchant** stays hidden while opted out and auto-clears if disabled.
+
 ## 5.44.1
 - **Fixed `Format.lua:16` nil arithmetic Lua error in Best crafts, All recipes, and crafting panel tooltips:** hovering a vendor-priced craft with no auction house price (or a Bind on Pickup item) no longer passes a `nil` `ahNet` value into `Format.Money` — tooltips now omit `AH after fees` when unpriced and note `Bind on Pickup (not auctionable)` for BoP crafts.
 

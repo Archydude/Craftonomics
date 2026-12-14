@@ -74,14 +74,20 @@ end
 
 -- Recommended disposal method for a crafted item:
 -- { method = "ah"|"vendor"|"disenchant", proceeds, deValue, label } or nil.
--- `opts`: { link, itemID, made, sale, saleInfo, soldToVendor, ahNet, vendorProceeds }
+-- `opts`: { link, itemID, made, sale, saleInfo, soldToVendor, soldToDisenchant, ahNet, vendorProceeds, disenchantProceeds }
+-- Disenchant is only recommended when `ns.db.disenchantFloor` is enabled (opt-in)
+-- so players without an enchanter never see a Disenchant icon alongside AH profit.
 function CraftMetrics.Disposal(opts)
 	if not opts then return nil end
 	local link = opts.link or (opts.itemID and ("item:" .. opts.itemID))
 	local made = (opts.made and opts.made > 0) and opts.made or 1
-	local best, bestVal
+	local best, bestVal, deValue
 	local info = opts.saleInfo
-	if info then
+	if (info and info.soldToDisenchant) or opts.soldToDisenchant == true then
+		best = "disenchant"
+		deValue = (info and info.disenchantProceeds) or opts.disenchantProceeds or opts.sale
+		bestVal = deValue
+	elseif info then
 		best = info.soldToVendor and "vendor" or "ah"
 		bestVal = opts.sale or (info.soldToVendor and info.vendorProceeds or info.ahNet)
 	elseif opts.soldToVendor ~= nil then
@@ -94,8 +100,7 @@ function CraftMetrics.Disposal(opts)
 		if v and v > 0 then best, bestVal = "vendor", v * made end
 	end
 
-	local deValue
-	if (not ns.db or ns.db.disenchant ~= false) and link and ns.Prices and ns.Prices.Disenchant
+	if best ~= "disenchant" and ns.db and ns.db.disenchantFloor == true and link and ns.Prices and ns.Prices.Disenchant
 		and (not CraftMetrics.IsBindOnPickup(link, opts.itemID) or CraftMetrics.KnowsDisenchant()) then
 		local each = ns.Prices.Disenchant(link)
 		if each and each > 0 then

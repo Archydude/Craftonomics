@@ -2,10 +2,14 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.44.1",
+	version = "5.45.0",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.45.0",
+			"|cffffd100Opt-in Disenchant profit & recommendations (|cffffd100Use disenchant value as sale price|r, off by default):|r disenchanting is now opt-in under |cffffd100Options → Craftonomics → Prices|r and directly inside the profession window's |cffffd100Filter|r menu and |cffffd100My crafts → Filter|r menu (so players without an enchanter aren't shown Disenchant recommendations by default). When opted in and disenchanting pays more on average than the auction house (after fees) or a vendor, Craftonomics now uses the real |cffffd100Disenchant profit|r (with no AH fees or deposits) everywhere it shows the purple Disenchant icon — on the crafting panel (|cffffd100Sale proceeds (disenchant)|r), profession recipe list, |cffffd100My crafts|r, |cffffd100All recipes|r, and tooltips. When off, Disenchant value stays informational under |cffffd100Market details|r only.",
+			"|cffffd100Multi-select |cffffd100Sell to|r checkboxes:|r converted the |cffffd100Sell to|r filter to checkboxes (|cffffd100Auction House|r, |cffffd100Vendor|r, and |cffffd100Disenchant|r when opted in) across Blizzard's profession window |cffffd100Filter|r menu, |cffffd100My crafts → Filter|r, and |cffffd100All recipes → Filters|r (inline checkboxes) so you can combine any disposal methods at once; |cffffd100Disenchant|r stays hidden while opted out and auto-clears if disabled.",
+		},
 		{ "5.44.1",
 			"|cffffd100Fixed |cffffd100Format.lua:16|r nil arithmetic Lua error in Best crafts, All recipes, and crafting panel tooltips:|r hovering a vendor-priced craft with no auction house price (or a Bind on Pickup item) no longer passes a |cffffd100nil|r |cffffd100ahNet|r value into |cffffd100Format.Money|r — tooltips now omit |cffffd100AH after fees|r when unpriced and note |cffffd100Bind on Pickup (not auctionable)|r for BoP crafts.",
 		},
@@ -39,10 +43,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "5.40.1",
 			"|cffffd100Bind on Pickup crafted outputs now use vendor sell price:|r BoP items (such as enchanting rods and soulbound crafts) no longer show |cffffd100no price|r / |cffffd100-100%|r in |cffffd100Sale proceeds|r, |cffffd100Net profit/loss|r, |cffffd100My crafts|r, or the recipe list — they now price directly from their vendor sell value with |cffffd1000|r AH fees, hide irrelevant AH |cffffd100Break-even price|r and AH |cffffd100Market details|r (|cffffd100Sale rate|r, |cffffd100Trend|r, |cffffd100Deposit|r) on the crafting panel, and show clear BoP explanations in the |cffffd100Sale proceeds|r and |cffffd100Recommended|r tooltips.",
-		},
-		{ "5.40.0",
-			"|cffffd100Check off shopping list items on auction purchase (new default, optional mailbox mode):|r items bought on the auction house (both commodities and single-item buyouts) now come off your Craftonomics and Auctionator shopping lists (plus active temporary recipe lists) the moment the purchase succeeds, updating the embedded |cffffd100Shopping|r tab's |cffffd100Need|r column live (showing green |cffffd100|cffffd100Done|r|r once fulfilled). Per-character mail credits ensure looting those same items from the mailbox later never checks them off a second time, while farming, crafting, and vendor buys still check off normally. Prefer the old behavior? Switch |cffffd100Check off auction buys|r to |cffffd100When taken from the mailbox|r under |cffffd100Options → Craftonomics → Shopping list|r.",
-			"|cffffd100Updated WoW Forever recipe & skill-up data:|r refreshed |cffffd100ForeverRecipes.lua|r and |cffffd100Forever.lua|r from Blizzard's latest |cffffd100wowf|r tables — updated materials for Tailoring bags (|cffffd100Green/Red Woolen Bag|r, |cffffd100Green/Black Silk Pack|r, |cffffd100Red Mageweave Bag|r), Cooking (|cffffd100Skywall Souffle|r, |cffffd100Pincer Bites|r), and Engineering (|cffffd100SAF-T Tabs|r, |cffffd100SAF-T Copper Bomb|r); added |cffffd100Centaur Hoofwarmers|r and newly tradeable |cffffd100Swiftfeather Arrow|r / |cffffd100Swiftstrike Shot|r; and updated skill requirements (|cffffd100Orcish War Leggings|r, |cffffd100Tanning Rack|r) and portable crafting station skill-up brackets.",
 		},
 	},
 })

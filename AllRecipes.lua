@@ -312,8 +312,8 @@ end
 -- of a sale the auction house leaves you.
 local function priceRow(row, buy, keep)
 	row.each, row.gross, row.cost, row.net, row.saleRate, row.soldPerDay = nil, nil, nil, nil, nil, nil
-	row.ahCut, row.expectedDeposit, row.soldToVendor, row.vendorProceeds, row.depositDuration, row.ahNet =
-		nil, nil, nil, nil, nil, nil
+	row.ahCut, row.expectedDeposit, row.soldToVendor, row.soldToDisenchant, row.vendorProceeds, row.disenchantProceeds, row.depositDuration, row.ahNet =
+		nil, nil, nil, nil, nil, nil, nil, nil
 	row.cachedExpectedDeposit = nil
 	row.disposal, row.craftTime, row.profitPerSec, row.effectiveProfit, row.effectiveTime = nil, nil, nil, nil, nil
 	row.saleRateFrom, row.saleRateSold, row.saleRateTotal = nil, nil, nil
@@ -325,23 +325,29 @@ local function priceRow(row, buy, keep)
 	local name = ns.Format.ItemName(row.itemID)
 	if name then row.name = name else C_Item.RequestLoadItemDataByID(row.itemID) end
 	row.each = ns.Prices.Sale(row.link, row.itemID)
-	-- Without a price the window leaves it out, so there's nothing more to ask.
-	if not row.each then return end
-	priceMaterials(row, buy)
+	-- Without an AH price, only keep pricing when disenchantFloor is on and can price it.
+	if not row.each and not (ns.db and ns.db.disenchantFloor and ns.Prices.NetProceeds) then return end
 	if ns.Prices.NetProceeds then
 		local net, info = ns.Prices.NetProceeds(row.link, row.itemID, row.each, row.made)
+		if not net then return end
 		row.gross = net
 		if info then
 			row.ahCut = info.ahCut
 			row.expectedDeposit = info.expectedDeposit
 			row.soldToVendor = info.soldToVendor
+			row.soldToDisenchant = info.soldToDisenchant
 			row.vendorProceeds = info.vendorProceeds
+			row.disenchantProceeds = info.disenchantProceeds
 			row.depositDuration = info.duration
 			row.ahNet = info.ahNet
+			if not row.each and info.disenchantProceeds then
+				row.each = info.disenchantProceeds / (row.made > 0 and row.made or 1)
+			end
 		end
 	else
 		row.gross = row.each * row.made * keep
 	end
+	priceMaterials(row, buy)
 	row.net = row.cost and row.gross - row.cost
 	if ns.CraftMetrics then
 		row.disposal = ns.CraftMetrics.Disposal({
@@ -350,8 +356,10 @@ local function priceRow(row, buy, keep)
 			made = row.made,
 			sale = row.gross,
 			soldToVendor = row.soldToVendor,
+			soldToDisenchant = row.soldToDisenchant,
 			ahNet = row.ahNet,
 			vendorProceeds = row.vendorProceeds,
+			disenchantProceeds = row.disenchantProceeds,
 		})
 		local isDE = row.disposal and row.disposal.method == "disenchant" or false
 		row.craftTime = ns.CraftMetrics.TotalTime(row.recipeID, row.materials, row.made, false, isDE)

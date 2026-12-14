@@ -1605,7 +1605,7 @@ local LOW_SALE_RATE = 0.60
 local function drawDeposit(model, marketRow)
 	local output = model.output
 	local profit = (model.procs and model.procs.total > 0 and model.expected or model.total or 0) * count
-	if not (output and output.itemID and output.sale) or output.soldToVendor or profit <= 0 then return end
+	if not (output and output.itemID and output.sale) or output.soldToVendor or output.soldToDisenchant or profit <= 0 then return end
 	local durations = ns.AUCTION_DURATIONS
 	local duration = ns.Prices.DepositDuration and ns.Prices.DepositDuration()
 		or (durations[ns.db.sellDuration] and ns.db.sellDuration or #durations)
@@ -1648,7 +1648,7 @@ end
 local function drawExpectedDeposit(model, marketRow)
 	if not ns.db.panelExpectedDeposit then return end
 	local output = model.output
-	if not (output and output.itemID and output.sale) or output.soldToVendor then return end
+	if not (output and output.itemID and output.sale) or output.soldToVendor or output.soldToDisenchant then return end
 	local durations = ns.AUCTION_DURATIONS
 	local duration = ns.Prices.DepositDuration and ns.Prices.DepositDuration()
 		or (durations[ns.db.sellDuration] and ns.db.sellDuration or #durations)
@@ -1716,22 +1716,26 @@ local function drawDisenchant(model)
 		if v and v > 0 then vendor = v * made end
 	end
 	if not (vendor and vendor > 0) then vendor = nil end
+	local deEnabled = ns.db and ns.db.disenchantFloor == true
 	local each, source
-	if ns.db.disenchant and ns.Prices and ns.Prices.Disenchant then
+	if (deEnabled or ns.db.disenchant) and ns.Prices and ns.Prices.Disenchant then
 		each, source = ns.Prices.Disenchant(output.link)
 	end
 	local deValue = (each and each > 0) and (each * made) or nil
 	local bestSell, bestSellVal
-	if output.sale then
+	if ahNet and (not vendor or ahNet >= vendor) then
+		bestSell, bestSellVal = "Auction House", ahNet
+	elseif vendor then
+		bestSell, bestSellVal = "Vendor", vendor
+	elseif output.sale and not output.soldToDisenchant then
 		if output.soldToVendor then
 			bestSell, bestSellVal = "Vendor", output.net or vendor
 		else
 			bestSell, bestSellVal = "Auction House", output.net or ahNet
 		end
-	elseif vendor then
-		bestSell, bestSellVal = "Vendor", vendor
 	end
-	local deWins = deValue ~= nil and deValue > (bestSellVal or 0)
+	local canRecommendDE = deEnabled and (not isBoP or (ns.CraftMetrics and ns.CraftMetrics.KnowsDisenchant and ns.CraftMetrics.KnowsDisenchant()))
+	local deWins = canRecommendDE and deValue ~= nil and deValue > (bestSellVal or 0)
 	if deWins or bestSell then
 		local recText
 		if deWins then
@@ -1746,7 +1750,7 @@ local function drawDisenchant(model)
 		addRow("Recommended", recText, nil, nop, function(tip)
 			tip:SetText("Recommended")
 			local opts = {}
-			if deValue then opts[#opts + 1] = { key = "de", label = "Disenchant (average)", val = deValue } end
+			if canRecommendDE and deValue then opts[#opts + 1] = { key = "de", label = "Disenchant (average)", val = deValue } end
 			if ahNet then opts[#opts + 1] = { key = "ah", label = "Auction House" .. ((output.ahCut or output.expectedDeposit) and " (after fees)" or ""), val = ahNet } end
 			if vendor then opts[#opts + 1] = { key = "vendor", label = "Vendor", val = vendor } end
 			table.sort(opts, function(a, b) return a.val > b.val end)
@@ -1766,7 +1770,7 @@ local function drawDisenchant(model)
 					Money((deValue - bestSellVal) * count)), 1, 1, 1, true)
 			elseif deWins then
 				tip:AddLine("No auction or vendor price to compare with; disenchanting is the only priced option.", 0.53, 0.53, 0.53, true)
-			elseif bestSell == "Vendor" and isBoP and deValue then
+			elseif bestSell == "Vendor" and isBoP and canRecommendDE and deValue then
 				tip:AddLine(format("Bind on Pickup — cannot be sold on the auction house. Vendor pays %s more than disenchanting.",
 					Money((vendor - deValue) * count)), 1, 1, 1, true)
 			elseif bestSell == "Vendor" and isBoP then
@@ -1776,9 +1780,9 @@ local function drawDisenchant(model)
 					Money((vendor - ahNet) * count)), 1, 1, 1, true)
 			elseif bestSell == "Vendor" then
 				tip:AddLine("No auction house price for this item; sell to a vendor.", 1, 1, 1, true)
-			elseif vendor and deValue then
+			elseif vendor and canRecommendDE and deValue then
 				tip:AddLine("Auction house pays more after fees than vendoring or disenchanting.", 1, 1, 1, true)
-			elseif deValue then
+			elseif canRecommendDE and deValue then
 				tip:AddLine(format("Auction house pays %s more after fees than disenchanting.",
 					Money((bestSellVal - deValue) * count)), 1, 1, 1, true)
 			elseif vendor then
@@ -1814,9 +1818,10 @@ local function drawDisenchant(model)
 		end
 		tip:AddLine("Procs aren't counted, in either.", 0.53, 0.53, 0.53, true)
 	end
-	if better and better > 0 then
+	if canRecommendDE and better and better > 0 then
 		addRow("Disenchant advantage", signedMoney(better * count), nil, nop, deTooltip)
 	end
+	if not ns.db.disenchant then return end
 	return function(marketRow)
 		marketRow("Disenchant value " .. Color("muted", format("(%s)", DISENCHANT_SOURCES[source])), Money(deValue * count),
 			nil, nop, deTooltip)
@@ -1880,6 +1885,7 @@ local function drawMarket(model, disenchantDetails)
 end
 
 local function saleProceedsLabel(output)
+	if output.soldToDisenchant then return "Sale proceeds " .. Color("muted", "(disenchant)") end
 	if output.soldToVendor then return "Sale proceeds " .. Color("muted", "(vendor)") end
 	if output.ahCut and output.expectedDeposit then
 		return "Sale proceeds " .. Color("muted", "(after fees)")
@@ -1891,9 +1897,22 @@ end
 
 local function saleProceedsTooltip(output)
 	local info = output.saleInfo
-	if not info or (not info.soldToVendor and (info.rawAhCut or 0) <= 0 and (info.rawExpectedDeposit or 0) <= 0) then return end
+	if not info or (not info.soldToVendor and not info.soldToDisenchant and (info.rawAhCut or 0) <= 0 and (info.rawExpectedDeposit or 0) <= 0) then return end
 	return function(tip)
 		tip:SetText("Sale proceeds")
+		if info.soldToDisenchant then
+			tip:AddDoubleLine("Disenchant value (average)", Money(info.disenchantProceeds * count), 1, 1, 1, 1, 1, 1)
+			if info.ahNet then
+				tip:AddDoubleLine("AH proceeds after fees", Money(info.ahNet * count), 0.53, 0.53, 0.53, 0.53, 0.53, 0.53)
+			end
+			if info.vendorProceeds then
+				tip:AddDoubleLine("Vendor sell price", Money(info.vendorProceeds * count), 0.53, 0.53, 0.53, 0.53, 0.53, 0.53)
+			end
+			tip:AddLine(" ")
+			tip:AddLine("Disenchanting pays more on average than selling, so the disenchant value is used with no AH fees.",
+				0.53, 0.53, 0.53, true)
+			return
+		end
 		if info.bop then
 			tip:AddDoubleLine("Vendor sell price", Money(info.vendorProceeds * count), 1, 1, 1, 1, 1, 1)
 			tip:AddLine(" ")
@@ -2014,6 +2033,8 @@ local function drawCraft(model)
 				end
 			end)
 		end
+	end
+	if output then
 		disenchantDetails = drawDisenchant(model)
 	end
 	drawMaterials(model)

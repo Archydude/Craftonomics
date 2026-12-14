@@ -605,8 +605,10 @@ function Model.Craft(ctx)
 			local net, info = ns.Prices.NetProceeds(link, itemID, nil, made, true)
 			if net and info then
 				output.sale = info.gross
-				output.soldToVendor = true
+				output.soldToVendor = info.soldToVendor or false
+				output.soldToDisenchant = info.soldToDisenchant or false
 				output.vendorProceeds = info.vendorProceeds
+				output.disenchantProceeds = info.disenchantProceeds
 				output.saleInfo = info
 				output.net = net
 				model.total = net
@@ -621,7 +623,9 @@ function Model.Craft(ctx)
 				output.ahCut = info.ahCut > 0 and info.ahCut or nil
 				output.expectedDeposit = info.expectedDeposit > 0 and info.expectedDeposit or nil
 				output.soldToVendor = info.soldToVendor or false
+				output.soldToDisenchant = info.soldToDisenchant or false
 				output.vendorProceeds = info.vendorProceeds
+				output.disenchantProceeds = info.disenchantProceeds
 				output.saleInfo = info
 				output.net = net
 				model.total = net
@@ -635,6 +639,21 @@ function Model.Craft(ctx)
 				output.net = model.total
 			end
 			if qtyMin ~= qtyMax then notes[#notes + 1] = "Average amount used for the sale price." end
+		elseif ns.db and ns.db.disenchantFloor and ns.Prices.NetProceeds then
+			local net, info = ns.Prices.NetProceeds(link, itemID, nil, made, false)
+			if net and info then
+				output.sale = info.gross
+				output.soldToVendor = info.soldToVendor or false
+				output.soldToDisenchant = info.soldToDisenchant or false
+				output.vendorProceeds = info.vendorProceeds
+				output.disenchantProceeds = info.disenchantProceeds
+				output.saleInfo = info
+				output.net = net
+				model.total = net
+				if qtyMin ~= qtyMax then notes[#notes + 1] = "Average amount used for the sale price." end
+			else
+				notes[#notes + 1] = "No auction price for this item, so the loss is what the materials cost."
+			end
 		else
 			notes[#notes + 1] = "No auction price for this item, so the loss is what the materials cost."
 		end

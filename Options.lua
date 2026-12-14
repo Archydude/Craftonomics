@@ -37,7 +37,7 @@ end
 local STRATEGY_KEYS = {
 	craftStrategy = true, concentrationStrategy = true,
 	patronMaterials = true, patronReach = true, concentrationFor = true,
-	countPatronBags = true, countProcs = true, ahCut = true, vendorFloor = true,
+	countPatronBags = true, countProcs = true, ahCut = true, vendorFloor = true, disenchantFloor = true,
 	subtractExpectedDeposit = true, depositDuration = true, provider = true, metricsSource = true, matSource = true,
 	saleSource = true, scanSalePrice = true, vendorBuy = true, vendorOnAH = true, chainCooldowns = true,
 }
@@ -59,7 +59,15 @@ local function onChanged(key)
 	else
 		ns.BestCraftsList.Refresh()
 	end
-	if ns.RecipeProfit then ns.RecipeProfit.Refresh() end
+	if ns.AllRecipesWindow and ns.AllRecipesWindow.RefreshPrices and (not key or STRATEGY_KEYS[key]) then
+		ns.AllRecipesWindow.RefreshPrices()
+	end
+	if ns.RecipeProfit then
+		if (key == "disenchantFloor" or key == "vendorFloor") and ns.RecipeProfit.RefreshFilter then
+			ns.RecipeProfit.RefreshFilter()
+		end
+		ns.RecipeProfit.Refresh()
+	end
 	ns.Minimap.Update()
 	ns.ShoppingList.OptionsChanged()
 	if ns.CraftQueueWindow and ns.CraftQueueWindow.Refresh then ns.CraftQueueWindow.Refresh() end
@@ -312,6 +320,12 @@ function Options.Create()
 	checkbox("vendorFloor", "Use vendor price as minimum sale price",
 		"When an item's auction house proceeds (after fees) are less than what a vendor pays for it, use the vendor " ..
 		"sell price instead with no auction house fees.\n\nItems with no auction house price still show as unpriced.")
+	checkbox("disenchantFloor", "Use disenchant value as sale price",
+		"When disenchanting a crafted weapon or armor piece pays more on average than selling it on the auction house " ..
+		"(after fees) or to a vendor, use its disenchant value as the sale price and recommend Disenchant across the " ..
+		"crafting panel, recipe list, My crafts, All recipes, and Best Craft tooltips (with no AH fees or deposits).\n\n" ..
+		"Off by default because not every player has an enchanter. Bind on Pickup items only use disenchant value on " ..
+		"characters that know Disenchant.\n\nAlso in the profession window's Filter menu and Best crafts' Filter menu.")
 	checkbox("subtractExpectedDeposit", "Subtract expected AH deposit",
 		"Subtracts expected lost auction house deposits from sale proceeds and profits, based on the item's sale rate.\n\n" ..
 		"Because the final successful sale refunds its deposit, an item with a 33% sale rate loses about twice a " ..

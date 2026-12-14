@@ -133,6 +133,7 @@ ns.DEFAULTS = {
 	saveItems = "recipes", -- which items' prices they save (see ns.SAVE_ITEMS_CHOICES)
 	ahCut = true,
 	vendorFloor = true,              -- use vendor sell price as floor when it beats net AH proceeds
+	disenchantFloor = false,         -- use disenchant value as sale price (and recommend Disenchant) when it beats AH and vendor
 	subtractExpectedDeposit = false, -- subtract expected lost AH deposits from sale proceeds
 	depositDuration = "sell",        -- duration used for expected deposit: "sell" | "1" | "2" | "3"
 	procFx = true,        -- animate multicraft / resourcefulness procs
@@ -162,7 +163,7 @@ ns.DEFAULTS = {
 	recipesMinNet = false,     -- only the ones whose net profit is at least this, in copper (false: any),
 	recipesRateMin = false,    -- and only the ones whose TSM sale rate is at least this, in percent (false: any),
 	recipesRateMax = false,    -- and at most this
-	recipesSellTo = false,     -- recommended sale method filter: false | "ah" | "vendor" | "disenchant"
+	recipesSellTo = false,     -- recommended sale method filter: false (all) or { ah = true, ... }
 	recipesView = "list",      -- what the All recipes window shows: the "list", or a heatmap of "crafted" items or of "materials"
 	patronSort = false,   -- the Patron tab sorted by profit: "desc" | "asc", or false for Blizzard's sort
 	concentrationFor = "profit", -- patron orders that need concentration get it by: "profit" | "knowledge", or "none" of it
@@ -210,7 +211,7 @@ ns.DEFAULTS = {
 	bestAllCharacters = false, -- the Best crafts list shows your other characters' and professions' recipes
 	bestProfitableOnly = false, -- the Best crafts list hides recipes that don't make a profit
 	bestCanCraft = false, -- the Best crafts list hides recipes you're short of materials for
-	bestSellTo = false,   -- recommended sale method filter: false | "ah" | "vendor" | "disenchant"
+	bestSellTo = false,   -- recommended sale method filter: false (all) or { ah = true, ... }
 	bestShowIgnored = false, -- the Best crafts list shows the recipes you ignored, in grey
 	showUnlearned = false, -- WoW Forever: show unlearned recipes in the profession list
 	ledgerRange = 30,     -- the Ledger window's days
@@ -516,6 +517,97 @@ function ns.TSMSourceText(source)
 	if source == ns.TSM_LOWER then return "lower of dbmarket, dbminbuyout" end
 	if source == ns.TSM_HIGHER then return "higher of dbmarket, dbminbuyout" end
 	return source
+end
+
+-- Shared multi-select "Sell to" filter helper (profession recipe list, My crafts,
+-- All recipes). Nil/false means inactive (all available methods checked). A table
+-- maps allowed methods ({ ah = true, ... }); an empty table {} hides all methods.
+-- Legacy string values ("ah" | "vendor" | "disenchant") normalize seamlessly.
+do
+	local ALL_METHODS = {
+		{ key = "ah", label = "Auction House", short = "AH" },
+		{ key = "vendor", label = "Vendor", short = "Vendor" },
+		{ key = "disenchant", label = "Disenchant", short = "Disenchant", needsDE = true },
+	}
+	local SellFilter = {}
+	ns.SellFilter = SellFilter
+
+	local function deEnabled()
+		return ns.db ~= nil and ns.db.disenchantFloor == true
+	end
+
+	function SellFilter.Available()
+		local out = {}
+		local de = deEnabled()
+		for _, m in ipairs(ALL_METHODS) do
+			if not m.needsDE or de then out[#out + 1] = m end
+		end
+		return out
+	end
+
+	function SellFilter.Normalize(value)
+		if value == nil or value == false then return nil end
+		local avail = SellFilter.Available()
+		local de = deEnabled()
+		if type(value) == "string" then
+			if value == "ah" or value == "vendor" then return { [value] = true } end
+			if value == "disenchant" then return de and { disenchant = true } or nil end
+			return nil
+		end
+		if type(value) ~= "table" then return nil end
+		local out, count = {}, 0
+		for _, m in ipairs(avail) do
+			if value[m.key] == true then
+				out[m.key] = true
+				count = count + 1
+			end
+		end
+		if count == #avail then return nil end
+		if count == 0 and value.disenchant == true and not de then return nil end
+		return out
+	end
+
+	function SellFilter.IsActive(value)
+		return SellFilter.Normalize(value) ~= nil
+	end
+
+	function SellFilter.IsChecked(value, key)
+		local norm = SellFilter.Normalize(value)
+		if not norm then return true end
+		return norm[key] == true
+	end
+
+	function SellFilter.Toggle(value, key)
+		local norm = SellFilter.Normalize(value)
+		local nextSet = {}
+		for _, m in ipairs(SellFilter.Available()) do
+			local cur = (not norm) or (norm[m.key] == true)
+			if m.key == key then cur = not cur end
+			if cur then nextSet[m.key] = true end
+		end
+		return SellFilter.Normalize(nextSet)
+	end
+
+	function SellFilter.Matches(value, method)
+		local norm = SellFilter.Normalize(value)
+		if not norm then return true end
+		if not method then return false end
+		return norm[method] == true
+	end
+
+	function SellFilter.Label(value)
+		local norm = SellFilter.Normalize(value)
+		if not norm then return "Sell to" end
+		local picked = {}
+		for _, m in ipairs(SellFilter.Available()) do
+			if norm[m.key] then picked[#picked + 1] = m end
+		end
+		if #picked == 0 then return "Sell to (None)" end
+		if #picked == 1 then return "Sell to (" .. picked[1].label .. ")" end
+		local names = {}
+		for _, m in ipairs(picked) do names[#names + 1] = m.short end
+		return "Sell to (" .. table.concat(names, ", ") .. ")"
+	end
 end
 
 -- WoW Forever: what disenchanting gives. By what the item is (armor or weapon)

@@ -248,7 +248,10 @@ end
 
 local function sellMethodOf(row)
 	if row.disposal and row.disposal.method then return row.disposal.method end
-	if row.saleInfo then return row.saleInfo.soldToVendor and "vendor" or "ah" end
+	if row.saleInfo then
+		if row.saleInfo.soldToDisenchant then return "disenchant" end
+		return row.saleInfo.soldToVendor and "vendor" or "ah"
+	end
 	if row.sale then return "ah" end
 	return nil
 end
@@ -478,12 +481,13 @@ local function visibleRows()
 	local search = list.Search:GetText():lower()
 	local shown, short = {}, 0
 	allRows = ns.BestCrafts.Rows()
-	local sellFilter = ns.db.bestSellTo
+	local sellFilter = ns.SellFilter and ns.SellFilter.Normalize(ns.db.bestSellTo) or nil
+	if ns.db.bestSellTo and not sellFilter then ns.db.bestSellTo = false end
 	for _, row in ipairs(allRows) do
 		if matches(row, search) and not ns.db.bestHidden[row.group]
 			and not (ns.db.bestIgnored[row.entry.recipeID] and not ns.db.bestShowIgnored)
 			and not (ns.db.bestProfitableOnly and not ((shownProfit(row) or 0) > 0))
-			and not (sellFilter and sellMethodOf(row) ~= sellFilter) then
+			and (not sellFilter or ns.SellFilter.Matches(sellFilter, sellMethodOf(row))) then
 			if (ns.db.craftStrategy == "owned" or ns.db.bestCanCraft) and row.short then
 				short = short + 1
 			else
@@ -594,7 +598,15 @@ local function rowTooltip(tip, row)
 
 	if row.profit then
 		local info = row.saleInfo
-		if info and info.soldToVendor then
+		if info and info.soldToDisenchant then
+			addPair(tip, "Sells for " .. Color("muted", "(disenchant)"), Money(row.sale))
+			if info.ahNet then
+				addPair(tip, Color("muted", "  AH after fees"), Color("muted", Money(info.ahNet)))
+			end
+			if info.vendorProceeds then
+				addPair(tip, Color("muted", "  Vendor"), Color("muted", Money(info.vendorProceeds)))
+			end
+		elseif info and info.soldToVendor then
 			addPair(tip, "Sells for " .. Color("muted", "(vendor)"), Money(row.sale))
 			if info.bop then
 				addLine(tip, Color("muted", "  Bind on Pickup (not auctionable)"))
@@ -1328,7 +1340,8 @@ end
 ---------------------------------------------------------------------------
 
 local function filtersAreDefault()
-	return not ns.db.bestProfitableOnly and not ns.db.bestShowIgnored and not ns.db.bestSellTo
+	return not ns.db.bestProfitableOnly and not ns.db.bestShowIgnored
+		and not (ns.SellFilter and ns.SellFilter.IsActive(ns.db.bestSellTo))
 		and next(ns.db.bestHidden) == nil
 end
 
@@ -1378,20 +1391,37 @@ local function filterMenu(_, root)
 				.. "list ranks by it. Your chances come from the game; how big a proc is, from your own crafts.")
 		end)
 	end
+	local deOpt = root:CreateCheckbox("Use disenchant value",
+		function() return ns.db.disenchantFloor == true end,
+		function()
+			ns.Options.Set("disenchantFloor", not (ns.db.disenchantFloor == true))
+			return MenuResponse and MenuResponse.Close
+		end)
+	deOpt:SetTooltip(function(tip)
+		GameTooltip_SetTitle(tip, "Use disenchant value as sale price")
+		GameTooltip_AddNormalLine(tip, "Use the average disenchant value (from TSM or Auctionator) as the sale price "
+			.. "when disenchanting beats the auction house (after fees) and vendor price, and recommend Disenchant.")
+	end)
 	addColumnChoices(root:CreateButton("Columns"))
-	local sellMenu = root:CreateButton("Sell to")
+	local sellMenu = root:CreateButton(ns.SellFilter.Label(ns.db.bestSellTo))
 	sellMenu:CreateTitle("Recommended sale")
-	for _, choice in ipairs({
-		{ false, "Any" },
-		{ "ah", "Auction House" },
-		{ "vendor", "Vendor" },
-		{ "disenchant", "Disenchant" },
-	}) do
-		local mode, label = choice[1], choice[2]
-		sellMenu:CreateRadio(label, function() return (ns.db.bestSellTo or false) == mode end, function()
-			ns.db.bestSellTo = mode
+	for _, m in ipairs(ns.SellFilter.Available()) do
+		local key = m.key
+		sellMenu:CreateCheckbox(m.label, function()
+			return ns.SellFilter.IsChecked(ns.db.bestSellTo, key)
+		end, function()
+			ns.db.bestSellTo = ns.SellFilter.Toggle(ns.db.bestSellTo, key) or false
 			BestCraftsList.Render()
 		end)
+	end
+	sellMenu:CreateDivider()
+	local showAllSell = sellMenu:CreateButton("Show all", function()
+		ns.db.bestSellTo = false
+		BestCraftsList.Render()
+		return MenuResponse and MenuResponse.Refresh
+	end)
+	if showAllSell and showAllSell.SetEnabled then
+		showAllSell:SetEnabled(ns.SellFilter.IsActive(ns.db.bestSellTo))
 	end
 	root:CreateDivider()
 	root:CreateTitle("Show")

@@ -44,7 +44,7 @@ local VIEWS = {
 }
 local CHECK_SIZE = 24       -- the Only profitable checkbox
 local FILTERS_BUTTON_WIDTH = 96 -- the Filters button: room for "Filters (3)"
-local FILTERS_WIDTH = 326  -- the box of filters the button opens,
+local FILTERS_WIDTH = 340  -- the box of filters the button opens,
 local FILTERS_PAD = 12      -- its edge to what's in it,
 local FILTER_LINE = 30      -- from one of its lines to the next,
 local FILTERS_HEIGHT = 2 * FILTERS_PAD + 4 * FILTER_LINE + 28 -- its four lines and the Clear button
@@ -109,7 +109,8 @@ local listParts = {}        -- what only shows with the list: its rows, scroll b
 -- it: Only profitable, the lowest net profit's gold, silver and copper boxes,
 -- the lowest and highest sale rate, and Sell to method.
 local filtersButton, columnsButton, filtersBox, columnsBox, columnsTitle, profitableCheck, rateMinBox, rateMaxBox
-local sellDropdown, sellLabel
+local sellLabel
+local sellChecks = {}
 local columnsChecks = {}
 local netBoxes = {}
 local rateParts = {}   -- the sale rate's line: its boxes and the texts around them (only with TSM)
@@ -220,6 +221,7 @@ end
 
 local function sellMethodOf(row)
 	if row.disposal and row.disposal.method then return row.disposal.method end
+	if row.soldToDisenchant then return "disenchant" end
 	if row.soldToVendor then return "vendor" end
 	if row.gross then return "ah" end
 	return nil
@@ -624,7 +626,16 @@ local function showRowTooltip(button)
 		GameTooltip:Show()
 		return
 	end
-	if row.soldToVendor then
+	if row.soldToDisenchant then
+		addPair(row.made == 1 and "Sells for (disenchant)" or format("Sells for (disenchant, %sx)", tostring(row.made)),
+			Money(row.gross))
+		if row.ahNet then
+			addPair(Color("muted", "Auction house (after fees)"), Color("muted", Money(row.ahNet)))
+		end
+		if row.vendorProceeds then
+			addPair(Color("muted", "Vendor"), Color("muted", Money(row.vendorProceeds)))
+		end
+	elseif row.soldToVendor then
 		addPair(row.made == 1 and "Sells for (vendor)" or format("Sells for (vendor, %sx)", tostring(row.made)),
 			Money(row.gross))
 		if row.ahNet then
@@ -950,7 +961,8 @@ local function inView(rows)
 	-- The sale rate's bounds, in percent, only with TSM there to say the rate.
 	local rated = ns.Prices.HasSaleRate()
 	local rateMin, rateMax = rated and ns.db.recipesRateMin or nil, rated and ns.db.recipesRateMax or nil
-	local sellFilter = ns.db.recipesSellTo
+	local sellFilter = ns.SellFilter and ns.SellFilter.Normalize(ns.db.recipesSellTo) or nil
+	if ns.db.recipesSellTo and not sellFilter then ns.db.recipesSellTo = false end
 	-- Whether the row passes Only profitable, the lowest net profit, the sale
 	-- rate's bounds, and Sell to filter, by the numbers as the list shows them.
 	local function passes(row)
@@ -963,7 +975,7 @@ local function inView(rows)
 			local percent = math.floor(rate * 100 + 0.5)
 			if (rateMin and percent < rateMin) or (rateMax and percent > rateMax) then return false end
 		end
-		if sellFilter and sellMethodOf(row) ~= sellFilter then return false end
+		if sellFilter and not ns.SellFilter.Matches(sellFilter, sellMethodOf(row)) then return false end
 		return true
 	end
 	for _, row in ipairs(rows) do
@@ -1273,7 +1285,7 @@ local function filtersOn()
 	if ns.db.recipesProfitable then count = count + 1 end
 	if ns.db.recipesMinNet then count = count + 1 end
 	if ns.Prices.HasSaleRate() and (ns.db.recipesRateMin or ns.db.recipesRateMax) then count = count + 1 end
-	if ns.db.recipesSellTo then count = count + 1 end
+	if ns.SellFilter and ns.SellFilter.IsActive(ns.db.recipesSellTo) then count = count + 1 end
 	return count
 end
 
@@ -1287,13 +1299,27 @@ drawFilters = function()
 		rateParts[1]:SetText(ns.Prices.SaleRateSource() == "tsm" and "TSM Sale Rate" or "Your Sale Rate")
 	end
 	for _, part in ipairs(rateParts) do part:SetShown(rated) end
-	if sellLabel and sellDropdown then
+	if sellLabel and #sellChecks > 0 then
 		local row = rated and 3 or 2
 		sellLabel:ClearAllPoints()
 		sellLabel:SetPoint("TOPLEFT", FILTERS_PAD, -FILTERS_PAD - row * FILTER_LINE - 5)
-		sellDropdown:ClearAllPoints()
-		sellDropdown:SetPoint("LEFT", filtersBox, "TOPLEFT", FILTER_BOX_X - 4, -FILTERS_PAD - row * FILTER_LINE - 11)
-		if sellDropdown.GenerateMenu then sellDropdown:GenerateMenu() end
+		local deOn = ns.db and ns.db.disenchantFloor == true
+		local prevLabel
+		for _, chk in ipairs(sellChecks) do
+			local shown = (chk.sellKey ~= "disenchant") or deOn
+			chk:SetShown(shown)
+			chk.label:SetShown(shown)
+			if shown then
+				chk:ClearAllPoints()
+				if prevLabel then
+					chk:SetPoint("LEFT", prevLabel, "RIGHT", 10, 0)
+				else
+					chk:SetPoint("LEFT", filtersBox, "TOPLEFT", 72, -FILTERS_PAD - row * FILTER_LINE - 11)
+				end
+				chk:SetChecked(ns.SellFilter.IsChecked(ns.db.recipesSellTo, chk.sellKey))
+				prevLabel = chk.label
+			end
+		end
 	end
 	filtersBox:SetHeight(rated and FILTERS_HEIGHT or FILTERS_HEIGHT - FILTER_LINE)
 end
@@ -1354,7 +1380,9 @@ local function showFilters()
 	netBoxes[3]:SetText(net and tostring(net % 100) or "")
 	rateMinBox:SetText(ns.db.recipesRateMin and tostring(ns.db.recipesRateMin) or "")
 	rateMaxBox:SetText(ns.db.recipesRateMax and tostring(ns.db.recipesRateMax) or "")
-	if sellDropdown and sellDropdown.GenerateMenu then sellDropdown:GenerateMenu() end
+	for _, chk in ipairs(sellChecks) do
+		chk:SetChecked(ns.SellFilter.IsChecked(ns.db.recipesSellTo, chk.sellKey))
+	end
 end
 
 -- The box's first two lines: Only profitable, and the lowest net profit in gold,
@@ -1419,27 +1447,37 @@ local function createRateFilters()
 	rateParts = { rateLabel, rateMinBox, toText, rateMaxBox, percentText }
 end
 
-local function sellFilterMenu(_, root)
-	for _, choice in ipairs({
-		{ false, "Any" },
-		{ "ah", "Auction House" },
-		{ "vendor", "Vendor" },
-		{ "disenchant", "Disenchant" },
-	}) do
-		local mode, label = choice[1], choice[2]
-		root:CreateRadio(label, function() return (ns.db.recipesSellTo or false) == mode end, function()
-			ns.db.recipesSellTo = mode
-			drawFilters()
-			AllRecipesWindow.Render()
-		end)
-	end
-end
+local SELL_CHECK_SPECS = {
+	{ key = "ah", text = "AH", title = "Auction House",
+		tip = "Show recipes where Craftonomics recommends selling on the auction house." },
+	{ key = "vendor", text = "Vendor", title = "Vendor",
+		tip = "Show recipes where Craftonomics recommends selling to a vendor." },
+	{ key = "disenchant", text = "Disenchant", title = "Disenchant",
+		tip = "Show recipes where Craftonomics recommends disenchanting the crafted item." },
+}
 
 local function createSellFilter()
 	sellLabel = filterText("Sell to")
-	sellDropdown = CreateFrame("DropdownButton", nil, filtersBox, "WowStyle1DropdownTemplate")
-	sellDropdown:SetWidth(148)
-	sellDropdown:SetupMenu(sellFilterMenu)
+	sellChecks = {}
+	for _, spec in ipairs(SELL_CHECK_SPECS) do
+		local chk = CreateFrame("CheckButton", nil, filtersBox, "UICheckButtonTemplate")
+		chk:SetSize(CHECK_SIZE, CHECK_SIZE)
+		chk.sellKey = spec.key
+		local label = filterText(spec.text)
+		label:SetPoint("LEFT", chk, "RIGHT", 2, 0)
+		chk.label = label
+		chk:SetHitRectInsets(0, -(label:GetStringWidth() + 2), 0, 0)
+		chk:SetScript("OnClick", function()
+			ns.db.recipesSellTo = ns.SellFilter.Toggle(ns.db.recipesSellTo, spec.key) or false
+			drawFilters()
+			AllRecipesWindow.Render()
+		end)
+		chk.tipTitle = spec.title
+		chk.tipText = spec.tip
+		chk:SetScript("OnEnter", showFilterTip)
+		chk:SetScript("OnLeave", GameTooltip_Hide)
+		sellChecks[#sellChecks + 1] = chk
+	end
 end
 
 -- The Filters button right of the search box, and the box it opens under it:

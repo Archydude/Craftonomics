@@ -225,7 +225,7 @@ local function disposalIcon(row)
 		local v = ns.Prices.VendorSell(link, out.itemID)
 		if v and v > 0 then best, bestVal = "vendor", v * made end
 	end
-	if (not ns.db or ns.db.disenchant ~= false) and link and ns.Prices and ns.Prices.Disenchant
+	if ns.db and ns.db.disenchantFloor == true and link and ns.Prices and ns.Prices.Disenchant
 		and (not isBindOnPickup(link, out.itemID) or knowsDisenchant()) then
 		local each = ns.Prices.Disenchant(link)
 		if each and each > 0 and (each * made) > (bestVal or 0) then return DISENCHANT_ICON end
@@ -563,8 +563,7 @@ returnFilterActive = function()
 end
 
 local function normalizeVendorMode(mode)
-	if mode == "vendor" or mode == "ah" or mode == "disenchant" then return mode end
-	return nil
+	return ns.SellFilter and ns.SellFilter.Normalize(mode) or nil
 end
 
 local function vendorMode(profID)
@@ -610,11 +609,7 @@ local function returnMenuLabel()
 end
 
 local function vendorMenuLabel()
-	local mode = vendorMode()
-	if mode == "vendor" then return "Sell to (Vendor)" end
-	if mode == "ah" then return "Sell to (Auction House)" end
-	if mode == "disenchant" then return "Sell to (Disenchant)" end
-	return "Sell to"
+	return ns.SellFilter and ns.SellFilter.Label(vendorMode()) or "Sell to"
 end
 
 local function recipeSaleRate(recipeID, info)
@@ -675,32 +670,42 @@ local function passesReturnFilter(info, lo, hi)
 	return true
 end
 
-local function passesVendorFilter(info, mode)
+local function rowSellMethod(row)
+	if not row then return nil end
+	local deOn = ns.db and ns.db.disenchantFloor == true
+	if row.disposal and row.disposal.method then
+		if row.disposal.method ~= "disenchant" or deOn then return row.disposal.method end
+	end
+	local saleInfo = row.saleInfo
+	if saleInfo and saleInfo.soldToDisenchant and deOn then return "disenchant" end
+	if deOn then
+		local out = row.output
+		local link = out and (out.link or (out.itemID and ("item:" .. out.itemID)))
+		local each = link and ns.Prices and ns.Prices.Disenchant and ns.Prices.Disenchant(link)
+		if each and each > 0 then
+			local schem = row.entry and row.entry.schematic
+			local made = schem and (((schem.quantityMin or 1) + (schem.quantityMax or 1)) / 2) or 1
+			local selling = row.sale
+			if selling == nil then
+				local vendorUnit = ns.Prices.VendorSell and ns.Prices.VendorSell(link, out and out.itemID)
+				selling = vendorUnit and (vendorUnit * made) or 0
+			end
+			if (each * made) > selling then return "disenchant" end
+		end
+	end
+	if not saleInfo then return nil end
+	if saleInfo.soldToVendor then return "vendor" end
+	return "ah"
+end
+
+local function passesVendorFilter(info, sellFilter)
 	local row = rowFor(info)
 	if not row then
 		if info and info.learned ~= false then scanSoon(info.recipeID) end
 		return false
 	end
-	if mode == "disenchant" then
-		local out = row.output
-		local link = out and (out.link or (out.itemID and ("item:" .. out.itemID)))
-		local each = link and ns.Prices and ns.Prices.Disenchant and ns.Prices.Disenchant(link)
-		if not (each and each > 0) then return false end
-		local schem = row.entry and row.entry.schematic
-		local made = schem and (((schem.quantityMin or 1) + (schem.quantityMax or 1)) / 2) or 1
-		local deValue = each * made
-		local selling = row.sale
-		if selling == nil then
-			local vendorUnit = ns.Prices.VendorSell and ns.Prices.VendorSell(link, out and out.itemID)
-			selling = vendorUnit and (vendorUnit * made) or 0
-		end
-		return deValue > selling
-	end
-	local saleInfo = row.saleInfo
-	if not saleInfo then return false end
-	if mode == "vendor" then return saleInfo.soldToVendor == true end
-	if mode == "ah" then return not saleInfo.soldToVendor end
-	return true
+	if not ns.SellFilter then return true end
+	return ns.SellFilter.Matches(sellFilter, rowSellMethod(row))
 end
 
 local function passesFilters(recipeInfo, rateLo, rateHi, retLo, retHi, sellTo)
@@ -1003,14 +1008,28 @@ local function hookFilterMenu()
 		if clearRetBtn and clearRetBtn.SetEnabled then clearRetBtn:SetEnabled(returnFilterActive()) end
 		local sellSub = rootDescription:CreateButton(vendorMenuLabel())
 		sellSub:CreateTitle("Recommended sale")
-		local function addSellOption(label, mode, tip)
+		local vendorTip = "Show recipes where selling to a vendor beats selling on the auction house after fees."
+		if ns.db and ns.db.vendorFloor == false then
+			vendorTip = vendorTip .. "\n\nNote: Vendor sell floor is currently off in Craftonomics settings, so no recipes are recommended for vendoring."
+		end
+		local sellTips = {
+			ah = "Show recipes where selling on the auction house after fees pays the most.",
+			vendor = vendorTip,
+			disenchant = "Show recipes where disenchanting the crafted item pays more on average than selling it on the auction house or to a vendor.",
+		}
+		for _, m in ipairs(ns.SellFilter.Available()) do
+			local key, label, tip = m.key, m.label, sellTips[m.key]
 			local opt
-			if sellSub.CreateRadio then
-				opt = sellSub:CreateRadio(label, function() return vendorMode() == mode end, function()
-					applyVendorFilter(mode)
+			if sellSub.CreateCheckbox then
+				opt = sellSub:CreateCheckbox(label, function()
+					return ns.SellFilter.IsChecked(vendorMode(), key)
+				end, function()
+					applyVendorFilter(ns.SellFilter.Toggle(vendorMode(), key))
 				end)
 			else
-				opt = sellSub:CreateButton(label, function() applyVendorFilter(mode) end)
+				opt = sellSub:CreateButton(label, function()
+					applyVendorFilter(ns.SellFilter.Toggle(vendorMode(), key))
+				end)
 			end
 			if opt and tip and opt.SetTooltip then
 				opt:SetTooltip(function(tooltip)
@@ -1019,14 +1038,33 @@ local function hookFilterMenu()
 				end)
 			end
 		end
-		addSellOption("Any", nil, "Show all recipes regardless of whether Craftonomics recommends selling to a vendor, on the auction house, or disenchanting.")
-		local vendorTip = "Show only recipes where selling to a vendor beats selling on the auction house after fees (independent of Enchanting)."
-		if ns.db and ns.db.vendorFloor == false then
-			vendorTip = vendorTip .. "\n\nNote: Vendor sell floor is currently off in Craftonomics settings, so no recipes are recommended for vendoring."
+		sellSub:CreateDivider()
+		local showAllSell = sellSub:CreateButton("Show all", function()
+			applyVendorFilter(nil)
+			return MenuResponse and MenuResponse.Refresh
+		end)
+		if showAllSell and showAllSell.SetEnabled then showAllSell:SetEnabled(vendorFilterActive()) end
+		if rootDescription.CreateCheckbox then
+			local deChk = rootDescription:CreateCheckbox("Use disenchant value", function()
+				return ns.db and ns.db.disenchantFloor == true
+			end, function()
+				local nextVal = not (ns.db and ns.db.disenchantFloor == true)
+				if ns.Options and ns.Options.Set then
+					ns.Options.Set("disenchantFloor", nextVal)
+				elseif ns.db then
+					ns.db.disenchantFloor = nextVal
+					RecipeProfit.RefreshFilter()
+					RecipeProfit.Refresh()
+				end
+				return MenuResponse and MenuResponse.Close
+			end)
+			if deChk and deChk.SetTooltip then
+				deChk:SetTooltip(function(tooltip)
+					GameTooltip_SetTitle(tooltip, "Use disenchant value as sale price")
+					GameTooltip_AddNormalLine(tooltip, "Use the average disenchant value (from TSM or Auctionator) as the sale price when disenchanting beats the auction house (after fees) and vendor price, and recommend Disenchant.")
+				end)
+			end
 		end
-		addSellOption("Vendor", "vendor", vendorTip)
-		addSellOption("Auction House", "ah", "Show only recipes where selling on the auction house after fees beats selling to a vendor (independent of Enchanting).")
-		addSellOption("Disenchant", "disenchant", "Show only recipes where disenchanting the crafted item pays more on average than selling it on the auction house or to a vendor (Disenchant advantage; requires Enchanting plus TSM or Auctionator data).")
 	end)
 end
 
@@ -1052,6 +1090,15 @@ end
 
 function RecipeProfit.VendorFilter(profID)
 	return vendorMode(profID)
+end
+
+function RecipeProfit.RefreshFilter()
+	if ns.db and ns.db.listVendorByProf then
+		for profID, raw in pairs(ns.db.listVendorByProf) do
+			ns.db.listVendorByProf[profID] = normalizeVendorMode(raw)
+		end
+	end
+	refreshFilterState()
 end
 
 local function onBestCraftsChanged()

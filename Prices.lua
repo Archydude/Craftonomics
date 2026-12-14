@@ -777,16 +777,49 @@ end
 -- Net proceeds for `made` items given per-unit `unitAHPrice`:
 -- for Bind on Pickup items (`isBoP` or detected via item bind type), always uses
 -- the vendor sell price with 0 AH fees since they cannot be listed on the AH.
+-- Whether disenchant value may be used as a craft's sale price for this item.
+-- Opt-in via `ns.db.disenchantFloor` (off by default); BoP items additionally
+-- require the current character to know Disenchant.
+local function disenchantProceedsFor(link, itemID, made, bop)
+	if not (ns.db and ns.db.disenchantFloor == true and link and Prices.Disenchant) then return nil end
+	if bop then
+		local knows = ns.CraftMetrics and ns.CraftMetrics.KnowsDisenchant and ns.CraftMetrics.KnowsDisenchant()
+		if not knows then return nil end
+	end
+	local each = Prices.Disenchant(link)
+	if each and each > 0 then return each * made end
+end
+
+-- Net gold proceeds from crafting `made` of an item.
+-- For Bind on Pickup items, uses the vendor sell price (or disenchant value when
+-- disenchantFloor is enabled and the character knows Disenchant) with 0 AH fees.
 -- For tradeable items, subtracts the 5% AH cut (when enabled) and expected AH
--- deposit (when enabled), then floors at vendor sell price when vendorFloor is on
--- and vendor > AH net. Returns `nil` when unpriced.
+-- deposit (when enabled), then floors at vendor sell price (when vendorFloor is
+-- on) and disenchant value (when disenchantFloor is on). Returns `nil` when unpriced.
 function Prices.NetProceeds(link, itemID, unitAHPrice, made, isBoP)
 	made = made or 1
 	local bop = isBoP == true or Prices.IsBindOnPickup(link, itemID)
+	local deProceeds = disenchantProceedsFor(link, itemID, made, bop)
 	if bop then
 		local vendorUnit = Prices.VendorSell(link, itemID)
-		if not (vendorUnit and vendorUnit > 0) then return nil end
-		local vendorProceeds = vendorUnit * made
+		local vendorProceeds = (vendorUnit and vendorUnit > 0) and (vendorUnit * made) or nil
+		if deProceeds and deProceeds > (vendorProceeds or 0) then
+			return deProceeds, {
+				gross = deProceeds,
+				ahCut = 0,
+				expectedDeposit = 0,
+				ahNet = nil,
+				rawAhCut = 0,
+				rawExpectedDeposit = 0,
+				vendorProceeds = vendorProceeds,
+				disenchantProceeds = deProceeds,
+				soldToVendor = false,
+				soldToDisenchant = true,
+				bop = true,
+				net = deProceeds,
+			}
+		end
+		if not vendorProceeds then return nil end
 		return vendorProceeds, {
 			gross = vendorProceeds,
 			ahCut = 0,
@@ -795,12 +828,35 @@ function Prices.NetProceeds(link, itemID, unitAHPrice, made, isBoP)
 			rawAhCut = 0,
 			rawExpectedDeposit = 0,
 			vendorProceeds = vendorProceeds,
+			disenchantProceeds = deProceeds,
 			soldToVendor = true,
+			soldToDisenchant = false,
 			bop = true,
 			net = vendorProceeds,
 		}
 	end
-	if not (unitAHPrice and unitAHPrice > 0) then return nil end
+	local vendorUnit = (not ns.db or ns.db.vendorFloor ~= false) and Prices.VendorSell(link, itemID) or nil
+	local vendorProceeds = (vendorUnit and vendorUnit > 0) and (vendorUnit * made) or nil
+	if not (unitAHPrice and unitAHPrice > 0) then
+		if deProceeds and deProceeds > 0 then
+			local soldToVendor = vendorProceeds ~= nil and vendorProceeds > deProceeds
+			local net = soldToVendor and vendorProceeds or deProceeds
+			return net, {
+				gross = net,
+				ahCut = 0,
+				expectedDeposit = 0,
+				ahNet = nil,
+				rawAhCut = 0,
+				rawExpectedDeposit = 0,
+				vendorProceeds = vendorProceeds,
+				disenchantProceeds = deProceeds,
+				soldToVendor = soldToVendor,
+				soldToDisenchant = not soldToVendor,
+				net = net,
+			}
+		end
+		return nil
+	end
 	local gross = unitAHPrice * made
 	local ahCut = (ns.db and ns.db.ahCut) and (gross * (ns.AH_CUT or 0.05)) or 0
 	local expectedDeposit, saleRate, rateFrom, duration, rateSold, rateTotal = 0, nil, nil, nil, nil, nil
@@ -811,19 +867,21 @@ function Prices.NetProceeds(link, itemID, unitAHPrice, made, isBoP)
 		end
 	end
 	local ahNet = gross - ahCut - expectedDeposit
-	local vendorUnit = (not ns.db or ns.db.vendorFloor ~= false) and Prices.VendorSell(link, itemID) or nil
-	local vendorProceeds = vendorUnit and (vendorUnit * made) or nil
-	local soldToVendor = vendorProceeds ~= nil and vendorProceeds > ahNet
-	local net = soldToVendor and vendorProceeds or ahNet
+	local soldToDisenchant = deProceeds ~= nil and deProceeds > ahNet and (not vendorProceeds or deProceeds > vendorProceeds)
+	local soldToVendor = (not soldToDisenchant) and vendorProceeds ~= nil and vendorProceeds > ahNet
+	local net = soldToDisenchant and deProceeds or (soldToVendor and vendorProceeds or ahNet)
+	local noAHFees = soldToDisenchant or soldToVendor
 	local details = {
 		gross = gross,
-		ahCut = soldToVendor and 0 or ahCut,
-		expectedDeposit = soldToVendor and 0 or expectedDeposit,
+		ahCut = noAHFees and 0 or ahCut,
+		expectedDeposit = noAHFees and 0 or expectedDeposit,
 		ahNet = ahNet,
 		rawAhCut = ahCut,
 		rawExpectedDeposit = expectedDeposit,
 		vendorProceeds = vendorProceeds,
+		disenchantProceeds = deProceeds,
 		soldToVendor = soldToVendor,
+		soldToDisenchant = soldToDisenchant,
 		net = net,
 		saleRate = saleRate,
 		rateFrom = rateFrom,
