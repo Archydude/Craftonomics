@@ -67,17 +67,20 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.43.0.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.43.1.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.43.0
+Craftonomics 5.43.1
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.43.1
+- **Fixed immediate Auction House purchase check-off for Auctionator shopping lists:** buying items on the Auction House now updates Auctionator shopping lists in-place via `AlterShoppingListItem` / `DeleteShoppingListItem` (without deleting/recreating the list or closing Auctionator's Buy screen), checks off the currently expanded Auctionator list first (including Auctionator's temporary Reagent Search lists while leaving quantity-less watchlists untouched), tracks temporary Auctionator lists created by `Search AH` (with Retail reagent quality tiers), supports cross-character / bank-alt shopping with shared mail credits, and catches non-commodity `PlaceBid` buyouts reliably via cached `ITEM_SEARCH_RESULTS_UPDATED` results and `AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION`.
+
 5.43.0
 - **Anti-spike pricing for Auctionator & Craftonomics scan users (`Scan price for crafted items`):** added a new dropdown under **Options → Craftonomics → Prices** to price crafted items by **Lowest buyout (default)**, **14-day market value** (median-outlier-trimmed scan history), or **Lower of market and lowest** (caps temporary market spikes while still respecting price drops; falls back to lowest buyout when fewer than 2 days of scan history exist).
 - **TSM Recent market value (`dbrecent`):** added **Recent market value** (`dbrecent`) to TSM's material and crafted-item price choices under **Options → Craftonomics → Prices**.

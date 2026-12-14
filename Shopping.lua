@@ -127,12 +127,12 @@ local function termKey(term)
 	return format("%s|%s|%s", term.searchString:lower(), tostring(term.tier), tostring(term.isExact))
 end
 
--- The lines of a shopping list, and the ones Auctionator could read by termKey.
--- The API only makes whole lists, so changing one means reading it, changing the
--- lines and writing it back (writeList).
+-- The lines of a shopping list, the ones Auctionator could read by termKey,
+-- and whether Auctionator reported that the list exists.
 local function readList(api, listName)
+	local raw = call(api.GetShoppingListItems, listName)
 	local lines, byKey = {}, {}
-	for _, searchString in ipairs(call(api.GetShoppingListItems, listName) or {}) do
+	for _, searchString in ipairs(raw or {}) do
 		local line = { text = searchString }
 		local term = call(api.ConvertFromSearchString, searchString)
 		if type(term) == "table" and type(term.searchString) == "string" then
@@ -141,7 +141,7 @@ local function readList(api, listName)
 		end
 		lines[#lines + 1] = line
 	end
-	return lines, byKey
+	return lines, byKey, raw ~= nil
 end
 
 -- Writes the lines back, leaving out the ones marked gone. A line whose amount
@@ -178,10 +178,36 @@ local function addToList(api, items, listName)
 	return writeList(api, listName, lines)
 end
 
--- The list line for an item ({ name, tier }), or nil.
+-- The list line for an item ({ name, tier, isExact? }), or nil.
 local function lineFor(byKey, item)
+	if item.isExact ~= nil then
+		local line = byKey[termKey({ searchString = item.name, isExact = item.isExact, tier = item.tier })]
+		if line and not line.gone then return line end
+		return nil
+	end
 	local line = byKey[termKey({ searchString = item.name, isExact = true, tier = item.tier })]
 	if line and not line.gone then return line end
+	line = byKey[termKey({ searchString = item.name, isExact = false, tier = item.tier })]
+	if line and not line.gone then return line end
+end
+
+-- Mutates an Auctionator shopping list in-place using AlterShoppingListItem /
+-- DeleteShoppingListItem so Auctionator's buy frame stays open and temporary
+-- lists remain temporary. Returns whether every op succeeded.
+local function applyInPlaceOps(api, listName, ops)
+	if not (api.DeleteShoppingListItem and api.AlterShoppingListItem) then return false end
+	for _, op in ipairs(ops) do
+		if op.delete then
+			local ok = pcall(api.DeleteShoppingListItem, ADDON_NAME, listName, op.oldText)
+			if not ok then return false end
+		else
+			local newText = call(api.ConvertToSearchString, op.term)
+			if not newText then return false end
+			local ok = pcall(api.AlterShoppingListItem, ADDON_NAME, listName, op.oldText, newText)
+			if not ok then return false end
+		end
+	end
+	return true
 end
 
 -- Takes { { name, tier, qty, link, itemID } ... } off the shopping list, lowering
@@ -190,24 +216,27 @@ end
 -- left, or nil when Auctionator couldn't update the list.
 local function removeFromList(api, items, listName)
 	local lines, byKey = readList(api, listName)
-	local removed, left = {}, #lines
+	local removed, ops, left = {}, {}, #lines
 	for _, item in ipairs(items) do
 		local line = lineFor(byKey, item)
 		if line then
+			local oldText = line.text
 			local have = line.term.quantity
 			if not have or have <= item.qty then
 				line.gone = true
 				left = left - 1
+				ops[#ops + 1] = { delete = true, oldText = oldText }
 				removed[#removed + 1] = { link = item.link, qty = have or item.qty, itemID = item.itemID, gone = true }
 			else
 				line.term.quantity = have - item.qty
 				line.text = nil -- rebuilt with the new amount
+				ops[#ops + 1] = { delete = false, oldText = oldText, term = line.term }
 				removed[#removed + 1] = { link = item.link, qty = item.qty, itemID = item.itemID }
 			end
 		end
 	end
 	if #removed == 0 then return removed, left end
-	if not writeList(api, listName, lines) then return end
+	if not applyInPlaceOps(api, listName, ops) and not writeList(api, listName, lines) then return end
 	return removed, left
 end
 
@@ -520,11 +549,15 @@ end
 
 local listOutputs = {} -- listName -> { [itemID] = true } for recipe output items
 local activeTempList
+local activeAuctionatorTempList
+local activeAuctionatorTempItems
 local MAIL_CREDIT_TTL = 7 * 86400 -- prune uncollected mail credits after 7 days
 local MAIL_GRACE_SECONDS = 2
 local atMailbox, mailboxUntil = false, 0
 local pendingCommodity
 local pendingBids = {}
+local pendingBuyouts = {}
+local itemSearchAuctions = {}
 
 local function inMailboxWindow()
 	return atMailbox or GetTime() <= mailboxUntil
@@ -540,10 +573,18 @@ local function mailCreditStore()
 	return store
 end
 
-local function pruneMailCredits()
-	local store = CraftonomicsCharDB and CraftonomicsCharDB.shoppingMailCredit
+local function sharedMailCreditStore()
+	if not ns.db then return nil end
+	local store = ns.db.shoppingMailCredit
+	if type(store) ~= "table" then
+		store = {}
+		ns.db.shoppingMailCredit = store
+	end
+	return store
+end
+
+local function pruneMailCreditMap(store, cutoff)
 	if type(store) ~= "table" then return end
-	local cutoff = time() - MAIL_CREDIT_TTL
 	for itemID, entry in pairs(store) do
 		if type(entry) ~= "table" or (entry.qty or 0) <= 0 or (entry.at or 0) < cutoff then
 			store[itemID] = nil
@@ -551,9 +592,22 @@ local function pruneMailCredits()
 	end
 end
 
-local function addMailCredit(itemID, qty)
-	if not (itemID and qty and qty > 0) then return end
-	local store = mailCreditStore()
+local function pruneMailCredits()
+	local cutoff = time() - MAIL_CREDIT_TTL
+	pruneMailCreditMap(CraftonomicsCharDB and CraftonomicsCharDB.shoppingMailCredit, cutoff)
+	local shared = ns.db and ns.db.shoppingMailCredit
+	if type(shared) == "table" then
+		for listName, listStore in pairs(shared) do
+			pruneMailCreditMap(listStore, cutoff)
+			if type(listStore) ~= "table" or not next(listStore) then
+				shared[listName] = nil
+			end
+		end
+	end
+end
+
+local function addCreditToMap(store, itemID, qty)
+	if not (store and itemID and qty and qty > 0) then return end
 	local entry = store[itemID]
 	if type(entry) ~= "table" then
 		store[itemID] = { qty = qty, at = time() }
@@ -563,15 +617,42 @@ local function addMailCredit(itemID, qty)
 	end
 end
 
-local function consumeMailCredit(itemID, delta)
-	if not (itemID and delta and delta > 0) then return delta end
-	local store = CraftonomicsCharDB and CraftonomicsCharDB.shoppingMailCredit
-	local entry = type(store) == "table" and store[itemID]
+local function addMailCredit(itemID, qty, listName, isMine)
+	if not (itemID and qty and qty > 0) then return end
+	addCreditToMap(mailCreditStore(), itemID, qty)
+	if listName and not isMine then
+		local shared = sharedMailCreditStore()
+		if shared then
+			shared[listName] = shared[listName] or {}
+			addCreditToMap(shared[listName], itemID, qty)
+		end
+	end
+end
+
+local function consumeCreditFromMap(store, itemID, delta)
+	if not (type(store) == "table" and itemID and delta and delta > 0) then return delta end
+	local entry = store[itemID]
 	if type(entry) ~= "table" or (entry.qty or 0) <= 0 then return delta end
 	local used = math.min(delta, entry.qty)
 	entry.qty = entry.qty - used
 	if entry.qty <= 0 then store[itemID] = nil end
 	return delta - used
+end
+
+local function consumeMailCredit(itemID, delta, lists)
+	if not (itemID and delta and delta > 0) then return delta end
+	delta = consumeCreditFromMap(CraftonomicsCharDB and CraftonomicsCharDB.shoppingMailCredit, itemID, delta)
+	if delta > 0 and lists and ns.db and type(ns.db.shoppingMailCredit) == "table" then
+		for _, listName in ipairs(lists) do
+			local listStore = ns.db.shoppingMailCredit[listName]
+			if listStore then
+				delta = consumeCreditFromMap(listStore, itemID, delta)
+				if not next(listStore) then ns.db.shoppingMailCredit[listName] = nil end
+				if delta <= 0 then break end
+			end
+		end
+	end
+	return delta
 end
 
 -- Empties one of Craftonomics' own lists: the Clear button beside its name.
@@ -612,10 +693,35 @@ local function myLists()
 	return names
 end
 
--- Takes what you got (itemID -> amount) off one list. Uses up `gained`, so an item
--- on two lists isn't checked off twice. Entries whose line is gone are forgotten.
-local function checkOffList(api, listName, tracked, gained)
-	local _, byKey = readList(api, listName)
+-- The Auctionator shopping list currently expanded in Auctionator's Shopping tab, or nil.
+local function expandedAuctionatorList()
+	local frame = _G.AuctionatorShoppingFrame
+	local container = frame and frame.ListsContainer
+	if not (frame and frame:IsVisible() and container and container.GetExpandedList) then return nil end
+	local ok, list = pcall(container.GetExpandedList, container)
+	if ok and list and list.GetName then
+		local nameOK, name = pcall(list.GetName, list)
+		if nameOK and type(name) == "string" and name ~= "" then return name end
+	end
+end
+
+-- Whether Auctionator's ListManager is initialized and confirms `listName` is gone.
+local function auctionatorConfirmsMissing(listName)
+	local manager = Auctionator and Auctionator.Shopping and Auctionator.Shopping.ListManager
+	if not (manager and manager.GetIndexForName) then return false end
+	local ok, idx = pcall(manager.GetIndexForName, manager, listName)
+	return ok and idx == nil
+end
+
+-- Takes what you got (itemID -> amount) off one Auctionator list. Uses up
+-- `gained`, so an item on two lists isn't checked off twice. Entries whose line
+-- is gone are forgotten once Auctionator confirms the list is readable.
+local function checkOffList(api, listName, tracked, gained, isTemp)
+	local _, byKey, exists = readList(api, listName)
+	if not exists then
+		if not isTemp and auctionatorConfirmsMissing(listName) then forgetList(listName) end
+		return
+	end
 	local items = {}
 	for itemID, info in pairs(tracked) do
 		if not lineFor(byKey, info) then
@@ -625,7 +731,7 @@ local function checkOffList(api, listName, tracked, gained)
 			items[#items + 1] = { itemID = itemID, name = info.name, tier = info.tier, qty = gained[itemID], link = link or info.name }
 		end
 	end
-	if not next(tracked) then forgetList(listName) end
+	if not isTemp and not next(tracked) then forgetList(listName) end
 	if #items == 0 then return end
 	local removed, left = removeFromList(api, items, listName)
 	if not removed or #removed == 0 then return end
@@ -633,7 +739,47 @@ local function checkOffList(api, listName, tracked, gained)
 		gained[item.itemID] = gained[item.itemID] - item.qty
 		if item.gone then tracked[item.itemID] = nil end
 	end
-	if not next(tracked) then forgetList(listName) end
+	if not isTemp and not next(tracked) then forgetList(listName) end
+	notifyQueue()
+	say(format("Checked off Auctionator's \"%s\" shopping list: %s.%s", listName, itemList(removed),
+		left == 0 and " That's everything on it." or ""))
+end
+
+-- Checks off a matching line with an explicit purchase quantity on the
+-- currently expanded Auctionator shopping list (e.g. Auctionator's own Reagent
+-- Search list or an older list whose tracked metadata was cleared). Watchlist
+-- lines with no quantity are never modified.
+local function checkOffExpandedAuctionator(api, listName, itemID, gained)
+	if not (api and listName and itemID and (gained[itemID] or 0) > 0) then return end
+	if Shopping.IsOutput(listName, itemID) then return end
+	local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID)
+	local infoName, link = C_Item and C_Item.GetItemInfo and C_Item.GetItemInfo(itemID)
+	name = name or infoName
+	if not name or name == "" then return end
+	local tier = C_TradeSkillUI and C_TradeSkillUI.GetItemReagentQualityByItemInfo
+		and C_TradeSkillUI.GetItemReagentQualityByItemInfo(itemID)
+	local tierVal = tier and tier > 0 and tier or nil
+	local _, byKey, exists = readList(api, listName)
+	if not exists then return end
+	local line = lineFor(byKey, { name = name, tier = tierVal })
+	if not line and tierVal ~= nil then
+		line = lineFor(byKey, { name = name, tier = nil })
+	end
+	if not (line and line.term and line.term.quantity and line.term.quantity > 0) then return end
+	local removed, left = removeFromList(api, {
+		{
+			itemID = itemID,
+			name = line.term.searchString,
+			tier = line.term.tier,
+			isExact = line.term.isExact,
+			qty = gained[itemID],
+			link = link or name,
+		},
+	}, listName)
+	if not removed or #removed == 0 then return end
+	for _, item in ipairs(removed) do
+		gained[item.itemID] = gained[item.itemID] - item.qty
+	end
 	notifyQueue()
 	say(format("Checked off Auctionator's \"%s\" shopping list: %s.%s", listName, itemList(removed),
 		left == 0 and " That's everything on it." or ""))
@@ -655,13 +801,21 @@ local function checkOffOwn(listName, gained)
 		left == 0 and " That's everything on it." or ""))
 end
 
+local function appendUnique(lists, seen, name)
+	if name and not seen[name] then
+		seen[name] = true
+		lists[#lists + 1] = name
+	end
+end
+
 local function checkOffLists(lists)
+	local seen = {}
+	for _, name in ipairs(lists) do seen[name] = true end
 	if activeTempList and ns.db and ns.db.ownLists and ns.db.ownLists[activeTempList] then
-		local seen = false
-		for _, name in ipairs(lists) do
-			if name == activeTempList then seen = true break end
-		end
-		if not seen then lists[#lists + 1] = activeTempList end
+		appendUnique(lists, seen, activeTempList)
+	end
+	if activeAuctionatorTempList and activeAuctionatorTempItems and next(activeAuctionatorTempItems) then
+		appendUnique(lists, seen, activeAuctionatorTempList)
 	end
 	return lists
 end
@@ -669,12 +823,19 @@ end
 local function applyGained(api, lists, gained)
 	for _, listName in ipairs(lists) do
 		checkOffOwn(listName, gained)
-		local tracked = api and ns.db.listItems[listName]
-		if tracked then checkOffList(api, listName, tracked, gained) end
+		if api then
+			local tracked = ns.db.listItems[listName]
+			if tracked then checkOffList(api, listName, tracked, gained) end
+			if listName == activeAuctionatorTempList and activeAuctionatorTempItems and next(activeAuctionatorTempItems) then
+				checkOffList(api, listName, activeAuctionatorTempItems, gained, true)
+			end
+		end
 	end
 end
 
 -- Checks off what you just bought on the auction house (when checkOffWhen == "buy").
+-- Checks the currently expanded Auctionator list first, then this character's
+-- lists, then any other character's tracked lists (for bank-alt shopping).
 -- Credits the checked-off quantity against future mailbox looting so taking the
 -- same items from the mailbox later never checks them off twice.
 local function checkOffPurchased(itemID, qty)
@@ -682,12 +843,52 @@ local function checkOffPurchased(itemID, qty)
 	if not (ns.db and ns.db.checkOff) then return end
 	if (ns.db.checkOffWhen or "buy") ~= "buy" then return end
 	local api = auctionatorAPI()
-	local lists = checkOffLists(myLists())
+	local expandedName = api and expandedAuctionatorList()
+	local mine = checkOffLists(myLists())
+	local isMine = {}
+	for _, name in ipairs(mine) do isMine[name] = true end
+
+	local lists, seen = {}, {}
+	if expandedName then appendUnique(lists, seen, expandedName) end
+	for _, name in ipairs(mine) do appendUnique(lists, seen, name) end
+
+	local extras = {}
+	for name in pairs(ns.db.ownLists or {}) do
+		if not seen[name] then extras[#extras + 1] = name end
+	end
+	for name in pairs(ns.db.listItems or {}) do
+		if not seen[name] then extras[#extras + 1] = name end
+	end
+	table.sort(extras)
+	for _, name in ipairs(extras) do appendUnique(lists, seen, name) end
+
+	local preferAuctionator = expandedName ~= nil or Shopping.ListTarget() == "auctionator"
 	local gained = { [itemID] = qty }
-	applyGained(api, lists, gained)
-	local checkedQty = qty - (gained[itemID] or 0)
-	if checkedQty > 0 then
-		addMailCredit(itemID, checkedQty)
+	local function checkAuctionatorFor(listName)
+		if not (api and (gained[itemID] or 0) > 0) then return end
+		local tracked = ns.db.listItems[listName]
+		if tracked then checkOffList(api, listName, tracked, gained) end
+		if listName == activeAuctionatorTempList and activeAuctionatorTempItems and next(activeAuctionatorTempItems) and (gained[itemID] or 0) > 0 then
+			checkOffList(api, listName, activeAuctionatorTempItems, gained, true)
+		end
+		if listName == expandedName and (gained[itemID] or 0) > 0 then
+			checkOffExpandedAuctionator(api, listName, itemID, gained)
+		end
+	end
+	for _, listName in ipairs(lists) do
+		if (gained[itemID] or 0) <= 0 then break end
+		local before = gained[itemID]
+		if preferAuctionator then
+			checkAuctionatorFor(listName)
+			if (gained[itemID] or 0) > 0 then checkOffOwn(listName, gained) end
+		else
+			checkOffOwn(listName, gained)
+			checkAuctionatorFor(listName)
+		end
+		local checkedHere = before - (gained[itemID] or 0)
+		if checkedHere > 0 then
+			addMailCredit(itemID, checkedHere, listName, isMine[listName])
+		end
 	end
 end
 
@@ -710,7 +911,7 @@ local function checkOff(settling)
 		lastCount[itemID] = now
 		local delta = (not settling and before and now > before) and (now - before) or 0
 		if delta > 0 and absorbMail then
-			delta = consumeMailCredit(itemID, delta)
+			delta = consumeMailCredit(itemID, delta, lists)
 		end
 		gained[itemID] = delta
 		anyGained = anyGained or delta > 0
@@ -718,6 +919,9 @@ local function checkOff(settling)
 	for _, listName in ipairs(lists) do
 		for itemID in pairs(ns.db.ownLists[listName] or {}) do count(itemID) end
 		for itemID in pairs(api and ns.db.listItems[listName] or {}) do count(itemID) end
+		if api and listName == activeAuctionatorTempList and activeAuctionatorTempItems then
+			for itemID in pairs(activeAuctionatorTempItems) do count(itemID) end
+		end
 	end
 	if not anyGained then return end
 	applyGained(api, lists, gained)
@@ -845,6 +1049,57 @@ local function moveOldLists()
 	end
 end
 
+local function cacheItemSearchResults(itemKey)
+	if not (itemKey and C_AuctionHouse and C_AuctionHouse.GetNumItemSearchResults and C_AuctionHouse.GetItemSearchResultInfo) then return end
+	local okCount, count = pcall(C_AuctionHouse.GetNumItemSearchResults, itemKey)
+	if not (okCount and count and count > 0) then return end
+	for i = 1, count do
+		local okInfo, info = pcall(C_AuctionHouse.GetItemSearchResultInfo, itemKey, i)
+		if okInfo and info and info.auctionID then
+			local link = info.itemLink
+			local itemID = (link and C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(link))
+				or (info.itemKey and info.itemKey.itemID)
+				or itemKey.itemID
+			if itemID then
+				itemSearchAuctions[info.auctionID] = {
+					itemID = itemID,
+					qty = math.max(tonumber(info.quantity) or 1, 1),
+					buyout = info.buyoutAmount,
+				}
+			end
+		end
+	end
+end
+
+local function dropPendingBuyout(auctionID)
+	if not auctionID then return end
+	for i = #pendingBuyouts, 1, -1 do
+		if pendingBuyouts[i].auctionID == auctionID then
+			table.remove(pendingBuyouts, i)
+		end
+	end
+end
+
+local function popPendingBuyout(itemName)
+	local now = GetTime()
+	for i = #pendingBuyouts, 1, -1 do
+		if (now - (pendingBuyouts[i].at or 0)) > 10 then
+			table.remove(pendingBuyouts, i)
+		end
+	end
+	if #pendingBuyouts == 0 then return nil end
+	if type(itemName) == "string" and itemName ~= "" then
+		local needle = itemName:lower()
+		for i, entry in ipairs(pendingBuyouts) do
+			local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(entry.itemID)
+			if name and name:lower() == needle then
+				return table.remove(pendingBuyouts, i)
+			end
+		end
+	end
+	return table.remove(pendingBuyouts, 1)
+end
+
 if C_AuctionHouse and hooksecurefunc then
 	if C_AuctionHouse.StartCommoditiesPurchase then
 		hooksecurefunc(C_AuctionHouse, "StartCommoditiesPurchase", function(itemID, qty)
@@ -857,14 +1112,29 @@ if C_AuctionHouse and hooksecurefunc then
 		end)
 	end
 	if C_AuctionHouse.PlaceBid then
-		hooksecurefunc(C_AuctionHouse, "PlaceBid", function(auctionID)
+		hooksecurefunc(C_AuctionHouse, "PlaceBid", function(auctionID, amount)
 			if not auctionID then return end
 			local ok, info = pcall(C_AuctionHouse.GetAuctionInfoByID, auctionID)
 			local link = ok and info and info.itemLink
 			local itemID = (link and C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(link))
 				or (ok and info and info.itemKey and info.itemKey.itemID)
-			local qty = math.max(tonumber(ok and info and info.quantity) or 1, 1)
-			if itemID then pendingBids[auctionID] = { itemID = itemID, qty = qty } end
+			local qty = ok and info and tonumber(info.quantity)
+			local buyout = ok and info and info.buyoutAmount
+			local cached = itemSearchAuctions[auctionID]
+			if cached then
+				itemID = itemID or cached.itemID
+				qty = qty or cached.qty
+				buyout = buyout or cached.buyout
+			end
+			qty = math.max(qty or 1, 1)
+			if itemID then
+				local entry = { auctionID = auctionID, itemID = itemID, qty = qty, at = GetTime() }
+				pendingBids[auctionID] = entry
+				if not buyout or not amount or amount >= buyout then
+					dropPendingBuyout(auctionID)
+					pendingBuyouts[#pendingBuyouts + 1] = entry
+				end
+			end
 		end)
 	end
 end
@@ -877,6 +1147,8 @@ counter:RegisterEvent("MAIL_CLOSED")
 counter:RegisterEvent("COMMODITY_PURCHASE_SUCCEEDED")
 counter:RegisterEvent("COMMODITY_PURCHASE_FAILED")
 counter:RegisterEvent("AUCTION_HOUSE_PURCHASE_COMPLETED")
+counter:RegisterEvent("ITEM_SEARCH_RESULTS_UPDATED")
+counter:RegisterEvent("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION")
 counter:SetScript("OnEvent", function(_, event, arg1, arg2)
 	if event == "MAIL_SHOW" then
 		atMailbox = true
@@ -884,6 +1156,9 @@ counter:SetScript("OnEvent", function(_, event, arg1, arg2)
 	elseif event == "MAIL_CLOSED" then
 		atMailbox = false
 		mailboxUntil = GetTime() + MAIL_GRACE_SECONDS
+		return
+	elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
+		cacheItemSearchResults(arg1)
 		return
 	elseif event == "COMMODITY_PURCHASE_SUCCEEDED" then
 		local bought = pendingCommodity
@@ -896,7 +1171,18 @@ counter:SetScript("OnEvent", function(_, event, arg1, arg2)
 	elseif event == "AUCTION_HOUSE_PURCHASE_COMPLETED" then
 		local bid = arg1 and pendingBids[arg1]
 		if arg1 then pendingBids[arg1] = nil end
+		dropPendingBuyout(arg1)
 		if bid then checkOffPurchased(bid.itemID, bid.qty) end
+		return
+	elseif event == "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION" then
+		local wonEnum = Enum and Enum.AuctionHouseNotification and Enum.AuctionHouseNotification.AuctionWon
+		if wonEnum and arg1 == wonEnum then
+			local bought = popPendingBuyout(arg2)
+			if bought then
+				if bought.auctionID then pendingBids[bought.auctionID] = nil end
+				checkOffPurchased(bought.itemID, bought.qty)
+			end
+		end
 		return
 	elseif event == "PLAYER_ENTERING_WORLD" then
 		if arg1 or arg2 then
@@ -1425,15 +1711,28 @@ function Shopping.SearchRecipe(entries, label, onUpdate)
 	local choice = ns.db and ns.db.listAddon
 	local api = Auctionator and Auctionator.API and Auctionator.API.v1
 	if choice ~= "own" and choice ~= "tsm" and api and (api.MultiSearchAdvanced or api.MultiSearchExact) then
-		local terms, names, seenName = {}, {}, {}
+		local terms, names, seenKey, trackedTemp, outputs = {}, {}, {}, {}, {}
 		for _, item in ipairs(filtered) do
 			local clean = cleanSearchName(item.itemID)
 			if clean and clean ~= "" then
-				local low = clean:lower()
-				if not seenName[low] then
-					seenName[low] = true
-					terms[#terms + 1] = { searchString = clean, isExact = true, quantity = item.isOutput and 0 or item.qty }
+				local tier = C_TradeSkillUI and C_TradeSkillUI.GetItemReagentQualityByItemInfo
+					and C_TradeSkillUI.GetItemReagentQualityByItemInfo(item.itemID)
+				local tierVal = tier and tier > 0 and tier or nil
+				local key = clean:lower() .. "|" .. tostring(tierVal)
+				if not seenKey[key] then
+					seenKey[key] = true
+					terms[#terms + 1] = {
+						searchString = clean,
+						isExact = true,
+						tier = tierVal,
+						quantity = item.isOutput and 0 or item.qty,
+					}
 					names[#names + 1] = clean
+					if item.isOutput then
+						outputs[item.itemID] = true
+					else
+						trackedTemp[item.itemID] = { name = clean, tier = tierVal }
+					end
 				end
 			end
 		end
@@ -1444,7 +1743,20 @@ function Shopping.SearchRecipe(entries, label, onUpdate)
 			else
 				ok = pcall(api.MultiSearchExact, searchTitle, names)
 			end
-			if ok then return true, "auctionator" end
+			if ok then
+				local tempSuffix = " (" .. (_G.AUCTIONATOR_L_TEMPORARY_LOWER_CASE or "temporary") .. ")"
+				local tempName = searchTitle .. tempSuffix
+				if activeAuctionatorTempList and activeAuctionatorTempList ~= tempName then
+					listOutputs[activeAuctionatorTempList] = nil
+				end
+				activeAuctionatorTempList = tempName
+				activeAuctionatorTempItems = trackedTemp
+				listOutputs[tempName] = next(outputs) and outputs or nil
+				for itemID in pairs(trackedTemp) do
+					lastCount[itemID] = countForCheckOff(itemID)
+				end
+				return true, "auctionator"
+			end
 		end
 	end
 
@@ -1497,6 +1809,8 @@ tempCleanup:SetScript("OnEvent", function(_, event, isInitialLogin)
 		removed = true
 	end
 	activeTempList = nil
+	activeAuctionatorTempList = nil
+	activeAuctionatorTempItems = nil
 	wipe(listOutputs)
 	for name in pairs(ns.db.ownLists) do
 		if type(name) == "string" and name:sub(-#TEMP_SUFFIX) == TEMP_SUFFIX then

@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.43.0",
+	version = "5.43.1",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.43.1",
+			"|cffffd100Fixed immediate Auction House purchase check-off for Auctionator shopping lists:|r buying items on the Auction House now updates Auctionator shopping lists in-place via |cffffd100AlterShoppingListItem|r / |cffffd100DeleteShoppingListItem|r (without deleting/recreating the list or closing Auctionator's Buy screen), checks off the currently expanded Auctionator list first (including Auctionator's temporary Reagent Search lists while leaving quantity-less watchlists untouched), tracks temporary Auctionator lists created by |cffffd100Search AH|r (with Retail reagent quality tiers), supports cross-character / bank-alt shopping with shared mail credits, and catches non-commodity |cffffd100PlaceBid|r buyouts reliably via cached |cffffd100ITEM_SEARCH_RESULTS_UPDATED|r results and |cffffd100AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION|r.",
+		},
 		{ "5.43.0",
 			"|cffffd100Anti-spike pricing for Auctionator & Craftonomics scan users (|cffffd100Scan price for crafted items|r):|r added a new dropdown under |cffffd100Options → Craftonomics → Prices|r to price crafted items by |cffffd100Lowest buyout (default)|r, |cffffd10014-day market value|r (median-outlier-trimmed scan history), or |cffffd100Lower of market and lowest|r (caps temporary market spikes while still respecting price drops; falls back to lowest buyout when fewer than 2 days of scan history exist).",
 			"|cffffd100TSM Recent market value (|cffffd100dbrecent|r):|r added |cffffd100Recent market value|r (|cffffd100dbrecent|r) to TSM's material and crafted-item price choices under |cffffd100Options → Craftonomics → Prices|r.",
@@ -41,9 +44,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "5.38.0",
 			"|cffffd100Waylaid Crate fill cost tooltips (WoW Forever, optional — off by default):|r added |cffffd100Show Waylaid Crate fill cost|r under |cffffd100Options → Craftonomics → Tooltips|r (WoW Forever only). Hovering any of the 30 WoW Forever Waylaid Crates (|cffffd100Apprentice|r through |cffffd100Artisan|r — Herbs, Ore, Textiles, Curiosities, Fabrics, Ingots, Parts) highlights the cheapest accepted fill material and cost in green (following your crafting strategy with |cffffd100(craft)|r when crafting bolts, bars, or parts beats buying, plus |cffffd100Crate + Cheapest Fill|r when the crate has an AH price), and holding |cffffd100Shift|r expands all accepted fill options sorted cheapest first.",
-		},
-		{ "5.37.1",
-			"|cffffd100Fixed WoW Forever auction house scanning (\"The game hasn't said which realm this is yet\") and saved-TSM realm keys:|r WoW Forever returns empty |cffffd100GetNormalizedRealmName()|r/|cffffd100GetRealmName()|r because characters use regional surnames; |cffffd100PriceScan|r and |cffffd100SavedPrices|r now resolve the active Forever ruleset via |cffffd100C_GameRules.IsGameRuleActive|r (|cffffd100Normal|r, |cffffd100PvP|r, |cffffd100Roleplay|r, |cffffd100RoleplayPvP|r, |cffffd100Hardcore|r + faction / |cffffd100Neutral|r), keeping each ruleset's auction house isolated and automatically migrating existing legacy |cffffd100-Alliance|r/|cffffd100-Horde|r scans and 60-day history on first load.",
 		},
 	},
 })
