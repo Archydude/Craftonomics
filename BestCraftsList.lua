@@ -130,7 +130,7 @@ local HEADER_TIPS = {
 	listed = "How many were up for sale in the last auction scan.",
 	perDay = "How many sell per day across your region, on average, from TSM.",
 	saleRate = "Of the auctions posted for this item, the share that sells: a high rate means it sells, a "
-		.. "low one that most expire. "
+		.. "low one that most expire. Recipes recommended for Vendor or Disenchant count as 100%. "
 		.. (ns.QUALITY_CRAFTING and "With TSM, it counts your whole region; without TSM, it uses your own last 60 days of sold and expired auction mail (excluding cancellations)."
 			or "With TSM on WoW Forever, it counts every ruleset of your region together (Normal, PvP...); without TSM, it uses your own last 60 days of sold and expired auction mail (excluding cancellations)."),
 	trend = "How far the item's market value" .. (ns.QUALITY_CRAFTING and "" or " on your realm")
@@ -256,6 +256,12 @@ local function sellMethodOf(row)
 	return nil
 end
 
+local function effectiveSaleRateOf(row)
+	local m = sellMethodOf(row)
+	if m == "vendor" or m == "disenchant" then return 1 end
+	return row.saleRate
+end
+
 local function stationOf(row)
 	local recipeID = row and row.entry and row.entry.recipeID
 	return recipeID and ns.CraftMetrics and ns.CraftMetrics.Station and ns.CraftMetrics.Station(recipeID) or nil
@@ -286,7 +292,7 @@ local SORT_VALUES = {
 	listed = function(row) return row.listed end,
 	sold = function(row) return row.itemName and row.sold or nil end,
 	perDay = function(row) return row.soldPerDay end,
-	saleRate = function(row) return row.saleRate end,
+	saleRate = effectiveSaleRateOf,
 	trend = function(row) return row.trend end,
 	-- Free skill points first, the surest of those first (as -chance), then the cheapest.
 	skillup = function(row)
@@ -1081,7 +1087,8 @@ local function drawRow(button, row)
 	local listed = row.listed and BreakUpLargeNumbers(row.listed) or "-"
 	button.cells.listed:SetText((row.listed and (row.listedAge or 0) < C.STALE_DAYS) and listed or Color("muted", listed))
 	button.cells.perDay:SetText(row.soldPerDay and perDayText(row.soldPerDay) or Color("muted", "-"))
-	button.cells.saleRate:SetText(row.saleRate and ns.Format.SaleRate(row.saleRate) or Color("muted", "-"))
+	local effRate = effectiveSaleRateOf(row)
+	button.cells.saleRate:SetText(effRate and ns.Format.SaleRate(effRate) or Color("muted", "-"))
 	button.cells.trend:SetText(row.trend and ns.Format.Trend(row.trend) or Color("muted", "-"))
 	button.cells.vsMarket:SetText(row.vsMarket and ns.Format.VsMarket(row.vsMarket) or Color("muted", "-"))
 	button.cells.sold:SetText(not row.itemName and Color("muted", "-")

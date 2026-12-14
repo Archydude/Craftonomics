@@ -616,7 +616,8 @@ local function recipeSaleRate(recipeID, info)
 	if not (recipeID and ns.Prices and ns.Prices.SaleRate) then return nil end
 	local itemID, link
 	local row = rowFor(info or { recipeID = recipeID })
-	if row and row.disposal and (row.disposal.method == "vendor" or row.disposal.method == "disenchant") then
+	if row and ((row.disposal and (row.disposal.method == "vendor" or row.disposal.method == "disenchant"))
+		or (row.saleInfo and (row.saleInfo.soldToVendor or row.saleInfo.soldToDisenchant))) then
 		return 1
 	end
 	if row and row.output then

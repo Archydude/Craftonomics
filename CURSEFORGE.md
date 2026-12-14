@@ -67,17 +67,20 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.45.1.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.45.2.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.45.1
+Craftonomics 5.45.2
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.45.2
+- **100% Sale rate display & sorting for Vendor and Disenchant crafts:** recipes recommended for **Vendor** or **Disenchant** now display and sort as **100%** in the **Sale rate** column of **My crafts** and **All recipes** (plus `100% (Vendor)` / `100% (Disenchant)` in **All recipes** tooltips and consistent `100%` matching in the profession recipe list's Sale Rate filter), instead of showing their low auction house sale rate.
+
 5.45.1
 - **Fixed remaining `ADDON_ACTION_FORBIDDEN` (`UseContainerItem`) taint from embedded Auction House tabs:** removed the last remaining mutations on Blizzard's `AuctionHouseFrame` (`AuctionHouseFrame:SetTitle()`, `UpdateTitle()`, and `PanelTemplates_SelectTab`/`DeselectTab` on `AuctionHouseFrame.Tabs`). Embedded Craftonomics tabs now render their own title strip overlay over `TitleContainer` and a matching deselected tab overlay over Blizzard's active tab so only the active Craftonomics tab appears selected while leaving `AuctionHouseFrame` completely untouched and taint-free.
 - **Fixed Blizzard Sell bleed-through and bag right-click handling on embedded tabs:** `overlayFrameLevel` now recursively scans all nested children of Blizzard's AH subframes (including `CommoditiesSellFrame.ItemDisplay` and `PostButton`) so Blizzard's Sell widgets never poke through **Craftonomics - Sell**, and right-clicking an item in your bags from any AH tab (including Blizzard's **Buy** / **Sell** / **Auctions** tabs) now opens **Craftonomics - Sell** directly with that item selected.

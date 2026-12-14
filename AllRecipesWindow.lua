@@ -227,6 +227,12 @@ local function sellMethodOf(row)
 	return nil
 end
 
+local function effectiveSaleRateOf(row)
+	local m = sellMethodOf(row)
+	if m == "vendor" or m == "disenchant" then return 1 end
+	return row.saleRate
+end
+
 local function sellMethodRank(row)
 	local m = sellMethodOf(row)
 	return m and ns.CraftMetrics and ns.CraftMetrics.DisposalRank(m) or nil
@@ -342,18 +348,21 @@ local COLUMNS = {
 			local n = listedOf(row)
 			return n and BreakUpLargeNumbers(n) or Color("muted", "-")
 		end },
-	{ key = "saleRate", width = 68, sort = "saleRate", shown = ns.Prices.HasSaleRate,
+	{ key = "saleRate", width = 68, sort = effectiveSaleRateOf, shown = ns.Prices.HasSaleRate,
 		shortHeader = "Sale rate",
 		header = function() return ns.Prices.SaleRateSource() == "tsm" and "TSM Sale Rate" or "Your Sale Rate" end,
 		tip = function()
 			if ns.Prices.SaleRateSource() == "tsm" then
 				return "Of the auctions posted for this item, the share that sells, from TSM: a high rate means it sells, a "
-					.. "low one that most expire."
+					.. "low one that most expire. Recipes recommended for Vendor or Disenchant count as 100%."
 			end
 			return "Of your finished auctions for this item over the last 60 days, the share that sold "
-				.. "(sold / (sold + expired), excluding cancelled auctions)."
+				.. "(sold / (sold + expired), excluding cancelled auctions). Recipes recommended for Vendor or Disenchant count as 100%."
 		end,
-		text = function(row) return row.saleRate and ns.Format.SaleRate(row.saleRate) or Color("muted", "-") end },
+		text = function(row)
+			local r = effectiveSaleRateOf(row)
+			return r and ns.Format.SaleRate(r) or Color("muted", "-")
+		end },
 	{ key = "soldPerDay", header = "Sold per Day", shortHeader = "Sells/day", width = 72, sort = "soldPerDay", shown = ns.Prices.HasTSM,
 		offByDefault = not ns.QUALITY_CRAFTING,
 		tip = "How many of this item sell in a day, on average, from TSM.", text = soldText },
@@ -682,7 +691,11 @@ local function showRowTooltip(button)
 				.. " " .. Color("muted", "(" .. ns.CraftMetrics.FormatPerHour(row.profitPerSec) .. ")"))
 		end
 	end
-	if ns.Prices.HasSaleRate() then
+	local dispMethod = sellMethodOf(row)
+	if dispMethod == "vendor" or dispMethod == "disenchant" then
+		local tag = dispMethod == "vendor" and "(Vendor)" or "(Disenchant)"
+		addPair("Sale Rate", ns.Format.SaleRate(1) .. " " .. Color("muted", tag))
+	elseif ns.Prices.HasSaleRate() then
 		local tsm = (row.saleRateFrom or ns.Prices.SaleRateSource()) == "tsm"
 		local label = tsm and "TSM Sale Rate" or "Your Sale Rate"
 		local value = row.saleRate and ns.Format.SaleRate(row.saleRate) or Color("muted", "-")
@@ -969,8 +982,7 @@ local function inView(rows)
 		if profitable and not (row.net and row.net >= 0.5) then return false end
 		if netMin and not (row.net and math.floor(row.net + 0.5) >= netMin) then return false end
 		if rateMin or rateMax then
-			local m = row.disposal and row.disposal.method
-			local rate = (m == "vendor" or m == "disenchant") and 1 or row.saleRate
+			local rate = effectiveSaleRateOf(row)
 			if not rate then return false end
 			local percent = math.floor(rate * 100 + 0.5)
 			if (rateMin and percent < rateMin) or (rateMax and percent > rateMax) then return false end

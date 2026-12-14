@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "5.45.1",
+	version = "5.45.2",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "5.45.2",
+			"|cffffd100100% Sale rate display & sorting for Vendor and Disenchant crafts:|r recipes recommended for |cffffd100Vendor|r or |cffffd100Disenchant|r now display and sort as |cffffd100100%|r in the |cffffd100Sale rate|r column of |cffffd100My crafts|r and |cffffd100All recipes|r (plus |cffffd100100% (Vendor)|r / |cffffd100100% (Disenchant)|r in |cffffd100All recipes|r tooltips and consistent |cffffd100100%|r matching in the profession recipe list's Sale Rate filter), instead of showing their low auction house sale rate.",
+		},
 		{ "5.45.1",
 			"|cffffd100Fixed remaining |cffffd100ADDON_ACTION_FORBIDDEN|r (|cffffd100UseContainerItem|r) taint from embedded Auction House tabs:|r removed the last remaining mutations on Blizzard's |cffffd100AuctionHouseFrame|r (|cffffd100AuctionHouseFrame:SetTitle()|r, |cffffd100UpdateTitle()|r, and |cffffd100PanelTemplates_SelectTab|r/|cffffd100DeselectTab|r on |cffffd100AuctionHouseFrame.Tabs|r). Embedded Craftonomics tabs now render their own title strip overlay over |cffffd100TitleContainer|r and a matching deselected tab overlay over Blizzard's active tab so only the active Craftonomics tab appears selected while leaving |cffffd100AuctionHouseFrame|r completely untouched and taint-free.",
 			"|cffffd100Fixed Blizzard Sell bleed-through and bag right-click handling on embedded tabs:|r |cffffd100overlayFrameLevel|r now recursively scans all nested children of Blizzard's AH subframes (including |cffffd100CommoditiesSellFrame.ItemDisplay|r and |cffffd100PostButton|r) so Blizzard's Sell widgets never poke through |cffffd100Craftonomics - Sell|r, and right-clicking an item in your bags from any AH tab (including Blizzard's |cffffd100Buy|r / |cffffd100Sell|r / |cffffd100Auctions|r tabs) now opens |cffffd100Craftonomics - Sell|r directly with that item selected.",
@@ -41,9 +44,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "5.40.3",
 			"|cffffd100Fixed |cffffd100ADDON_ACTION_FORBIDDEN|r on Bank open (|cffffd100PurchaseBankTab|r) after using Craftonomics' Auction House tabs or Shopping list:|r embedded Auction House tabs now render as a taint-free overlay above Blizzard's content subframes (and below the portrait, title bar, border, and dialogs) without ever calling |cffffd100AuctionHouseFrame:SetDisplayMode()|r or writing |cffffd100AuctionHouseFrame.displayMode|r / |cffffd100selectedTab|r, and clicking a Shopping list item opens Blizzard's |cffffd100CommoditiesBuyFrame|r / |cffffd100ItemBuyFrame|r directly over a backing cover (dismissed cleanly on |cffffd100Back|r, tab switch, or AH close) so |cffffd100AuctionHouseFrame:OnShow()|r → |cffffd100OpenAllBags()|r stays 100% secure.",
-		},
-		{ "5.40.2",
-			"|cffffd100Fixed frequent |cffffd100\"The auction house is busy. Try again in a moment.\"|r errors when posting from the Sell tab:|r removed background lookahead prefetch queries that consumed Blizzard's shared Auction House throttle right before clicking |cffffd100Post|r (keeping the live session search cache and faster queue preemption), auto-cleared the busy notice on |cffffd100AUCTION_HOUSE_THROTTLED_SYSTEM_READY|r, and fixed a duplicate item icon in the embedded Sell tab's selected-item header.",
 		},
 	},
 })
