@@ -109,6 +109,7 @@ local sorts = {
 }
 local expanded = {} -- the items whose crafts or sales show under them: their key -> true
 local crafts, other, bought, sales, processes -- unpacked while the window is open
+local distinctCache -- field -> sorted list of distinct values for the loaded snapshot
 local stale = false -- new records came in: unpack again at the next redraw
 local refreshQueued = false
 
@@ -1637,6 +1638,7 @@ function LedgerWindow.Render()
 	if stale then
 		stale = false
 		crafts, other, bought, _, sales, processes = ns.Ledger.Load()
+		distinctCache = nil
 	end
 	local crafting = tab == "items"
 	local isProcess = tab == "process"
@@ -1919,6 +1921,7 @@ end
 -- The values of `field` among the crafts, sorted; for characters, among the
 -- purchases too, since a character can buy without crafting.
 local function distinct(field)
+	if distinctCache and distinctCache[field] then return distinctCache[field] end
 	local seen, list = {}, {}
 	local function add(records)
 		for _, record in ipairs(records or {}) do
@@ -1938,6 +1941,8 @@ local function distinct(field)
 		add(processes)
 	end
 	table.sort(list)
+	distinctCache = distinctCache or {}
+	distinctCache[field] = list
 	return list
 end
 
@@ -2347,6 +2352,7 @@ local function create()
 	-- Only the packed records stay when it closes.
 	frame:SetScript("OnHide", function()
 		crafts, other, bought, sales, processes = nil, nil, nil, nil, nil
+		distinctCache = nil
 		scrollBox:SetDataProvider(CreateDataProvider({}))
 		GameTooltip:Hide()
 	end)
@@ -2355,7 +2361,9 @@ end
 
 function LedgerWindow.Show()
 	if not frame then create() end
+	stale = false
 	crafts, other, bought, _, sales, processes = ns.Ledger.Load()
+	distinctCache = nil
 	-- It opens on the character you're on, when it has anything on record;
 	-- All characters is one pick away.
 	local _, mine = ns.Ranks.Me()

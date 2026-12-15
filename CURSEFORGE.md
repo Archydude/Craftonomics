@@ -67,17 +67,22 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-6.0.1.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-6.0.2.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 6.0.1
+Craftonomics 6.0.2
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+6.0.2
+- **Much faster Ledger opening & zero-lag `Your Craft Cost` tooltips:**
+  - **Your Craft Cost tooltip:** buying materials, posting or cancelling auctions, and selling non-crafted items no longer trigger background refreshes; crafting updates your owned average cost immediately without rebuilding history; and when a full refresh is needed, it skips unrelated history and spreads large Ledgers cleanly across frames so tooltips stay smooth even for heavy crafters.
+  - **Ledger window:** dramatically faster loading for large multi-character and multi-rank Ledgers, instant reopening when nothing has changed, and snappier filtering, searching, and sorting.
+
 6.0.1
 - **Fixed `script ran too long` Lua error when hovering crafted items in combat:** item tooltip **Your Craft Cost** lookups now pre-warm and refresh in the background out of combat instead of analyzing your full Ledger history while hovering an action button or item in combat, and Ledger loading is faster for large histories.
 

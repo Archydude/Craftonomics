@@ -78,9 +78,13 @@ end
 local saved
 local demo -- made-up records in place of saved, for testing (see Ledger.ToggleDemo)
 local nameIndex = {} -- name -> its place in saved.names
-local costCache -- itemID -> { list = {}, index = 1 }, invalidated on non-disenchant mutations
+local craftedNames = {} -- item name -> true for saved.items
+local costCache -- itemID -> { list = {}, index = 1 }, invalidated on craft-stock mutations
+local analyzedCache -- cached Ledger.Load() result while clean and fresh
+local ANALYZED_CACHE_TTL = 60
 local ownedCostCache -- { byKey = {}, byItem = {} }, last computed tooltip avg-cost snapshot
 local ownedCostDirty = true
+local ownedCostHasWritten = false
 local ownedCostWantRebuild = false
 local ownedCostTimerGen = 0
 local ownedCostScheduledDelay = nil
@@ -88,14 +92,68 @@ local scheduleOwnedCostRebuild
 local eventFrame
 local onChange = nop or function() end
 
+local function rebuildCraftedNames(records)
+	wipe(craftedNames)
+	if not (records and records.items) then return end
+	for _, name in pairs(records.items) do
+		if type(name) == "string" and name ~= "" then craftedNames[name] = true end
+	end
+end
+
+local function rememberCraftedItem(itemID, name)
+	if not (saved and itemID and name and name ~= "") then return end
+	if not saved.items[itemID] then saved.items[itemID] = name end
+	craftedNames[saved.items[itemID]] = true
+end
+
+local function hasWrittenIn(records)
+	if not (records and records.days) then return false end
+	for _, day in pairs(records.days) do
+		if day.gone and day.gone:find("\twritten\t", 1, true) then return true end
+	end
+	return false
+end
+
+local function cancelOwnedCostTimer()
+	ownedCostTimerGen = ownedCostTimerGen + 1
+	ownedCostScheduledDelay = nil
+end
+
 local function markOwnedCostDirty(dropSnapshot)
 	ownedCostDirty = true
 	if dropSnapshot then ownedCostCache = nil end
 	if scheduleOwnedCostRebuild then scheduleOwnedCostRebuild(0.5) end
 end
 
+local function addOwnedCostDelta(itemID, rank, cost, qty)
+	if not (ownedCostCache and not ownedCostDirty and itemID and qty and qty > 0) then return false end
+	local c = math.max(cost or 0, 0)
+	rank = rank or 0
+	local key = format("%d:%d", itemID, rank)
+	local bucket = ownedCostCache.byKey[key]
+	if not bucket then
+		bucket = { cost = 0, qty = 0 }
+		ownedCostCache.byKey[key] = bucket
+	end
+	bucket.cost = bucket.cost + c
+	bucket.qty = bucket.qty + qty
+	local agg = ownedCostCache.byItem[itemID]
+	if not agg then
+		agg = { cost = 0, qty = 0 }
+		ownedCostCache.byItem[itemID] = agg
+	end
+	agg.cost = agg.cost + c
+	agg.qty = agg.qty + qty
+	return true
+end
+
 local function invalidateCaches(dropOwned)
+	analyzedCache = nil
 	costCache = nil
+	if dropOwned then
+		cancelOwnedCostTimer()
+		ownedCostHasWritten = hasWrittenIn(demo or saved)
+	end
 	markOwnedCostDirty(dropOwned)
 end
 
@@ -147,6 +205,7 @@ local function indexOf(name)
 end
 
 local function appendRaw(list, t, ...)
+	analyzedCache = nil
 	local day = saved.days[dayOf(t)]
 	if not day then
 		day = {}
@@ -241,13 +300,42 @@ local function parseProcess(names, fields)
 	}
 end
 
+local function byTime(a, b)
+	return a.t < b.t
+end
+
+-- Only invokes table.sort when an entry is actually out of chronological order;
+-- iterating days in numeric key order leaves nearly all lists pre-sorted.
+local function sortByTime(list)
+	local n = #list
+	if n < 2 then return end
+	local prev = list[1].t
+	for i = 2, n do
+		local t = list[i].t
+		if t < prev then
+			table.sort(list, byTime)
+			return
+		end
+		prev = t
+	end
+end
+
+local function sortedDayKeys(days)
+	local keys = {}
+	for k in pairs(days or {}) do keys[#keys + 1] = k end
+	table.sort(keys)
+	return keys
+end
+
 -- Everything in the saved days, unpacked and oldest first: crafts, sales, posts,
 -- used, bought, gone, pulled, processes. Pass `skipProcesses = true` when only
 -- craft/sales/posts analysis is needed (e.g. tooltip average-cost cache).
 function Ledger.Unpack(db, skipProcesses)
 	local crafts, sales, posts, used, bought, gone, pulled, processes = {}, {}, {}, {}, {}, {}, {}, {}
 	local names = db.names
-	for _, day in pairs(db.days) do
+	local keys = sortedDayKeys(db.days)
+	for _, dayKey in ipairs(keys) do
+		local day = db.days[dayKey]
 		eachLine(day.crafts, function(fields)
 			local craft = parseCraft(names, fields)
 			-- Older records hold imbues and poisons, which aren't crafts (see RecordCraft).
@@ -281,15 +369,14 @@ function Ledger.Unpack(db, skipProcesses)
 			end)
 		end
 	end
-	local function byTime(a, b) return a.t < b.t end
-	table.sort(crafts, byTime)
-	table.sort(sales, byTime)
-	table.sort(posts, byTime)
-	table.sort(used, byTime)
-	table.sort(bought, byTime)
-	table.sort(gone, byTime)
-	table.sort(pulled, byTime)
-	if not skipProcesses then table.sort(processes, byTime) end
+	sortByTime(crafts)
+	sortByTime(sales)
+	sortByTime(posts)
+	sortByTime(used)
+	sortByTime(bought)
+	sortByTime(gone)
+	sortByTime(pulled)
+	if not skipProcesses then sortByTime(processes) end
 	return crafts, sales, posts, used, bought, gone, pulled, processes
 end
 
@@ -307,6 +394,42 @@ local function firstLeft(list)
 	return first
 end
 
+-- One pass of fromOldest with per-(character, rank) cursor tracking so an old
+-- unsold craft on another alt or rank never forces repeated linear scans.
+local function fromOldestPass(list, t, rank, qty, take, matchChar)
+	local r = rank or 0
+	local start = firstLeft(list)
+	local cursors, ckey
+	if matchChar or r ~= 0 then
+		cursors = list.cursors
+		if not cursors then
+			cursors = {}
+			list.cursors = cursors
+		end
+		ckey = (matchChar or "*") .. ":" .. r
+		local c = cursors[ckey]
+		if c and c > start then start = c end
+	end
+	local nextCursor = start
+	for index = start, #list do
+		local craft = list[index]
+		if qty <= 0 or craft.t > t then break end
+		if craft.left > 0
+			and (r == 0 or craft.rank == r)
+			and (not matchChar or craft.character == matchChar) then
+			local amount = math.min(craft.left, qty)
+			craft.left = craft.left - amount
+			qty = qty - amount
+			if take then take(craft, amount) end
+			if craft.left <= 0 and nextCursor == index then nextCursor = index + 1 end
+		elseif nextCursor == index then
+			nextCursor = index + 1
+		end
+	end
+	if cursors then cursors[ckey] = nextCursor end
+	return qty
+end
+
 -- Takes up to `qty` from the oldest crafts in `list` made by time `t` that still
 -- have some left, of `rank` when it's known. When `character` is given, matches
 -- that character's own crafts first; unless `charOnly` is true, any remainder
@@ -314,32 +437,26 @@ end
 -- Returns how many it couldn't place.
 local function fromOldest(list, t, rank, qty, take, character, charOnly)
 	if not list or qty <= 0 then return qty end
-	local function pass(matchChar)
-		for index = firstLeft(list), #list do
-			local craft = list[index]
-			if qty <= 0 or craft.t > t then break end
-			if craft.left > 0
-				and (not rank or rank == 0 or craft.rank == rank)
-				and (not matchChar or craft.character == matchChar) then
-				local amount = math.min(craft.left, qty)
-				craft.left = craft.left - amount
-				qty = qty - amount
-				take(craft, amount)
-			end
-		end
-	end
 	if character then
-		pass(character)
+		qty = fromOldestPass(list, t, rank, qty, take, character)
 		if charOnly or qty <= 0 then return qty end
 	end
-	pass(nil)
-	return qty
+	return fromOldestPass(list, t, rank, qty, take, nil)
 end
 
--- First post in `list` that still has uncancelled, unsold quantity left.
-local function firstPostLeft(list)
+-- First post in `list` that still has uncancelled, unsold quantity left and has
+-- not expired before `minTime` (sales are processed in ascending time order).
+local function firstPostLeft(list, minTime)
 	local first = list.first or 1
-	while list[first] and list[first].left <= list[first].pulled do first = first + 1 end
+	while list[first] do
+		local post = list[first]
+		if post.left <= post.pulled
+			or (minTime and minTime > post.t + (post.hours or MAX_POST_HOURS) * 3600 + 2 * CRAFT_SLACK) then
+			first = first + 1
+		else
+			break
+		end
+	end
 	list.first = first
 	return first
 end
@@ -350,12 +467,13 @@ end
 local function findPost(postsByName, sale)
 	local list = sale.name and postsByName[sale.name]
 	if not list then return end
-	for index = firstPostLeft(list), #list do
+	local saleT = sale.t
+	for index = firstPostLeft(list, saleT), #list do
 		local post = list[index]
-		if post.t > sale.t then return end
+		if post.t > saleT then return end
 		if post.left > post.pulled
 			and post.character == sale.character
-			and sale.t <= post.t + (post.hours or MAX_POST_HOURS) * 3600 + 2 * CRAFT_SLACK
+			and saleT <= post.t + (post.hours or MAX_POST_HOURS) * 3600 + 2 * CRAFT_SLACK
 			and math.abs(post.unit - sale.unit) <= PRICE_SLACK then
 			return post
 		end
@@ -473,6 +591,7 @@ function Ledger.Analyze(db, skipProcesses)
 	table.sort(events, function(a, b) return a.t < b.t end)
 
 	local other = { qty = 0, money = 0 }
+	local hasWritten, hasWrittenName = {}, {}
 	for _, event in ipairs(events) do
 		if event.isUsed then
 			local usedChar = event.character or (craftCharAt[event.t] or nil)
@@ -514,10 +633,15 @@ function Ledger.Analyze(db, skipProcesses)
 					craft[bucket] = craft[bucket] + amount
 					if event.reason == "written" then
 						craft.writtenAt = math.max(craft.writtenAt or 0, event.t)
+						if event.itemID then
+							hasWritten[event.itemID] = true
+							local itemName = db.items[event.itemID]
+							if itemName then hasWrittenName[itemName] = true end
+						end
 					end
 				end
 			end, event.character, charOnly)
-			if unplaced > 0 and event.reason == "vendor" and event.character then
+			if unplaced > 0 and event.reason == "vendor" and event.character and hasWritten[event.itemID] then
 				for _, craft in ipairs(byItem[event.itemID] or {}) do
 					if unplaced <= 0 or craft.t > event.t + CRAFT_SLACK then break end
 					if craft.written > 0 and craft.character == event.character
@@ -576,7 +700,8 @@ function Ledger.Analyze(db, skipProcesses)
 				end
 			end, event.character, false)
 			-- If a previously written-off craft later sells on that character, reclaim it.
-			if unplaced > 0 and list and event.character then
+			if unplaced > 0 and list and event.character
+				and (hasWrittenName[event.name] or (post and hasWritten[post.itemID])) then
 				for _, craft in ipairs(list) do
 					if unplaced <= 0 or craft.t > by then break end
 					if craft.written > 0 and craft.character == event.character
@@ -626,8 +751,9 @@ function Ledger.Analyze(db, skipProcesses)
 		if qty <= 0 then return end
 		local list = byItem[itemID]
 		if not list then return end
-		for _, craft in ipairs(list) do
+		for index = firstLeft(list), #list do
 			if qty <= 0 then break end
+			local craft = list[index]
 			local free = craft.left - craft.posted
 			if free > 0 and craft.character == character and (rank == 0 or craft.rank == rank) then
 				local amount = math.min(free, qty)
@@ -636,7 +762,7 @@ function Ledger.Analyze(db, skipProcesses)
 				qty = qty - amount
 			end
 		end
-		if qty <= 0 then return end
+		if qty <= 0 or not hasWritten[itemID] then return end
 		-- Don't reclaim written-off crafts when unsold purchased items cover the post.
 		for _, entry in ipairs(boughtFree[itemID] or {}) do
 			if qty <= 0 then break end
@@ -664,33 +790,59 @@ function Ledger.Analyze(db, skipProcesses)
 	end
 	for _, post in ipairs(posts) do
 		if now < post.t + (post.hours or MAX_POST_HOURS) * 3600 then post.up = math.max(post.left - post.pulled, 0) end
-		local snap = db.live and db.live[post.character]
-		if not snap or post.t > snap.at then
-			assignPosted(post.character, post.itemID, post.rank, post.up, post.unit, post.t)
+		if post.up > 0 then
+			local snap = db.live and db.live[post.character]
+			if not snap or post.t > snap.at then
+				assignPosted(post.character, post.itemID, post.rank, post.up, post.unit, post.t)
+			end
 		end
 	end
+	local numSales = #sales
 	for character, snap in pairs(db.live or {}) do
-		local live = {}
+		local live, liveByName = {}, {}
 		for _, entry in ipairs(snap.list or {}) do
 			if (entry.qty or 0) > 0 and (not entry.expiresAt or now < entry.expiresAt) then
-				live[#live + 1] = {
+				local copy = {
 					itemID = entry.itemID, rank = entry.rank or 0,
 					qty = entry.qty, unit = entry.unit or 0, sold = entry.sold,
 				}
+				live[#live + 1] = copy
+				local itemName = db.items[entry.itemID]
+				if itemName then
+					local bucket = liveByName[itemName]
+					if not bucket then
+						bucket = {}
+						liveByName[itemName] = bucket
+					end
+					bucket[#bucket + 1] = copy
+				end
 			end
 		end
-		for _, sale in ipairs(sales) do
-			if sale.character == character then
-				local rem = sale.qty
-				for _, entry in ipairs(live) do
-					if rem <= 0 then break end
-					local cutoff = entry.sold and ((snap.at or 0) - 300) or ((snap.at or 0) + 300)
-					local priceMatch = entry.sold or math.abs(entry.unit - sale.unit) <= PRICE_SLACK
-					if entry.qty > 0 and sale.t >= cutoff
-						and db.items[entry.itemID] == sale.name and priceMatch then
-						local take = math.min(entry.qty, rem)
-						entry.qty = entry.qty - take
-						rem = rem - take
+		if #live > 0 and numSales > 0 then
+			local snapAt = snap.at or 0
+			local minCutoff = snapAt - 300
+			-- Sales are oldest-first; find the first sale at or after minCutoff.
+			local startSale = numSales + 1
+			for i = numSales, 1, -1 do
+				if sales[i].t < minCutoff then break end
+				startSale = i
+			end
+			for i = startSale, numSales do
+				local sale = sales[i]
+				if sale.character == character then
+					local entries = sale.name and liveByName[sale.name]
+					if entries then
+						local rem = sale.qty
+						for _, entry in ipairs(entries) do
+							if rem <= 0 then break end
+							local cutoff = entry.sold and minCutoff or (snapAt + 300)
+							local priceMatch = entry.sold or math.abs(entry.unit - sale.unit) <= PRICE_SLACK
+							if entry.qty > 0 and sale.t >= cutoff and priceMatch then
+								local take = math.min(entry.qty, rem)
+								entry.qty = entry.qty - take
+								rem = rem - take
+							end
+						end
 					end
 				end
 			end
@@ -1617,13 +1769,14 @@ function Ledger.RecordCraft(data, model, result, started)
 	local recipeID = model and model.recipeID or (started and started.recipeID) or 0
 	local profession = recipeID > 0 and C_TradeSkillUI.GetProfessionInfoByRecipeID(recipeID)
 	if itemID then
-		saved.items[itemID] = saved.items[itemID] or nameIn(link)
-			or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID))
+		rememberCraftedItem(itemID, nameIn(link)
+			or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID)))
 	end
 
+	local rank = rankOf(link, data.craftingQuality)
 	local meIdx = indexOf(me())
-	append("crafts", t, meIdx, indexOf(profession and profession.professionName), recipeID, itemID or 0,
-		rankOf(link, data.craftingQuality), qty, kind, whole(unit), whole(cost),
+	appendRaw("crafts", t, meIdx, indexOf(profession and profession.professionName), recipeID, itemID or 0,
+		rank, qty, kind, whole(unit), whole(cost),
 		whole(model and ns.Model.Shown(model)), whole(actual), whole(model and model.total), whole(result and result.bonus),
 		model and 0 or 1)
 
@@ -1648,13 +1801,25 @@ function Ledger.RecordCraft(data, model, result, started)
 			end
 		end
 	end
+	local usedAny = false
 	for _, material in ipairs(usedMats or {}) do
 		if saved.items[material.itemID] then
 			local spent = material.qty - (returned[material.itemID] or 0)
 			-- Crafted (Craft myself, Cheapest way): this craft's cost counted it at
 			-- what it costs to make.
 			local atCost = ns.Chains and ns.Chains.Cost and ns.Chains.Cost(material.itemID) ~= nil
-			if spent > 0 then append("used", t, material.itemID, spent, atCost and 1 or 0, meIdx) end
+			if spent > 0 then
+				appendRaw("used", t, material.itemID, spent, atCost and 1 or 0, meIdx)
+				usedAny = true
+			end
+		end
+	end
+	costCache = nil
+	if usedAny then
+		markOwnedCostDirty(false)
+	elseif itemID and isSellableKind(kind) and model and qty > 0 then
+		if not addOwnedCostDelta(itemID, rank, whole(cost), qty) then
+			markOwnedCostDirty(false)
 		end
 	end
 	onChange()
@@ -1670,8 +1835,12 @@ function Ledger.RecordSale(sale)
 		if id then Ledger.RememberSaleItem(sale.name, id) end
 	end
 	local keep = ns.db.ahCut and (1 - ns.AH_CUT) or 1
-	append("sales", sale.t, indexOf(me()), sale.name, sale.qty, whole(sale.net or sale.money * keep),
+	appendRaw("sales", sale.t, indexOf(me()), sale.name, sale.qty, whole(sale.net or sale.money * keep),
 		whole(sale.money / sale.qty))
+	if (sale.name and craftedNames[sale.name]) or ownedCostHasWritten then
+		costCache = nil
+		markOwnedCostDirty(false)
+	end
 	onChange()
 end
 
@@ -1680,6 +1849,7 @@ end
 -- "given" or "written". `rank` when it's known which.
 function Ledger.RecordGone(itemID, qty, reason, money, rank)
 	if not (saved and saved.items[itemID]) or (qty or 0) <= 0 then return end
+	if reason == "written" then ownedCostHasWritten = true end
 	append("gone", time(), indexOf(me()), itemID, qty, reason, whole(money), rank or 0)
 	onChange()
 end
@@ -1760,7 +1930,7 @@ function Ledger.RecordProcess(op)
 	for _, out in ipairs(op.outputs or {}) do
 		if out.itemID and out.itemID > 0 and (out.qty or 0) > 0 then
 			local n = out.name or nameIn(out.link) or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(out.itemID))
-			if n and n ~= "" and not saved.items[out.itemID] then saved.items[out.itemID] = n end
+			rememberCraftedItem(out.itemID, n)
 			local u = whole(out.unit or 0)
 			outParts[#outParts + 1] = format("%d:%d:%d:%d", out.itemID, out.rank or 0, out.qty, u)
 			worth = worth + (out.value or (u * out.qty))
@@ -1768,27 +1938,40 @@ function Ledger.RecordProcess(op)
 		end
 	end
 
-	append("processes", t, meIdx, profIdx, op.recipeID or 0, 1, whole(op.cost), whole(op.value), whole(op.profit),
+	appendRaw("processes", t, meIdx, profIdx, op.recipeID or 0, 1, whole(op.cost), whole(op.value), whole(op.profit),
 		table.concat(inParts, ","), table.concat(outParts, ","), op.primaryInputID or 0)
 
 	-- Mark any consumed inputs that were previously crafted as used up.
+	local usedAny = false
 	for _, inp in ipairs(op.inputs or {}) do
 		if inp.itemID and saved.items[inp.itemID] and (inp.qty or 0) > 0 then
-			append("used", t, inp.itemID, inp.qty, 0, meIdx)
+			appendRaw("used", t, inp.itemID, inp.qty, 0, meIdx)
+			usedAny = true
 		end
 	end
 
 	-- Record each output stack in `day.crafts` with proportional cost allocation
 	-- so downstream auction sales and craft consumption reconcile cleanly.
 	local totalCost = op.cost or 0
+	local canIncremental = not usedAny and ownedCostCache ~= nil and not ownedCostDirty
+	local addedAny = false
 	for _, out in ipairs(op.outputs or {}) do
 		if out.itemID and out.itemID > 0 and (out.qty or 0) > 0 then
 			local outVal = out.value or ((out.unit or 0) * out.qty)
 			local share = worth > 0 and (outVal / worth) or (count > 0 and (out.qty / count) or 0)
 			local allocCost = totalCost * share
-			append("crafts", t, meIdx, profIdx, op.recipeID or 0, out.itemID, out.rank or 0, out.qty, "process",
-				whole(out.unit or 0), whole(allocCost), 0, whole(outVal - allocCost), "", "", 0)
+			local allocWhole = whole(allocCost)
+			appendRaw("crafts", t, meIdx, profIdx, op.recipeID or 0, out.itemID, out.rank or 0, out.qty, "process",
+				whole(out.unit or 0), allocWhole, 0, whole(outVal - allocCost), "", "", 0)
+			addedAny = true
+			if canIncremental then
+				addOwnedCostDelta(out.itemID, out.rank or 0, allocWhole, out.qty)
+			end
 		end
+	end
+	costCache = nil
+	if usedAny or (addedAny and not canIncremental) then
+		markOwnedCostDirty(false)
 	end
 	onChange()
 end
@@ -1802,11 +1985,11 @@ function Ledger.RecordDisenchant(sourceID, loot)
 	if not saved or #loot == 0 then return end
 	local t = time()
 	local character, profession = indexOf(me()), indexOf(enchantingName())
-	local cost, unknown = 0, false
+	local cost, unknown, usedOwn = 0, false, false
 	if sourceID and saved.items[sourceID] then
 		local each, noCost = costToMake(sourceID)
 		if each then
-			cost, unknown = each, noCost
+			cost, unknown, usedOwn = each, noCost, true
 			-- Counted at what it cost to make: the profit is all in what it gave.
 			appendRaw("used", t, sourceID, 1, 1, character)
 		end
@@ -1819,14 +2002,21 @@ function Ledger.RecordDisenchant(sourceID, loot)
 		worth = worth + item.unit * item.qty
 		count = count + item.qty
 	end
+	local canIncremental = not usedOwn and ownedCostCache ~= nil and not ownedCostDirty
+	local addedCosted = false
 	for _, item in ipairs(loot) do
 		local share = worth > 0 and item.unit * item.qty / worth or item.qty / count
 		local itemCost = cost * share
+		local itemCostWhole = whole(itemCost)
 		local rank = rankOf(item.link, 0)
-		saved.items[item.itemID] = saved.items[item.itemID] or nameIn(item.link)
+		rememberCraftedItem(item.itemID, nameIn(item.link))
 		-- No forecasts: the panel had nothing to say about it.
 		appendRaw("crafts", t, character, profession, Ledger.DISENCHANT, item.itemID, rank, item.qty, "craft",
-			whole(item.unit), whole(itemCost), 0, whole(item.unit * item.qty - itemCost), "", "", unknown and 1 or 0)
+			whole(item.unit), itemCostWhole, 0, whole(item.unit * item.qty - itemCost), "", "", unknown and 1 or 0)
+		if not unknown and (item.qty or 0) > 0 then
+			addedCosted = true
+			if canIncremental then addOwnedCostDelta(item.itemID, rank, itemCostWhole, item.qty) end
+		end
 		if costCache and item.qty > 0 then
 			local bucket = costCache[item.itemID]
 			if not bucket then
@@ -1835,11 +2025,13 @@ function Ledger.RecordDisenchant(sourceID, loot)
 			end
 			bucket.list[#bucket.list + 1] = {
 				itemID = item.itemID, kind = "craft", qty = item.qty, left = item.qty,
-				cost = whole(itemCost), noCost = unknown,
+				cost = itemCostWhole, noCost = unknown,
 			}
 		end
 	end
-	markOwnedCostDirty(false)
+	if usedOwn or (addedCosted and not canIncremental) then
+		markOwnedCostDirty(false)
+	end
 	if ns.SessionLog and ns.SessionLog.Record then
 		local srcName = sourceID and (Ledger.ItemName(sourceID) or ("Item #" .. tostring(sourceID))) or nil
 		local sessionInputs = sourceID and { {
@@ -1884,12 +2076,14 @@ function Ledger.CraftedItems()
 	return saved and saved.items or {}
 end
 
+local OWNED_CHUNK_DAYS = 15
+
 local function buildOwnedCostFromCrafts(crafts)
 	local byKey, byItem = {}, {}
 	for _, craft in ipairs(crafts or {}) do
 		if craft.itemID and isSellableKind(craft.kind) and not craft.noCost
 			and (craft.left or 0) > 0 and (craft.qty or 0) > 0 then
-			local remainCost = craft.cost / craft.qty * craft.left
+			local remainCost = math.max(craft.cost or 0, 0) / craft.qty * craft.left
 			local key = format("%d:%d", craft.itemID, craft.rank or 0)
 			local bucket = byKey[key]
 			if not bucket then
@@ -1913,14 +2107,226 @@ local function buildOwnedCostFromCrafts(crafts)
 	return ownedCostCache
 end
 
+-- Lightweight state for computing still-owned crafted batch averages when no
+-- write-offs exist: skips bought, processes, db.live, assignPosted, non-crafted
+-- sales/posts, and profit/forecast math.
+local function newOwnedCostJob(records)
+	local items = records.items or {}
+	local nameMap, dupName = {}, false
+	for _, n in pairs(items) do
+		if type(n) == "string" and n ~= "" then
+			if nameMap[n] then dupName = true else nameMap[n] = true end
+		end
+	end
+	return {
+		records = records,
+		names = records.names or {},
+		items = items,
+		nameMap = nameMap,
+		needPosts = ns.QUALITY_CRAFTING == true or dupName,
+		keys = sortedDayKeys(records.days),
+		dayIdx = 1,
+		crafts = {},
+		sales = {},
+		posts = {},
+		used = {},
+		gone = {},
+		pulled = {},
+		craftCharAt = {},
+	}
+end
+
+local function unpackOwnedCostDay(job, day)
+	local names, items, nameMap = job.names, job.items, job.nameMap
+	local crafts, craftCharAt = job.crafts, job.craftCharAt
+	eachLine(day.crafts, function(fields)
+		local t = tonumber(fields[1])
+		local character = names[tonumber(fields[2])]
+		if character then
+			local prev = craftCharAt[t]
+			if prev == nil then craftCharAt[t] = character
+			elseif prev ~= character then craftCharAt[t] = false end
+		end
+		local kind = fields[8]
+		local itemID = tonumber(fields[5]) or 0
+		if isSellableKind(kind) and itemID > 0 then
+			local recipeID = tonumber(fields[4]) or 0
+			local cost = tonumber(fields[10]) or 0
+			local noCost = fields[15] == "1" or (fields[15] == nil and recipeID == 0 and cost == 0)
+			local qty = tonumber(fields[7]) or 0
+			crafts[#crafts + 1] = {
+				t = t, character = character, itemID = itemID,
+				rank = tonumber(fields[6]) or 0, qty = qty, left = qty,
+				kind = kind, cost = math.max(cost, 0), noCost = noCost or nil,
+			}
+		end
+	end)
+	local sales = job.sales
+	eachLine(day.sales, function(fields)
+		local name = fields[3]
+		if name and nameMap[name] then
+			sales[#sales + 1] = {
+				t = tonumber(fields[1]), character = names[tonumber(fields[2])],
+				name = name, qty = tonumber(fields[4]), unit = tonumber(fields[6]),
+			}
+		end
+	end)
+	local used = job.used
+	eachLine(day.used, function(fields)
+		local itemID = tonumber(fields[2])
+		if itemID and items[itemID] then
+			used[#used + 1] = {
+				t = tonumber(fields[1]), itemID = itemID, qty = tonumber(fields[3]),
+				character = fields[5] and names[tonumber(fields[5])] or nil, isUsed = true,
+			}
+		end
+	end)
+	local gone = job.gone
+	eachLine(day.gone, function(fields)
+		local itemID = tonumber(fields[3])
+		if itemID and items[itemID] then
+			gone[#gone + 1] = {
+				t = tonumber(fields[1]), character = names[tonumber(fields[2])],
+				itemID = itemID, qty = tonumber(fields[4]),
+				reason = fields[5], rank = tonumber(fields[7]) or 0, isGone = true,
+			}
+		end
+	end)
+	if job.needPosts then
+		local posts, pulled = job.posts, job.pulled
+		eachLine(day.posts, function(fields)
+			local itemID = tonumber(fields[3])
+			if itemID and items[itemID] then
+				posts[#posts + 1] = {
+					t = tonumber(fields[1]), character = names[tonumber(fields[2])],
+					itemID = itemID, rank = tonumber(fields[4]) or 0,
+					qty = tonumber(fields[5]), left = tonumber(fields[5]), pulled = 0,
+					unit = tonumber(fields[6]), name = fields[7], hours = tonumber(fields[8]),
+				}
+			end
+		end)
+		eachLine(day.pulled, function(fields)
+			local itemID = tonumber(fields[3])
+			if itemID and items[itemID] then
+				pulled[#pulled + 1] = {
+					t = tonumber(fields[1]), character = names[tonumber(fields[2])],
+					itemID = itemID, qty = tonumber(fields[4]),
+					unit = tonumber(fields[5]) or 0, isPulled = true,
+				}
+			end
+		end)
+	end
+end
+
+local function finishOwnedCostJob(job)
+	local crafts, sales, used, gone = job.crafts, job.sales, job.used, job.gone
+	local posts, pulled = job.posts, job.pulled
+	sortByTime(crafts)
+	sortByTime(sales)
+	sortByTime(used)
+	sortByTime(gone)
+	local items = job.items
+	local byItem, byName = {}, {}
+	for _, craft in ipairs(crafts) do
+		local list = byItem[craft.itemID]
+		if not list then
+			list = {}
+			byItem[craft.itemID] = list
+		end
+		list[#list + 1] = craft
+		local name = items[craft.itemID]
+		if name then
+			local named = byName[name]
+			if not named then
+				named = {}
+				byName[name] = named
+			end
+			named[#named + 1] = craft
+		end
+	end
+	local postsByName, postsByItem = {}, {}
+	if job.needPosts then
+		sortByTime(posts)
+		sortByTime(pulled)
+		for _, post in ipairs(posts) do
+			if post.name then
+				local list = postsByName[post.name]
+				if not list then
+					list = {}
+					postsByName[post.name] = list
+				end
+				list[#list + 1] = post
+			end
+			local list = postsByItem[post.itemID]
+			if not list then
+				list = {}
+				postsByItem[post.itemID] = list
+			end
+			list[#list + 1] = post
+		end
+	end
+	local events = {}
+	for _, e in ipairs(sales) do events[#events + 1] = e end
+	for _, e in ipairs(used) do events[#events + 1] = e end
+	for _, e in ipairs(gone) do events[#events + 1] = e end
+	if job.needPosts then
+		for _, e in ipairs(pulled) do events[#events + 1] = e end
+	end
+	sortByTime(events)
+	local craftCharAt = job.craftCharAt
+	for _, event in ipairs(events) do
+		if event.isUsed then
+			local usedChar = event.character or (craftCharAt[event.t] or nil)
+			fromOldest(byItem[event.itemID], event.t, nil, event.qty, nil, usedChar, false)
+		elseif event.isPulled then
+			local qty = event.qty
+			local itemPosts = postsByItem[event.itemID]
+			if itemPosts then
+				for index = #itemPosts, 1, -1 do
+					if qty <= 0 then break end
+					local post = itemPosts[index]
+					if post.t <= event.t
+						and event.t <= post.t + (post.hours or MAX_POST_HOURS) * 3600 + CRAFT_SLACK
+						and post.character == event.character
+						and math.abs(post.unit - event.unit) <= PRICE_SLACK and post.left > post.pulled then
+						local amount = math.min(post.left - post.pulled, qty)
+						post.pulled = post.pulled + amount
+						qty = qty - amount
+					end
+				end
+			end
+		elseif event.isGone then
+			fromOldest(byItem[event.itemID], event.t + CRAFT_SLACK, event.rank, event.qty, nil, event.character, false)
+		else
+			local list, rank = byName[event.name], nil
+			if job.needPosts then
+				local post = findPost(postsByName, event)
+				if post then
+					post.left = math.max(post.left - event.qty, post.pulled)
+					list, rank = byItem[post.itemID] or list, post.rank
+				end
+			end
+			fromOldest(list, event.t + CRAFT_SLACK, rank, event.qty, nil, event.character, false)
+		end
+	end
+	return buildOwnedCostFromCrafts(crafts)
+end
+
 local function ensureOwnedCostCache()
 	if not ownedCostDirty and ownedCostCache then return ownedCostCache end
 	local records = demo or saved
-	local crafts
-	if records and records.days and next(records.days) ~= nil then
-		crafts = Ledger.Analyze(records, true)
+	if not (records and records.days and next(records.days) ~= nil) then
+		return buildOwnedCostFromCrafts(nil)
 	end
-	return buildOwnedCostFromCrafts(crafts)
+	ownedCostHasWritten = hasWrittenIn(records)
+	if ownedCostHasWritten then
+		return buildOwnedCostFromCrafts(Ledger.Analyze(records, true))
+	end
+	local job = newOwnedCostJob(records)
+	for _, dayKey in ipairs(job.keys) do
+		unpackOwnedCostDay(job, records.days[dayKey])
+	end
+	return finishOwnedCostJob(job)
 end
 
 scheduleOwnedCostRebuild = function(delay)
@@ -1945,7 +2351,43 @@ scheduleOwnedCostRebuild = function(delay)
 			ownedCostWantRebuild = true
 			return
 		end
-		ensureOwnedCostCache()
+		local active = demo or saved
+		if not (active and active.days and next(active.days) ~= nil) then
+			buildOwnedCostFromCrafts(nil)
+			return
+		end
+		ownedCostHasWritten = hasWrittenIn(active)
+		if ownedCostHasWritten then
+			buildOwnedCostFromCrafts(Ledger.Analyze(active, true))
+			return
+		end
+		local job = newOwnedCostJob(active)
+		if #job.keys <= OWNED_CHUNK_DAYS then
+			for _, dayKey in ipairs(job.keys) do
+				unpackOwnedCostDay(job, active.days[dayKey])
+			end
+			finishOwnedCostJob(job)
+			return
+		end
+		local function step()
+			if gen ~= ownedCostTimerGen or not ownedCostDirty then return end
+			if InCombatLockdown and InCombatLockdown() then
+				ownedCostWantRebuild = true
+				return
+			end
+			local stop = math.min(job.dayIdx + OWNED_CHUNK_DAYS - 1, #job.keys)
+			for i = job.dayIdx, stop do
+				local day = active.days[job.keys[i]]
+				if day then unpackOwnedCostDay(job, day) end
+			end
+			job.dayIdx = stop + 1
+			if job.dayIdx <= #job.keys then
+				C_Timer.After(0, step)
+			else
+				finishOwnedCostJob(job)
+			end
+		end
+		step()
 	end)
 end
 
@@ -2078,7 +2520,8 @@ function Ledger.RestoreWritten(list, defaultCharacter)
 		end
 	end
 	if changed then
-		invalidateCaches()
+		ownedCostHasWritten = hasWrittenIn(demo or saved)
+		invalidateCaches(false)
 		onChange()
 	end
 end
@@ -2089,11 +2532,15 @@ function Ledger.WriteOff(list, defaultCharacter)
 	if demo or not saved then return end
 	local t = time()
 	local fallback = defaultCharacter or me()
+	local wrote = false
 	for _, entry in ipairs(list) do
 		if entry.qty > 0 and saved.items[entry.itemID] then
-			append("gone", t, indexOf(entry.character or fallback), entry.itemID, entry.qty, "written", 0, entry.rank or 0)
+			ownedCostHasWritten = true
+			appendRaw("gone", t, indexOf(entry.character or fallback), entry.itemID, entry.qty, "written", 0, entry.rank or 0)
+			wrote = true
 		end
 	end
+	if wrote then invalidateCaches(false) end
 	onChange()
 end
 
@@ -2101,7 +2548,6 @@ end
 -- what was written off of it is left again.
 function Ledger.TakeBack(itemID, rank, character)
 	if demo or not saved then return end
-	invalidateCaches()
 	local id = tostring(itemID)
 	local charIdx = character and nameIndex[character] and tostring(nameIndex[character]) or nil
 	for _, day in pairs(saved.days) do
@@ -2117,6 +2563,8 @@ function Ledger.TakeBack(itemID, rank, character)
 			day.gone = #kept > 0 and table.concat(kept) or nil
 		end
 	end
+	ownedCostHasWritten = hasWrittenIn(demo or saved)
+	invalidateCaches(false)
 	onChange()
 end
 
@@ -2272,13 +2720,17 @@ local function readOwnAuctions()
 			if info.auctionID and not saved.seenAuctions[info.auctionID] then
 				saved.seenAuctions[info.auctionID] = expiresAt
 				local hours = math.max(math.ceil(secs / 3600), 1)
-				append("posts", math.max(now - 60, 0), indexOf(meKey), itemID, rank, qty, unit,
+				appendRaw("posts", math.max(now - 60, 0), indexOf(meKey), itemID, rank, qty, unit,
 					nameIn(info.itemLink) or saved.items[itemID], hours)
 			end
 		end
 	end
 	saved.live[meKey] = { at = now, list = liveList }
-	markOwnedCostDirty(false)
+	analyzedCache = nil
+	if ownedCostHasWritten then
+		costCache = nil
+		markOwnedCostDirty(false)
+	end
 	onChange()
 end
 
@@ -2299,7 +2751,7 @@ local function onAuctionCreated(auctionID)
 			local qty = p.perEvent or p.qty
 			local now = time()
 			local meKey = me()
-			append("posts", now, indexOf(meKey), p.itemID, p.rank, qty, p.unit, p.name, p.hours)
+			appendRaw("posts", now, indexOf(meKey), p.itemID, p.rank, qty, p.unit, p.name, p.hours)
 			local expiresAt = now + p.hours * 3600
 			if auctionID then
 				saved.seenAuctions = saved.seenAuctions or {}
@@ -2317,6 +2769,10 @@ local function onAuctionCreated(auctionID)
 					unit = p.unit,
 					expiresAt = expiresAt,
 				}
+			end
+			if ownedCostHasWritten then
+				costCache = nil
+				markOwnedCostDirty(false)
 			end
 			onChange()
 		end
@@ -2351,15 +2807,23 @@ local function recordCancel(auctionID)
 	end
 	if not (saved and auction) then return end
 	ownAuctions[auctionID] = nil
-	append("pulled", time(), indexOf(me()), auction.itemID, auction.qty, whole(auction.unit))
+	appendRaw("pulled", time(), indexOf(me()), auction.itemID, auction.qty, whole(auction.unit))
+	if ownedCostHasWritten then
+		costCache = nil
+		markOwnedCostDirty(false)
+	end
 	onChange()
 end
 
 -- Something you bought. `spent` is the gold it took; nil leaves it out.
 local function recordBought(itemID, link, qty, spent, source)
 	if not (saved and itemID and spent and spent > 0 and (qty or 0) > 0) then return end
-	append("bought", time(), indexOf(me()), itemID, rankOf(link or itemID), qty, whole(spent),
+	appendRaw("bought", time(), indexOf(me()), itemID, rankOf(link or itemID), qty, whole(spent),
 		whole(ns.Prices.Buy(itemID)), source, nameIn(link) or C_Item.GetItemNameByID(itemID) or "?")
+	if ownedCostHasWritten and saved.items[itemID] then
+		costCache = nil
+		markOwnedCostDirty(false)
+	end
 	onChange()
 end
 
@@ -2564,6 +3028,7 @@ function Ledger.Clear()
 	wipe(attemptedSaleNames)
 	saved.names, saved.items, saved.procItems, saved.saleItems, saved.days, saved.months, saved.live, saved.seenAuctions = {}, {}, {}, {}, {}, {}, {}, {}
 	wipe(nameIndex)
+	wipe(craftedNames)
 	wipe(ownAuctions)
 	invalidateCaches(true)
 	onChange()
@@ -2576,21 +3041,34 @@ function Ledger.ItemName(itemID)
 		or C_Item.GetItemNameByID(itemID) or "?"
 end
 
--- Everything for the Ledger window, unpacked (see Ledger.Analyze).
+-- Everything for the Ledger window, unpacked (see Ledger.Analyze). Reuses the
+-- last analyzed snapshot while no records have changed and expiry is fresh.
 function Ledger.Load()
-	if demo or saved then
-		local crafts, other, bought, posts, sales, processes = Ledger.Analyze(demo or saved)
-		buildOwnedCostFromCrafts(crafts)
-		return crafts, other, bought, posts, sales, processes
+	local records = demo or saved
+	if not records then return {}, { qty = 0, money = 0 }, {}, {}, {}, {} end
+	local now = time()
+	local ahCut = (ns.db and ns.db.ahCut) and true or false
+	if analyzedCache and analyzedCache.records == records and analyzedCache.ahCut == ahCut
+		and math.abs(now - analyzedCache.at) < ANALYZED_CACHE_TTL then
+		return analyzedCache.crafts, analyzedCache.other, analyzedCache.bought,
+			analyzedCache.posts, analyzedCache.sales, analyzedCache.processes
 	end
-	return {}, { qty = 0, money = 0 }, {}, {}, {}, {}
+	local crafts, other, bought, posts, sales, processes = Ledger.Analyze(records)
+	buildOwnedCostFromCrafts(crafts)
+	analyzedCache = {
+		records = records, ahCut = ahCut, at = now,
+		crafts = crafts, other = other, bought = bought,
+		posts = posts, sales = sales, processes = processes,
+	}
+	return crafts, other, bought, posts, sales, processes
 end
 
 -- Turns the made-up records on or off, and says which. Nothing of it is saved.
 function Ledger.ToggleDemo()
-	markOwnedCostDirty(true)
 	if demo then
 		demo = nil
+		rebuildCraftedNames(saved)
+		invalidateCaches(true)
 		return false
 	end
 	local names = { "Demo-Realm", "Demoalt-Realm", "Tailoring", "Alchemy" }
@@ -2635,6 +3113,8 @@ function Ledger.ToggleDemo()
 		if back % 5 == 0 then add(t + DAY / 2, "gone", 1, 118, 3, "used", 0, 0) end
 		if back % 9 == 0 then add(t + DAY / 2, "gone", 1, 2996, 2, "vendor", 2 * 40000, 0) end
 	end
+	rebuildCraftedNames(demo)
+	invalidateCaches(true)
 	return true
 end
 
@@ -2645,8 +3125,10 @@ function Ledger.Init()
 	saved.procItems = saved.procItems or {}
 	saved.live = saved.live or {}
 	saved.seenAuctions = saved.seenAuctions or {}
-	invalidateCaches(true)
+	wipe(nameIndex)
 	for index, name in ipairs(saved.names) do nameIndex[name] = index end
+	rebuildCraftedNames(saved)
+	invalidateCaches(true)
 	watchPosts()
 	eventFrame = CreateFrame("Frame")
 	watchPurchases(eventFrame)
