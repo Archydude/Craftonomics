@@ -1009,6 +1009,7 @@ local function post()
 		C_AuctionHouse.PostItem(this.location, this.duration, this.qty, nil, this.price)
 	end
 	calling = false
+	if ns.TaintTrace then ns.TaintTrace("sell:post:" .. (this.commodity and "comm" or "item") .. (refused and ":refused" or "")) end
 	if refused then
 		local native = nativeShows()
 		lastRefusal = format("in combat: %s, on the game's sell page: %s", tostring(InCombatLockdown()), tostring(native))
@@ -1066,6 +1067,7 @@ StaticPopupDialogs["CRAFTONOMICS_POST_WARNING"] = {
 -- sell page, so it's swapped for one that confirms the auction posted from here.
 local function askToConfirm()
 	if not posting then return end
+	if ns.TaintTrace then ns.TaintTrace("sell:askToConfirm") end
 	posting.confirming = true
 	StaticPopup_Hide("AUCTION_HOUSE_POST_WARNING")
 	StaticPopup_Show("CRAFTONOMICS_POST_WARNING", CONFIRM_AUCTION_POSTING_TEXT or "Post this auction?")

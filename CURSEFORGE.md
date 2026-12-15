@@ -42,7 +42,7 @@ Craftonomics answers in gold: **profit or loss?** A panel next to your professio
 - **Patron orders**: order profits, knowledge & learned bag values, and one-click shopping/crafting
 
 ### Crafts, orders, and Best crafts
-Sale price minus AH cut, optional **expected deposit**, and materials — with **Recommended** AH/Vendor/DE disposal — plus **break-even**, **concentration strategy**, **disenchant value**, and **Craft**/**Max** buttons. **Craft Queue** tracks planned crafts, bank/warband readiness, and one-click shopping.
+Sale price minus AH cut, optional **expected deposit**, and materials — with **Recommended** AH/Vendor/DE disposal — plus **break-even**, **concentration strategy**, **disenchant value**, and **Craft**/**Max** buttons. **Craft Queue** tracks planned crafts, bank/warband readiness, live quantity-aware AH price scanning, and one-click shopping.
 
 ### All recipes & Auction house
 **All recipes** includes **Sale Each**, **Station**, **Profit/s**, **Return**, **Gold/day**, **Exp. Deposit**, **Trend**, **Listed**, and a **trend heatmap**. Enable **Embed tabs in the auction house window** in options to place all four Craftonomics AH tabs directly along Blizzard's AH frame.
@@ -67,17 +67,23 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.45.3.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.46.0.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.45.3
+Craftonomics 5.46.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.46.0
+- **Quantity-aware live AH pricing in Craft Queue (`Scan prices`):** added a **Scan prices** button in the Craft Queue footer while at the auction house. It scans live auction house listings for every material and crafted output in your queue (reusing recent lookups, skipping vendor/bound materials and your own non-commodity auctions), pools shared material demand across all queued recipes so cheap listings are never double-counted, and recalculates costs and estimated profit using actual available quantities across price tiers.
+  - **Bait-listing & supply-shortage visibility:** the top-right summary switches to **Live:** (or **Live (!):** when the auction house doesn't have enough units listed) with a hover tooltip comparing live vs. baseline cost and profit; per-recipe tooltips and the **Shop for queue** tooltip highlight affected materials and actual missing buy cost.
+  - **Persists until logout:** scanned queue prices stay active after you leave the auction house so you can check them at the crafting table, and can be refreshed anytime at the AH (**Rescan**) or cleared by right-clicking the **Live** summary.
+- **Cleaner Craft Queue rows:** removed the inline **Track** button from each row to give recipe names more room (**Track recipe** remains available in the row's right-click menu).
+
 5.45.3
 - **Fixed embedded Auction House tab polish:** kept the Auction House NPC portrait and frame border cleanly above Craftonomics' embedded tabs, and made Blizzard's underlying selected tab fade cleanly behind a height-matched unselected tab so only the active Craftonomics tab appears highlighted.
 - **Behind-the-scenes cleanup:** consolidated shared window, scroll list, sort arrow, money formatting, icon, and bag helpers and removed unused code with no changes to your settings or behavior.

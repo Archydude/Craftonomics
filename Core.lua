@@ -84,7 +84,121 @@ end
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+events:RegisterEvent("ADDON_ACTION_BLOCKED")
+
+-- Lightweight taint tracer: keeps the last 40 Craftonomics UI/AH breadcrumbs in
+-- memory and, on ADDON_ACTION_FORBIDDEN/BLOCKED (or /crafto taint), scans Blizzard
+-- frames with read-only issecurevariable() and saves the snapshot to ns.db.taintLog.
+local TAINT_MAX_TRACE, TAINT_MAX_LOGS = 40, 10
+local taintTrace = {}
+
+function ns.TaintTrace(tag)
+	if #taintTrace >= TAINT_MAX_TRACE then table.remove(taintTrace, 1) end
+	taintTrace[#taintTrace + 1] = string.format("%.2f %s", GetTime and GetTime() or 0, tostring(tag))
+end
+
+local function scanTableTaint(out, label, tbl, onlyMine)
+	local isSecVar = _G.issecurevariable
+	if type(tbl) ~= "table" or not isSecVar then return end
+	for k in pairs(tbl) do
+		local ok, sec, by = pcall(isSecVar, tbl, k)
+		if ok and not sec and by then
+			if not onlyMine or by == ADDON_NAME then
+				local ks = tostring(k)
+				if not (onlyMine and label == "_G" and (ks:find("^Craftonomics") or ks:find("^SLASH_CRAFTONOMICS") or ks:find("^LibAHFrame"))) then
+					out[#out + 1] = string.format("%s.%s (%s)", label, ks, tostring(by))
+					if #out >= 80 then return end
+				end
+			end
+		end
+	end
+end
+
+local function captureTaint(reason, blockedFunc)
+	local tainted = {}
+	local globals = {
+		"FRAME_THAT_OPENED_BAGS", "ContainerFrameItemButton_OnClick", "OpenAllBags", "CloseAllBags",
+		"ToggleAllBags", "StaticPopup_Visible", "StaticPopup_Show", "StaticPopup_Hide",
+		"HandleModifiedItemClick", "AuctionHouseFrame", "BankFrame", "ProfessionsFrame",
+		"UIPanelWindows", "UISpecialFrames", "C_Container", "C_AuctionHouse",
+	}
+	local isSecVar = _G.issecurevariable
+	if isSecVar then
+		for _, g in ipairs(globals) do
+			local ok, sec, by = pcall(isSecVar, g)
+			if ok and not sec and by then
+				tainted[#tainted + 1] = string.format("_G.%s (%s)", g, tostring(by))
+			end
+		end
+	end
+	local targets = {
+		{ "AH", _G.AuctionHouseFrame },
+		{ "AH.CommSell", _G.AuctionHouseFrame and _G.AuctionHouseFrame.CommoditiesSellFrame },
+		{ "AH.ItemSell", _G.AuctionHouseFrame and _G.AuctionHouseFrame.ItemSellFrame },
+		{ "AH.CommBuy", _G.AuctionHouseFrame and _G.AuctionHouseFrame.CommoditiesBuyFrame },
+		{ "AH.ItemBuy", _G.AuctionHouseFrame and _G.AuctionHouseFrame.ItemBuyFrame },
+		{ "AH.Browse", _G.AuctionHouseFrame and _G.AuctionHouseFrame.BrowseResultsFrame },
+		{ "Bank", _G.BankFrame },
+		{ "Bank.Panel", _G.BankFrame and _G.BankFrame.BankPanel },
+		{ "Bags", _G.ContainerFrameCombinedBags },
+		{ "Bag1", _G.ContainerFrame1 },
+		{ "Bag2", _G.ContainerFrame2 },
+		{ "Popup1", _G.StaticPopup1 },
+		{ "Popup2", _G.StaticPopup2 },
+		{ "Prof", _G.ProfessionsFrame },
+		{ "C_Container", _G.C_Container },
+		{ "C_AuctionHouse", _G.C_AuctionHouse },
+		{ "UIPanelWindows", _G.UIPanelWindows },
+	}
+	if _G.AuctionHouseFrame and _G.AuctionHouseFrame.Tabs then
+		for i, tab in ipairs(_G.AuctionHouseFrame.Tabs) do
+			targets[#targets + 1] = { "AH.Tab" .. i, tab }
+		end
+	end
+	for _, pair in ipairs(targets) do
+		if #tainted >= 80 then break end
+		scanTableTaint(tainted, pair[1], pair[2], false)
+	end
+	if #tainted < 80 then scanTableTaint(tainted, "_G", _G, true) end
+	local traceCopy = {}
+	for i = 1, #taintTrace do traceCopy[i] = taintTrace[i] end
+	local snap = {
+		at = time and time() or 0,
+		reason = reason,
+		func = blockedFunc,
+		ahOpen = _G.AuctionHouseFrame and _G.AuctionHouseFrame.IsShown and _G.AuctionHouseFrame:IsShown() or false,
+		bankOpen = _G.BankFrame and _G.BankFrame.IsShown and _G.BankFrame:IsShown() or false,
+		merchantOpen = _G.MerchantFrame and _G.MerchantFrame.IsShown and _G.MerchantFrame:IsShown() or false,
+		inCombat = InCombatLockdown and InCombatLockdown() or false,
+		tainted = tainted,
+		trace = traceCopy,
+	}
+	if ns.db then
+		ns.db.taintLog = ns.db.taintLog or {}
+		ns.db.taintLog[#ns.db.taintLog + 1] = snap
+		while #ns.db.taintLog > TAINT_MAX_LOGS do table.remove(ns.db.taintLog, 1) end
+	end
+	return snap
+end
+
+local function reportTaint(snap)
+	local say = ns.Shopping and ns.Shopping.Say or print
+	local count = #snap.tainted
+	say(string.format("Taint scan (%s%s): %d tainted key(s) found. Saved to CraftonomicsDB.taintLog.",
+		snap.reason, snap.func and (" -> " .. tostring(snap.func)) or "", count))
+	for i = 1, math.min(count, 10) do
+		say("  " .. snap.tainted[i])
+	end
+	if count > 10 then say(string.format("  ...and %d more (see SavedVariables).", count - 10)) end
+end
+
 events:SetScript("OnEvent", function(self, event, ...)
+	if event == "ADDON_ACTION_FORBIDDEN" or event == "ADDON_ACTION_BLOCKED" then
+		local addon, func = ...
+		if addon == ADDON_NAME then captureTaint(event, func) end
+		return
+	end
 	if event == "PLAYER_ENTERING_WORLD" then
 		-- A fresh login (or another character) starts a new session; /reload keeps
 		-- the running total.
@@ -266,6 +380,15 @@ SlashCmdList.CRAFTONOMICS = function(msg)
 	end
 	if command == "testbags" then
 		if ns.Gone and ns.Gone.ExplainBags then ns.Gone.ExplainBags() end
+		return
+	end
+	if command == "taint" or command == "testtaint" then
+		if value == "clear" then
+			if ns.db then ns.db.taintLog = nil end
+			ns.Shopping.Say("Cleared saved taint debug log.")
+		else
+			reportTaint(captureTaint("manual"))
+		end
 		return
 	end
 	ns.Options.Open()

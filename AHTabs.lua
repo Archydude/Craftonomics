@@ -230,6 +230,7 @@ local function restoreBlizzardTabAlpha(holder)
 end
 
 local function hideCraftonomicsHolders()
+	if ns.TaintTrace then ns.TaintTrace("ahtab:hide:" .. tostring(activeKey)) end
 	sellStayToken = sellStayToken + 1
 	activeKey = nil
 	for _, key in ipairs(TAB_ORDER) do
@@ -369,6 +370,7 @@ local function hookBlizzardTabs(ah)
 	ahHooked[ah] = true
 	if hooksecurefunc and ah.SetDisplayMode then
 		hooksecurefunc(ah, "SetDisplayMode", function(self, mode)
+			if ns.TaintTrace then ns.TaintTrace("ahtab:SetDisplayMode active=" .. tostring(activeKey)) end
 			if activeKey == nil or mode == nil or #mode == 0 then return end
 			-- Right-clicking a bag item while a Craftonomics tab is open fires
 			-- SetDisplayMode(CommoditiesSell / ItemSell) from ContainerFrame.
@@ -395,6 +397,7 @@ local function hookBlizzardTabs(ah)
 		if sf then
 			if hooksecurefunc and sf.SetItem then
 				hooksecurefunc(sf, "SetItem", function(_, itemLocation)
+					if ns.TaintTrace then ns.TaintTrace("ahtab:" .. sellName .. ".SetItem hasLoc=" .. tostring(itemLocation ~= nil)) end
 					-- Right-clicking a bag item calls SetItem(itemLocation) even when
 					-- starting from Blizzard's Buy / Sell / Auctions tab: open
 					-- Craftonomics - Sell instead of Blizzard's sell pane.
@@ -1514,6 +1517,7 @@ end
 -- frames (e.g. Auctionator's) and overlays our holder without ever calling
 -- AuctionHouseFrame:SetDisplayMode() or writing displayMode / selectedTab.
 selectCraftonomicsTab = function(key)
+	if ns.TaintTrace then ns.TaintTrace("ahtab:select:" .. tostring(key)) end
 	local ah = Search.GameWindow() or AuctionHouseFrame
 	local holder = holders[key]
 	local btn = buttons[key]

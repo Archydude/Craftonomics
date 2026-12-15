@@ -22,7 +22,6 @@ local ROW_HEIGHT = 28
 local ICON_SIZE = 18
 local STEP_BTN_SIZE = 20
 local REMOVE_BTN_SIZE = 18
-local TRACK_BTN_WIDTH = 48
 local STATUS_WIDTH = 72
 local REFRESH_DELAY = 0.15
 
@@ -32,9 +31,24 @@ local RESIZE_DOWN = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down"
 
 local EMPTY_TEXT = "Your craft queue is empty.\n\nClick Queue on the panel, or right-click a recipe in Best crafts."
 
-local frame, scrollBox, empty, summaryLeft, summaryRight, shopButton, clearButton, grip, render
+local frame, scrollBox, empty, summaryLeft, summaryRight, summaryRightBtn, shopButton, scanButton, clearButton, grip, render
 local refreshQueued = false
 local lastMissing, lastToAdd, lastMissingTotal, lastToAddTotal, lastTotalCrafts = {}, {}, 0, 0, 0
+local lastSummary = nil
+
+local function ageText(ts)
+	if not (ts and time) then return "just now" end
+	local sec = math.max(time() - ts, 0)
+	if sec < 60 then return "just now" end
+	local mins = math.floor(sec / 60)
+	if mins < 60 then return format("%d min ago", mins) end
+	return format("%dh ago", math.floor(mins / 60))
+end
+
+local function itemLabel(itemID)
+	local name = itemID and C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID)
+	return name or ("Item " .. tostring(itemID))
+end
 
 local function clampSize(w, h)
 	w = math.max(MIN_WIDTH, math.min(MAX_WIDTH, math.floor((tonumber(w) or DEFAULT_WIDTH) + 0.5)))
@@ -135,12 +149,37 @@ local function rowTooltip(row)
 		end
 		if eval.cost or eval.profit then
 			GameTooltip:AddLine(" ")
+			local live = eval.live
 			if eval.cost then
-				GameTooltip:AddDoubleLine("Material cost", Money(eval.cost), 1, 1, 1, 1, 1, 1)
+				GameTooltip:AddDoubleLine(live and "Material cost (live qty)" or "Material cost",
+					Money(eval.cost), 1, 1, 1, 1, 1, 1)
+				if live and live.baseCost and math.abs(live.baseCost - eval.cost) >= 1 then
+					GameTooltip:AddDoubleLine("  Baseline cost", Money(live.baseCost), 0.65, 0.65, 0.65, 0.65, 0.65, 0.65)
+				end
 			end
 			if eval.profit then
-				GameTooltip:AddDoubleLine("Estimated profit",
+				GameTooltip:AddDoubleLine(live and "Estimated profit (live)" or "Estimated profit",
 					Color(ns.AmountColor(eval.profit), Money(eval.profit)), 1, 1, 1, 1, 1, 1)
+				if live and live.baseProfit and math.abs(live.baseProfit - eval.profit) >= 1 then
+					GameTooltip:AddDoubleLine("  Baseline profit",
+						Color(ns.AmountColor(live.baseProfit), Money(live.baseProfit)), 0.65, 0.65, 0.65, 1, 1, 1)
+				end
+			end
+			if live and live.details and #live.details > 0 then
+				GameTooltip:AddLine(" ")
+				GameTooltip:AddLine("Quantity price impact:", 1, 0.82, 0)
+				for _, d in ipairs(live.details) do
+					local name = itemLabel(d.itemID)
+					if d.short then
+						local right = d.unit and format("%d/%d on AH · avg %s", d.available, d.queueNeed, Money(d.unit))
+							or format("%d/%d on AH", d.available, d.queueNeed)
+						GameTooltip:AddDoubleLine("  " .. name, Color("missing", right), 1, 1, 1, 1, 1, 1)
+					elseif d.unit and d.lowest then
+						GameTooltip:AddDoubleLine(format("  %s (x%d)", name, d.queueNeed),
+							format("%s avg (min %s)", Money(d.unit), Money(d.lowest)),
+							1, 1, 1, 1, 0.82, 0.4)
+					end
+				end
 			end
 		end
 	end
@@ -158,14 +197,6 @@ local function isRecipeTracked(recipeID)
 	if not (recipeID and canTrackApi()) then return false end
 	local ok, tracked = pcall(C_TradeSkillUI.IsRecipeTracked, recipeID, false)
 	return ok and tracked == true
-end
-
-local function updateTrackButton(btn, recipeID)
-	local tracked = isRecipeTracked(recipeID)
-	btn:SetText(tracked and Color("good", "Track") or "Track")
-	if btn.LockHighlight and btn.UnlockHighlight then
-		if tracked then btn:LockHighlight() else btn:UnlockHighlight() end
-	end
 end
 
 local function toggleRecipeTracked(recipeID)
@@ -270,32 +301,8 @@ local function createRow(row)
 	end, "Decrease (Shift-click: -10)")
 	row.dec:SetPoint("RIGHT", row.inc, "LEFT", -2, 0)
 
-	row.track = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
-	row.track:SetSize(TRACK_BTN_WIDTH, STEP_BTN_SIZE)
-	row.track:SetText("Track")
-	row.track:SetPoint("RIGHT", row.dec, "LEFT", -4, 0)
-	row.track:SetScript("OnClick", function(self)
-		if row.data and row.data.entry then
-			toggleRecipeTracked(row.data.entry.recipeID)
-			if GameTooltip and GameTooltip:IsOwned(self) then self:GetScript("OnEnter")(self) end
-		end
-	end)
-	row.track:SetScript("OnEnter", function(self)
-		if not (GameTooltip and row.data and row.data.entry) then return end
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		if isRecipeTracked(row.data.entry.recipeID) then
-			GameTooltip:SetText("Untrack recipe")
-			GameTooltip:AddLine("This recipe is currently tracked in Blizzard's objective tracker. Click to untrack it.", 1, 1, 1, true)
-		else
-			GameTooltip:SetText("Track recipe")
-			GameTooltip:AddLine("Adds this recipe to Blizzard's objective tracker so you can follow its materials on screen.", 1, 1, 1, true)
-		end
-		GameTooltip:Show()
-	end)
-	row.track:SetScript("OnLeave", GameTooltip_Hide)
-
 	row.status = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	row.status:SetPoint("RIGHT", row.track, "LEFT", -6, 0)
+	row.status:SetPoint("RIGHT", row.dec, "LEFT", -6, 0)
 	row.status:SetWidth(STATUS_WIDTH)
 	row.status:SetJustifyH("RIGHT")
 	row.status:SetWordWrap(false)
@@ -326,11 +333,7 @@ local function drawRow(row, data)
 	row.remove:SetShown(not header)
 	row.inc:SetShown(not header)
 	row.dec:SetShown(not header)
-	local showTrack = not header and canTrackApi()
-	row.track:SetShown(showTrack)
 	row.status:SetShown(not header)
-	row.status:ClearAllPoints()
-	row.status:SetPoint("RIGHT", showTrack and row.track or row.dec, "LEFT", -6, 0)
 
 	row.text:ClearAllPoints()
 	if header then
@@ -349,7 +352,6 @@ local function drawRow(row, data)
 		row.text:SetText((entry.qty or 0) <= 0 and Color("muted", label) or label)
 		if row.dec.SetEnabled then row.dec:SetEnabled((entry.qty or 0) > 0) end
 		row.status:SetText(statusText(entry, data.eval))
-		if showTrack then updateTrackButton(row.track, entry.recipeID) end
 	end
 	if GameTooltip:IsOwned(row) then
 		if header then GameTooltip:Hide() else rowTooltip(row) end
@@ -358,6 +360,7 @@ end
 
 local function buildRows()
 	local entries = ns.CraftQueue.Entries()
+	local demandInfo = ns.CraftQueue.BuildLiveDemand and ns.CraftQueue.BuildLiveDemand() or nil
 	local byProf, order = {}, {}
 	for _, entry in ipairs(entries) do
 		local prof = entry.professionName or "Professions"
@@ -371,23 +374,63 @@ local function buildRows()
 	end
 	local rows, recipeCount, craftCount = {}, 0, 0
 	local totalProfit, hasProfit, allPriced = 0, false, true
+	local totalCost, baseCost, baseProfit, hasBaseCost, hasBaseProfit = 0, 0, 0, false, false
+	local anyLive, anyShort, shortByID = false, false, {}
 	for _, prof in ipairs(order) do
 		local group = byProf[prof]
 		rows[#rows + 1] = { header = true, name = prof, count = #group }
 		for i, entry in ipairs(group) do
-			local eval = ns.CraftQueue.EvaluateEntry(entry)
+			local eval = ns.CraftQueue.EvaluateEntry(entry, demandInfo)
 			recipeCount = recipeCount + 1
 			craftCount = craftCount + entry.qty
+			if eval.cost then totalCost = totalCost + eval.cost end
 			if eval.profit then
 				totalProfit = totalProfit + eval.profit
 				hasProfit = true
 			elseif (entry.qty or 0) > 0 then
 				allPriced = false
 			end
+			if eval.live then
+				anyLive = true
+				if eval.live.short then anyShort = true end
+				if eval.live.baseCost then
+					baseCost = baseCost + eval.live.baseCost
+					hasBaseCost = true
+				end
+				if eval.live.baseProfit then
+					baseProfit = baseProfit + eval.live.baseProfit
+					hasBaseProfit = true
+				end
+				for _, d in ipairs(eval.live.details or {}) do
+					if d.short and not shortByID[d.itemID] then shortByID[d.itemID] = d end
+				end
+			else
+				if eval.cost then
+					baseCost = baseCost + eval.cost
+					hasBaseCost = true
+				end
+				if eval.profit then
+					baseProfit = baseProfit + eval.profit
+					hasBaseProfit = true
+				end
+			end
 			rows[#rows + 1] = { entry = entry, eval = eval, stripe = i % 2 == 0 }
 		end
 	end
-	return rows, recipeCount, craftCount, totalProfit, hasProfit, allPriced
+	local summary = {
+		recipeCount = recipeCount,
+		craftCount = craftCount,
+		totalProfit = totalProfit,
+		hasProfit = hasProfit,
+		allPriced = allPriced,
+		totalCost = totalCost,
+		baseCost = hasBaseCost and baseCost or nil,
+		baseProfit = hasBaseProfit and baseProfit or nil,
+		anyLive = anyLive,
+		anyShort = anyShort,
+		shortByID = shortByID,
+	}
+	return rows, summary
 end
 
 local function updateFooter()
@@ -397,7 +440,7 @@ local function updateFooter()
 	local target = ns.Shopping.ListTarget()
 	if target == "tsm" then
 		shopButton:SetText(missingTotal > 0 and format("Copy TSM search (%d)", missingTotal) or "Copy TSM search")
-		shopButton:SetWidth(math.max(140, shopButton:GetFontString():GetUnboundedStringWidth() + 26))
+		shopButton:SetWidth(math.max(122, shopButton:GetFontString():GetUnboundedStringWidth() + 24))
 		shopButton:SetEnabled(target ~= nil and totalCrafts > 0 and missingTotal > 0)
 	else
 		local label
@@ -411,10 +454,98 @@ local function updateFooter()
 			label = format("Shop for queue (%d)", toAddTotal)
 		end
 		shopButton:SetText(label)
-		shopButton:SetWidth(math.max(140, shopButton:GetFontString():GetUnboundedStringWidth() + 26))
+		shopButton:SetWidth(math.max(122, shopButton:GetFontString():GetUnboundedStringWidth() + 24))
 		shopButton:SetEnabled(target ~= nil and totalCrafts > 0 and toAddTotal > 0)
 	end
+	if scanButton and ns.CraftQueue.LiveScanState then
+		local st = ns.CraftQueue.LiveScanState()
+		local ahOpen = ns.AuctionSearch and ns.AuctionSearch.IsOpen and ns.AuctionSearch.IsOpen()
+		local neutral = ns.AuctionSearch and ns.AuctionSearch.IsNeutral and ns.AuctionSearch.IsNeutral()
+		if st.scanning then
+			scanButton:SetText(format("Stop (%d/%d)", st.done, st.total))
+			scanButton:SetEnabled(true)
+		else
+			scanButton:SetText(st.hasData and "Rescan" or "Scan prices")
+			scanButton:SetEnabled(ahOpen == true and not neutral and totalCrafts > 0)
+		end
+		scanButton:SetWidth(math.max(82, scanButton:GetFontString():GetUnboundedStringWidth() + 22))
+	end
 	clearButton:SetEnabled(ns.CraftQueue.Count() > 0)
+end
+
+local function showScanTip(self)
+	GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
+	local st = ns.CraftQueue.LiveScanState and ns.CraftQueue.LiveScanState() or {}
+	local ahOpen = ns.AuctionSearch and ns.AuctionSearch.IsOpen and ns.AuctionSearch.IsOpen()
+	local neutral = ns.AuctionSearch and ns.AuctionSearch.IsNeutral and ns.AuctionSearch.IsNeutral()
+	if st.scanning then
+		GameTooltip:SetText(format("Scanning live AH prices (%d/%d)...", st.done, st.total))
+		GameTooltip:AddLine("Click to stop scanning and keep prices already read.", 1, 1, 1, true)
+	else
+		GameTooltip:SetText("Scan live AH prices")
+		GameTooltip:AddLine("Scans all queued materials and outputs on the auction house and recalculates costs and profit using actual available quantities across price tiers.",
+			1, 1, 1, true)
+		if neutral then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("Unavailable at Neutral Auction Houses.", 1, 0.5, 0.5, true)
+		elseif not ahOpen then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("Open the auction house to scan.", 0.7, 0.7, 0.7, true)
+		elseif lastTotalCrafts == 0 then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("Queue at least one craft first.", 0.7, 0.7, 0.7, true)
+		end
+		if st.hasData then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine(format("Live prices active (%d item%s · %s).",
+				st.count, st.count == 1 and "" or "s", ageText(st.scannedAt)), 0.4, 0.85, 1, true)
+			GameTooltip:AddLine("Right-click the summary (or this button at the AH) to clear live prices.", 0.7, 0.7, 0.7, true)
+		end
+	end
+	GameTooltip:Show()
+end
+
+local function showSummaryTip(self)
+	if not (lastSummary and lastSummary.hasProfit) then return end
+	GameTooltip:SetOwner(self, "ANCHOR_TOPRIGHT")
+	local st = ns.CraftQueue.LiveScanState and ns.CraftQueue.LiveScanState() or {}
+	if lastSummary.anyLive then
+		GameTooltip:SetText("Live quantity-aware queue profit")
+		if st.scannedAt then
+			GameTooltip:AddLine(format("Scanned %s (%d item%s in memory until logout)",
+				ageText(st.scannedAt), st.count or 0, (st.count or 0) == 1 and "" or "s"), 0.7, 0.7, 0.7)
+		end
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddDoubleLine("Live material cost", Money(lastSummary.totalCost), 1, 1, 1, 1, 1, 1)
+		if lastSummary.baseCost and math.abs(lastSummary.baseCost - lastSummary.totalCost) >= 1 then
+			GameTooltip:AddDoubleLine("Baseline material cost", Money(lastSummary.baseCost), 0.7, 0.7, 0.7, 0.7, 0.7, 0.7)
+		end
+		GameTooltip:AddDoubleLine("Live profit",
+			Color(ns.AmountColor(lastSummary.totalProfit), Money(lastSummary.totalProfit)), 1, 1, 1, 1, 1, 1)
+		if lastSummary.baseProfit and math.abs(lastSummary.baseProfit - lastSummary.totalProfit) >= 1 then
+			GameTooltip:AddDoubleLine("Baseline profit",
+				Color(ns.AmountColor(lastSummary.baseProfit), Money(lastSummary.baseProfit)), 0.7, 0.7, 0.7, 1, 1, 1)
+		end
+		if lastSummary.anyShort then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("Insufficient AH supply:", 1, 0.4, 0.3)
+			for _, d in pairs(lastSummary.shortByID) do
+				GameTooltip:AddDoubleLine("  " .. itemLabel(d.itemID),
+					Color("missing", format("%d / %d listed", d.available, d.queueNeed)), 1, 1, 1, 1, 1, 1)
+			end
+		end
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(Color("simulated", "Right-click: clear live prices"))
+	else
+		GameTooltip:SetText("Estimated queue profit")
+		GameTooltip:AddDoubleLine("Material cost", Money(lastSummary.totalCost), 1, 1, 1, 1, 1, 1)
+		GameTooltip:AddDoubleLine("Estimated profit",
+			Color(ns.AmountColor(lastSummary.totalProfit), Money(lastSummary.totalProfit)), 1, 1, 1, 1, 1, 1)
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine("Stand at the auction house and click Scan prices to recalculate using actual available quantities.",
+			0.7, 0.7, 0.7, true)
+	end
+	GameTooltip:Show()
 end
 
 local function showShopTip(self)
@@ -448,15 +579,34 @@ local function showShopTip(self)
 		GameTooltip:SetText(target == "tsm" and "Copy TSM search for queue" or "Add missing queue materials")
 	end
 	local items = partial and lastToAdd or lastMissing
-	local buyTotal = 0
 	for _, mat in ipairs(items) do
 		ns.Shopping.AddMissingLine(GameTooltip, mat.itemID, mat.qty)
-		local price = ns.Prices.Buy(mat.itemID)
-		if price then buyTotal = buyTotal + price * mat.qty end
 	end
-	if buyTotal > 0 then
+	local buyTotal, baseBuyTotal, anyLive, shorts
+	if ns.CraftQueue.LiveBuyCost then
+		buyTotal, baseBuyTotal, anyLive, shorts = ns.CraftQueue.LiveBuyCost(items)
+	else
+		buyTotal = 0
+		for _, mat in ipairs(items) do
+			local price = ns.Prices.Buy(mat.itemID)
+			if price then buyTotal = buyTotal + price * mat.qty end
+		end
+	end
+	if buyTotal and buyTotal > 0 then
 		GameTooltip:AddLine(" ")
-		GameTooltip:AddDoubleLine(partial and "Remaining missing cost" or "Total missing cost", Money(buyTotal), 1, 1, 1, 1, 1, 1)
+		local label = partial and (anyLive and "Remaining missing cost (live qty)" or "Remaining missing cost")
+			or (anyLive and "Total missing cost (live qty)" or "Total missing cost")
+		GameTooltip:AddDoubleLine(label, Money(buyTotal), 1, 1, 1, 1, 1, 1)
+		if anyLive and baseBuyTotal and math.abs(baseBuyTotal - buyTotal) >= 1 then
+			GameTooltip:AddDoubleLine("  At baseline prices", Money(baseBuyTotal), 0.65, 0.65, 0.65, 0.65, 0.65, 0.65)
+		end
+	end
+	if shorts and #shorts > 0 then
+		GameTooltip:AddLine(" ")
+		for _, s in ipairs(shorts) do
+			GameTooltip:AddDoubleLine("  " .. itemLabel(s.itemID),
+				Color("missing", format("Only %d/%d on AH", s.available, s.need)), 1, 1, 1, 1, 1, 1)
+		end
 	end
 	if covered then
 		GameTooltip:AddLine(" ")
@@ -472,23 +622,39 @@ end
 render = function()
 	refreshQueued = false
 	if not (frame and frame:IsShown()) then return end
-	local rows, recipeCount, craftCount, totalProfit, hasProfit, allPriced = buildRows()
+	local rows, s = buildRows()
+	lastSummary = s
 	scrollBox:SetDataProvider(CreateDataProvider(rows), ScrollBoxConstants.RetainScrollPosition)
 	empty:SetShown(#rows == 0)
-	if recipeCount > 0 then
+	if s.recipeCount > 0 then
 		summaryLeft:SetText(format("%d recipe%s  ·  %d craft%s",
-			recipeCount, recipeCount == 1 and "" or "s",
-			craftCount, craftCount == 1 and "" or "s"))
+			s.recipeCount, s.recipeCount == 1 and "" or "s",
+			s.craftCount, s.craftCount == 1 and "" or "s"))
 	else
 		summaryLeft:SetText("")
 	end
-	if hasProfit then
-		local prefix = allPriced and "Est. profit: " or "Est. profit (priced): "
-		summaryRight:SetText(prefix .. Color(ns.AmountColor(totalProfit), Money(totalProfit)))
+	if s.hasProfit then
+		local prefix
+		if s.anyLive then
+			prefix = s.anyShort and (Color("missing", "Live (!): ")) or (Color("simulated", "Live: "))
+		else
+			prefix = s.allPriced and "Est. profit: " or "Est. profit (priced): "
+		end
+		summaryRight:SetText(prefix .. Color(ns.AmountColor(s.totalProfit), Money(s.totalProfit)))
+		if summaryRightBtn then
+			local w = summaryRight.GetStringWidth and summaryRight:GetStringWidth() or 120
+			summaryRightBtn:SetWidth(math.max(w + 6, 40))
+			summaryRightBtn:Show()
+		end
 	else
 		summaryRight:SetText("")
+		if summaryRightBtn then summaryRightBtn:Hide() end
 	end
 	updateFooter()
+	if GameTooltip and GameTooltip.IsOwned then
+		if summaryRightBtn and GameTooltip:IsOwned(summaryRightBtn) then showSummaryTip(summaryRightBtn) end
+		if scanButton and GameTooltip:IsOwned(scanButton) then showScanTip(scanButton) end
+	end
 end
 
 local function queueRefresh()
@@ -508,8 +674,20 @@ local function create()
 
 	summaryLeft = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	summaryLeft:SetPoint("TOPLEFT", SIDE + 2, -SUMMARY_TOP)
-	summaryRight = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	summaryRight:SetPoint("TOPRIGHT", -SIDE - 2, -SUMMARY_TOP)
+	summaryRightBtn = CreateFrame("Button", nil, frame)
+	summaryRightBtn:SetHeight(16)
+	summaryRightBtn:SetPoint("TOPRIGHT", -SIDE - 2, -SUMMARY_TOP)
+	summaryRightBtn:RegisterForClicks("RightButtonUp")
+	summaryRightBtn:SetScript("OnClick", function(_, mouseButton)
+		if mouseButton == "RightButton" and lastSummary and lastSummary.anyLive and ns.CraftQueue.ClearLivePrices then
+			ns.CraftQueue.ClearLivePrices()
+			GameTooltip:Hide()
+		end
+	end)
+	summaryRightBtn:SetScript("OnEnter", showSummaryTip)
+	summaryRightBtn:SetScript("OnLeave", GameTooltip_Hide)
+	summaryRight = summaryRightBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	summaryRight:SetPoint("RIGHT", 0, 0)
 	summaryRight:SetJustifyH("RIGHT")
 
 	frame.Inset:ClearAllPoints()
@@ -538,8 +716,28 @@ local function create()
 	shopButton:SetScript("OnEnter", showShopTip)
 	shopButton:SetScript("OnLeave", GameTooltip_Hide)
 
+	scanButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+	scanButton:SetHeight(22)
+	scanButton:SetPoint("LEFT", shopButton, "RIGHT", 6, 0)
+	scanButton:SetMotionScriptsWhileDisabled(true)
+	scanButton:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	scanButton:SetScript("OnClick", function(_, mouseButton)
+		local st = ns.CraftQueue.LiveScanState and ns.CraftQueue.LiveScanState()
+		if mouseButton == "RightButton" then
+			if st and st.hasData and ns.CraftQueue.ClearLivePrices then ns.CraftQueue.ClearLivePrices() end
+			return
+		end
+		if st and st.scanning then
+			ns.CraftQueue.StopLiveScan()
+		elseif ns.CraftQueue.ScanLivePrices then
+			ns.CraftQueue.ScanLivePrices()
+		end
+	end)
+	scanButton:SetScript("OnEnter", showScanTip)
+	scanButton:SetScript("OnLeave", GameTooltip_Hide)
+
 	clearButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-	clearButton:SetSize(64, 22)
+	clearButton:SetSize(56, 22)
 	clearButton:SetPoint("BOTTOMRIGHT", -22, 8)
 	clearButton:SetText("Clear")
 	clearButton:SetScript("OnClick", function() ns.CraftQueue.Clear() end)

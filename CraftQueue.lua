@@ -10,7 +10,15 @@ ns.CraftQueue = CraftQueue
 local format = string.format
 
 local PRESET_CRAFTS = { 1, 5, 10 }
+local SCAN_OWNER = "craftqueue"
+local CACHE_FRESH_SECONDS = 30
 local customCrafts
+
+-- Live AH tier snapshots kept in memory until logout or ClearLivePrices:
+-- itemID -> { commodity, rows, totalAvail, lowest, at }.
+local liveDepth = {}
+local liveScannedAt = nil
+local scanState = nil
 
 local function maxCrafts()
 	return (ns.Shopping and ns.Shopping.MAX_CRAFTS) or 999
@@ -499,45 +507,277 @@ local function resolveOutput(entry, scan)
 	return itemID, link
 end
 
-local function estimateCostAndProfit(entry, schematic, scan, picks, liveRow)
-	if liveRow and liveRow.cost and (not entry.picks or picksEqual(picks, liveRow.picks)) then
-		local unitProfit = (ns.db and ns.db.countProcs) and liveRow.expected or liveRow.profit
-		return liveRow.cost * entry.qty, unitProfit and (unitProfit * entry.qty) or nil
-	end
-	if not (schematic and schematic.reagentSlotSchematics and ns.Prices) then return nil, nil end
-	local unitCost = 0
-	for slotIndex, slot in ipairs(schematic.reagentSlotSchematics) do
-		if slot.required and slot.quantityRequired and slot.quantityRequired > 0 then
-			local pickedID = picks and picks[slotIndex]
-			local best = pickedID and ns.Prices.Material(pickedID) or nil
-			if not pickedID then
-				for _, reagent in ipairs(slot.reagents or {}) do
-					local price = reagent.itemID and ns.Prices.Material(reagent.itemID)
-					if price and (not best or price < best) then best = price end
-				end
+local function isAhMaterial(itemID)
+	if not (itemID and itemID > 0) then return false end
+	if ns.Prices and ns.Prices.IsBoundMaterial and ns.Prices.IsBoundMaterial(itemID) then return false end
+	if ns.Prices and ns.Prices.BuysAtVendor and ns.Prices.BuysAtVendor(itemID) then return false end
+	return true
+end
+
+local function slotMaterialID(slot, slotIndex, picks)
+	local pickedID = picks and picks[slotIndex]
+	if pickedID then return pickedID end
+	local bestID, bestPrice
+	for _, reagent in ipairs(slot.reagents or {}) do
+		local id = reagent.itemID
+		if id then
+			local price = ns.Prices and ns.Prices.Material and ns.Prices.Material(id)
+			if price and (not bestPrice or price < bestPrice) then
+				bestID, bestPrice = id, price
+			elseif not bestID then
+				bestID = id
 			end
-			if not best then
-				unitCost = nil
-				break
-			end
-			unitCost = unitCost + best * slot.quantityRequired
 		end
 	end
-	if not unitCost then return nil, nil end
-	local totalCost = unitCost * entry.qty
-	local itemID, link = resolveOutput(entry, scan)
-	if not itemID then return totalCost, nil end
-	local sale = ns.Prices.Sale(link, itemID)
-	if not sale then return totalCost, nil end
-	local made = ((schematic.quantityMin or 1) + (schematic.quantityMax or schematic.quantityMin or 1)) / 2
-	local net = ns.Prices.NetProceeds and ns.Prices.NetProceeds(link, itemID, sale, made)
-		or (made * sale * (ns.db and ns.db.ahCut and (1 - ns.AH_CUT) or 1))
-	return totalCost, (net - unitCost) * entry.qty
+	return bestID
+end
+
+-- Walks live AH tiers for `qty` units of `itemID`. Returns nil if `itemID` has
+-- not been live-scanned; otherwise returns { total, unit, covered, available,
+-- lowest, short, qty, scanned }.
+local function tierCostFor(itemID, qty, fallbackUnit)
+	local depth = itemID and liveDepth[itemID]
+	if not depth then return nil end
+	qty = math.max(tonumber(qty) or 0, 0)
+	local remaining = qty
+	local spent, covered, available = 0, 0, 0
+	local lowest, lastUnit
+	for _, row in ipairs(depth.rows or {}) do
+		if depth.commodity or not row.mine then
+			local q = math.max(tonumber(row.qty) or 1, 0)
+			local p = tonumber(row.price)
+			if q > 0 and p and p > 0 then
+				local unit = depth.commodity and p or (p / q)
+				if not lowest then lowest = unit end
+				lastUnit = unit
+				available = available + q
+				if remaining > 0 then
+					local take = math.min(remaining, q)
+					spent = spent + take * unit
+					covered = covered + take
+					remaining = remaining - take
+				end
+			end
+		end
+	end
+	local short = remaining > 0
+	local tail = lastUnit or fallbackUnit
+	local total, weightedUnit
+	if qty == 0 then
+		total, weightedUnit = 0, lowest or fallbackUnit or 0
+	elseif remaining == 0 then
+		total, weightedUnit = spent, spent / qty
+	elseif tail then
+		total = spent + remaining * tail
+		weightedUnit = total / qty
+	end
+	return {
+		itemID = itemID,
+		total = total,
+		unit = weightedUnit,
+		covered = covered,
+		available = available,
+		lowest = lowest,
+		short = short,
+		qty = qty,
+		scanned = true,
+	}
+end
+
+local function liveSalePrice(link, itemID)
+	local depth = itemID and liveDepth[itemID]
+	if not (depth and depth.rows and depth.rows[1]) then return nil end
+	if depth.commodity then return depth.lowest end
+	local targetIlvl
+	if ns.QUALITY_CRAFTING and link and C_Item and C_Item.GetDetailedItemLevelInfo then
+		local ok, ilvl = pcall(C_Item.GetDetailedItemLevelInfo, link)
+		if ok and type(ilvl) == "number" and ilvl > 0 then targetIlvl = ilvl end
+	end
+	local fallback
+	for _, row in ipairs(depth.rows) do
+		local p = tonumber(row.price)
+		local q = math.max(tonumber(row.qty) or 1, 1)
+		if p and p > 0 then
+			local unit = p / q
+			if not fallback then fallback = unit end
+			if targetIlvl and row.itemLevel == targetIlvl then return unit end
+		end
+	end
+	return fallback
+end
+
+local function netProceedsFor(link, itemID, sale, made)
+	if not sale then return nil end
+	if ns.Prices and ns.Prices.NetProceeds then
+		return ns.Prices.NetProceeds(link, itemID, sale, made)
+	end
+	return made * sale * (ns.db and ns.db.ahCut and (1 - ns.AH_CUT) or 1)
+end
+
+-- Aggregates total required quantities of every AH material across all active
+-- queued recipes and computes one shared tier-weighted unit cost per material
+-- so recipes sharing a material never double-count cheap listings.
+function CraftQueue.BuildLiveDemand()
+	if not next(liveDepth) then return nil end
+	local demand = {}
+	for _, entry in ipairs(CraftQueue.Entries()) do
+		if (entry.qty or 0) > 0 then
+			local schematic, _, picks = resolveEntryContext(entry)
+			if schematic and schematic.reagentSlotSchematics then
+				for slotIndex, slot in ipairs(schematic.reagentSlotSchematics) do
+					if slot.required and slot.quantityRequired and slot.quantityRequired > 0 then
+						local id = slotMaterialID(slot, slotIndex, picks)
+						if isAhMaterial(id) then
+							demand[id] = (demand[id] or 0) + slot.quantityRequired * entry.qty
+						end
+					end
+				end
+			end
+		end
+	end
+	local info = {}
+	for itemID, totalQty in pairs(demand) do
+		if liveDepth[itemID] then
+			local fallback = ns.Prices and ns.Prices.Material and ns.Prices.Material(itemID)
+			info[itemID] = tierCostFor(itemID, totalQty, fallback)
+		end
+	end
+	return next(info) and info or nil
+end
+
+local function estimateCostAndProfit(entry, schematic, scan, picks, liveRow, demandInfo)
+	local baseCost, baseProfit
+	local matchedLive = liveRow and liveRow.cost and (not entry.picks or picksEqual(picks, liveRow.picks))
+	local made = schematic and (((schematic.quantityMin or 1) + (schematic.quantityMax or schematic.quantityMin or 1)) / 2) or 1
+	local outItemID, outLink = resolveOutput(entry, scan)
+	local flatSlotCost, allSlotsFlatPriced = 0, true
+
+	if schematic and schematic.reagentSlotSchematics and ns.Prices then
+		for slotIndex, slot in ipairs(schematic.reagentSlotSchematics) do
+			if slot.required and slot.quantityRequired and slot.quantityRequired > 0 then
+				local id = slotMaterialID(slot, slotIndex, picks)
+				local price = id and ns.Prices.Material(id)
+				if not price then
+					allSlotsFlatPriced = false
+				else
+					flatSlotCost = flatSlotCost + price * slot.quantityRequired * entry.qty
+				end
+			end
+		end
+	else
+		allSlotsFlatPriced = false
+	end
+
+	if matchedLive then
+		local unitProfit = (ns.db and ns.db.countProcs) and liveRow.expected or liveRow.profit
+		baseCost = liveRow.cost * entry.qty
+		baseProfit = unitProfit and (unitProfit * entry.qty) or nil
+	elseif allSlotsFlatPriced and schematic and schematic.reagentSlotSchematics then
+		baseCost = flatSlotCost
+		if outItemID then
+			local sale = ns.Prices.Sale(outLink, outItemID)
+			if sale then
+				local net = netProceedsFor(outLink, outItemID, sale, made)
+				baseProfit = net and (net * entry.qty - baseCost) or nil
+			end
+		end
+	end
+
+	-- Apply live quantity-weighted material prices and live output sale price when scanned.
+	if not next(liveDepth) then return baseCost, baseProfit, nil end
+	local liveSlotCost, allSlotsLivePriced, anyMatLive, anyShort = 0, true, false, false
+	local matDetails, seenDetail = {}, {}
+	if schematic and schematic.reagentSlotSchematics and ns.Prices then
+		for slotIndex, slot in ipairs(schematic.reagentSlotSchematics) do
+			if slot.required and slot.quantityRequired and slot.quantityRequired > 0 then
+				local id = slotMaterialID(slot, slotIndex, picks)
+				local qtyNeeded = slot.quantityRequired * entry.qty
+				local tier = id and demandInfo and demandInfo[id]
+				if tier then
+					anyMatLive = true
+					if tier.short then anyShort = true end
+					if tier.unit then
+						liveSlotCost = liveSlotCost + tier.unit * qtyNeeded
+					else
+						allSlotsLivePriced = false
+					end
+					if not seenDetail[id] and (tier.short or (tier.lowest and tier.unit and tier.unit > tier.lowest * 1.005)) then
+						seenDetail[id] = true
+						matDetails[#matDetails + 1] = {
+							itemID = id,
+							need = qtyNeeded,
+							queueNeed = tier.qty,
+							unit = tier.unit,
+							lowest = tier.lowest,
+							available = tier.available,
+							short = tier.short,
+						}
+					end
+				else
+					local price = id and ns.Prices.Material(id)
+					if price then
+						liveSlotCost = liveSlotCost + price * qtyNeeded
+					else
+						allSlotsLivePriced = false
+					end
+				end
+			end
+		end
+	else
+		allSlotsLivePriced = false
+	end
+
+	local outLiveSale = outItemID and liveSalePrice(outLink, outItemID) or nil
+	if not anyMatLive and not outLiveSale then
+		return baseCost, baseProfit, nil
+	end
+
+	local liveCost, liveProfit = baseCost, baseProfit
+	if matchedLive and allSlotsFlatPriced and allSlotsLivePriced then
+		local matDelta = liveSlotCost - flatSlotCost
+		local savedShare = (ns.db and ns.db.countProcs and liveRow.procs and liveRow.procs.savedShare) or 0
+		local saleDelta = 0
+		if outLiveSale and outItemID then
+			local baseSale = ns.Prices and ns.Prices.Sale and ns.Prices.Sale(outLink, outItemID)
+			local baseNet = baseSale and netProceedsFor(outLink, outItemID, baseSale, made)
+			local liveNet = netProceedsFor(outLink, outItemID, outLiveSale, made)
+			if baseNet and liveNet then
+				saleDelta = (liveNet - baseNet) * entry.qty
+				if ns.db and ns.db.countProcs and liveRow.procs and liveRow.procs.multicraft and baseNet > 0 then
+					saleDelta = saleDelta + liveRow.procs.multicraft * ((liveNet / baseNet) - 1) * entry.qty
+				end
+			end
+		end
+		liveCost = baseCost + matDelta
+		if baseProfit then
+			liveProfit = baseProfit - matDelta * (1 - savedShare) + saleDelta
+		end
+	elseif allSlotsLivePriced then
+		liveCost = liveSlotCost
+		if outItemID then
+			local sale = outLiveSale or (ns.Prices and ns.Prices.Sale and ns.Prices.Sale(outLink, outItemID))
+			if sale then
+				local net = netProceedsFor(outLink, outItemID, sale, made)
+				liveProfit = net and (net * entry.qty - liveCost) or nil
+			end
+		end
+	end
+
+	return liveCost, liveProfit, {
+		live = true,
+		baseCost = baseCost,
+		baseProfit = baseProfit,
+		outLiveSale = outLiveSale,
+		short = anyShort,
+		details = matDetails,
+	}
 end
 
 -- Returns evaluation table for one queued entry: { schematic, canMake,
--- canMakeWithBank, missing, cost, profit, status }.
-function CraftQueue.EvaluateEntry(entry)
+-- canMakeWithBank, missing, cost, profit, live, status }.
+-- Pass `demandInfo` from CraftQueue.BuildLiveDemand() when evaluating the whole
+-- queue so shared materials are aggregated once.
+function CraftQueue.EvaluateEntry(entry, demandInfo)
 	local schematic, scan, picks, liveRow = resolveEntryContext(entry)
 	local qty = entry and entry.qty or 0
 	local craftsFromBank = ns.Model and ns.Model.CRAFTS_FROM_BANK
@@ -559,10 +799,13 @@ function CraftQueue.EvaluateEntry(entry)
 			status = "unknown",
 		}
 	end
+	if demandInfo == nil and next(liveDepth) then
+		demandInfo = CraftQueue.BuildLiveDemand()
+	end
 	local canMake = countCraftable(schematic, craftsFromBank, picks)
 	local canWithBank = craftsFromBank and canMake or countCraftable(schematic, true, picks)
 	local missing = ns.Model.Missing(schematic, {}, picks, qty)
-	local cost, profit = estimateCostAndProfit(entry, schematic, scan, picks, liveRow)
+	local cost, profit, live = estimateCostAndProfit(entry, schematic, scan, picks, liveRow, demandInfo)
 	local status
 	if canMake >= entry.qty then
 		status = "ready"
@@ -582,8 +825,199 @@ function CraftQueue.EvaluateEntry(entry)
 		missing = missing,
 		cost = cost,
 		profit = profit,
+		live = live,
 		status = status,
 	}
+end
+
+-- Walks live AH tiers for a list of missing `{ itemID, qty }` rows.
+-- Returns total, baseTotal, anyLive, shorts ({ { itemID, need, available } }).
+function CraftQueue.LiveBuyCost(items)
+	local total, baseTotal, anyLive = 0, 0, false
+	local shorts = {}
+	for _, mat in ipairs(items or {}) do
+		local id, qty = mat.itemID, mat.qty or 0
+		if id and qty > 0 then
+			local baseUnit = ns.Prices and ns.Prices.Buy and ns.Prices.Buy(id)
+			if baseUnit then baseTotal = baseTotal + baseUnit * qty end
+			if isAhMaterial(id) and liveDepth[id] then
+				local tier = tierCostFor(id, qty, baseUnit)
+				if tier then
+					anyLive = true
+					if tier.total then
+						total = total + tier.total
+					elseif baseUnit then
+						total = total + baseUnit * qty
+					end
+					if tier.short then
+						shorts[#shorts + 1] = { itemID = id, need = qty, available = tier.available }
+					end
+				elseif baseUnit then
+					total = total + baseUnit * qty
+				end
+			elseif baseUnit then
+				total = total + baseUnit * qty
+			end
+		end
+	end
+	return total, baseTotal, anyLive, shorts
+end
+
+function CraftQueue.TierCost(itemID, qty)
+	local fallback = ns.Prices and ns.Prices.Material and ns.Prices.Material(itemID)
+	return tierCostFor(itemID, qty, fallback)
+end
+
+local function storeDepth(itemID, results)
+	if not (itemID and results) then return false end
+	local rows = results.rows or {}
+	local commodity = results.commodity == true
+	local totalAvail, lowest = 0, nil
+	for _, row in ipairs(rows) do
+		if commodity or not row.mine then
+			local q = math.max(tonumber(row.qty) or 1, 0)
+			local p = tonumber(row.price)
+			if q > 0 and p and p > 0 then
+				local unit = commodity and p or (p / q)
+				if not lowest then lowest = unit end
+				totalAvail = totalAvail + q
+			end
+		end
+	end
+	liveDepth[itemID] = {
+		commodity = commodity,
+		rows = rows,
+		totalAvail = totalAvail,
+		lowest = lowest,
+		at = time and time() or 0,
+	}
+	return rows[1] ~= nil
+end
+
+local function collectQueueScanItems()
+	local items, seen = {}, {}
+	local function addID(id)
+		if type(id) == "number" and id > 0 and not seen[id] then
+			seen[id] = true
+			items[#items + 1] = id
+		end
+	end
+	for _, entry in ipairs(CraftQueue.Entries()) do
+		if (entry.qty or 0) > 0 then
+			local schematic, scan, picks = resolveEntryContext(entry)
+			if schematic and schematic.reagentSlotSchematics then
+				for slotIndex, slot in ipairs(schematic.reagentSlotSchematics) do
+					if slot.required and slot.quantityRequired and slot.quantityRequired > 0 then
+						local id = slotMaterialID(slot, slotIndex, picks)
+						if isAhMaterial(id) then addID(id) end
+					end
+				end
+			end
+			local outID = resolveOutput(entry, scan)
+			if outID and not (ns.BOP_RECIPES and ns.BOP_RECIPES[entry.recipeID]) then
+				addID(outID)
+			end
+		end
+	end
+	return items
+end
+
+function CraftQueue.LiveScanState()
+	local count = 0
+	for _ in pairs(liveDepth) do count = count + 1 end
+	return {
+		scanning = scanState ~= nil,
+		done = scanState and scanState.done or 0,
+		total = scanState and scanState.total or 0,
+		hasData = count > 0,
+		count = count,
+		scannedAt = liveScannedAt,
+	}
+end
+
+function CraftQueue.StopLiveScan()
+	if not scanState then return end
+	local hadDone = scanState.done > 0
+	scanState = nil
+	if ns.AuctionSearch and ns.AuctionSearch.Drop then ns.AuctionSearch.Drop(SCAN_OWNER) end
+	if hadDone then liveScannedAt = time and time() or 0 end
+	notify()
+end
+
+function CraftQueue.ClearLivePrices()
+	if scanState then
+		scanState = nil
+		if ns.AuctionSearch and ns.AuctionSearch.Drop then ns.AuctionSearch.Drop(SCAN_OWNER) end
+	end
+	wipe(liveDepth)
+	liveScannedAt = nil
+	notify()
+end
+
+-- Scans live AH listings for all queued materials and outputs, keeping depth
+-- tiers in memory until logout or ClearLivePrices so Craft Queue recalculates
+-- quantity-aware costs and profits.
+function CraftQueue.ScanLivePrices()
+	local Search = ns.AuctionSearch
+	if not (Search and Search.IsOpen and Search.IsOpen()) then
+		say("Open the auction house to scan queue prices.")
+		return false
+	end
+	if Search.IsNeutral and Search.IsNeutral() then
+		say("Neutral AH prices don't update crafting prices.")
+		return false
+	end
+	local items = collectQueueScanItems()
+	if #items == 0 then
+		say("No auction house items to scan in your craft queue.")
+		return false
+	end
+	if Search.Drop then Search.Drop(SCAN_OWNER) end
+	local cur = { total = #items, done = 0, updated = 0 }
+	scanState = cur
+	local pending = {}
+	for _, id in ipairs(items) do
+		local itemKey = { itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
+		local info = C_AuctionHouse and C_AuctionHouse.GetItemKeyInfo and C_AuctionHouse.GetItemKeyInfo(itemKey)
+		local commodity = info and info.isCommodity
+		local cached
+		if Search.Cached then
+			if commodity ~= nil then
+				cached = Search.Cached(itemKey, commodity, CACHE_FRESH_SECONDS)
+			else
+				cached = Search.Cached(itemKey, true, CACHE_FRESH_SECONDS)
+					or Search.Cached(itemKey, false, CACHE_FRESH_SECONDS)
+			end
+		end
+		if cached then
+			cur.done = cur.done + 1
+			if storeDepth(id, cached) then cur.updated = cur.updated + 1 end
+		else
+			pending[#pending + 1] = { id = id, itemKey = itemKey, commodity = commodity }
+		end
+	end
+	if #pending == 0 then
+		scanState = nil
+		liveScannedAt = time and time() or 0
+		notify()
+		return true
+	end
+	notify()
+	for _, job in ipairs(pending) do
+		Search.Request(SCAN_OWNER, job.itemKey, job.commodity ~= true, function(results)
+			if scanState ~= cur then return end
+			cur.done = cur.done + 1
+			if results and storeDepth(job.id, results) then
+				cur.updated = cur.updated + 1
+			end
+			if cur.done >= cur.total then
+				scanState = nil
+				liveScannedAt = time and time() or 0
+			end
+			notify()
+		end, job.commodity)
+	end
+	return true
 end
 
 local function mergeMissing(lists)
@@ -844,3 +1278,14 @@ function CraftQueue.AddQueueCounts(root, info)
 		if ns.CraftQueueWindow then ns.CraftQueueWindow.Show() end
 	end)
 end
+
+local ahEvents = CreateFrame("Frame")
+ahEvents:RegisterEvent("AUCTION_HOUSE_SHOW")
+ahEvents:RegisterEvent("AUCTION_HOUSE_CLOSED")
+ahEvents:SetScript("OnEvent", function(_, event)
+	if event == "AUCTION_HOUSE_CLOSED" and scanState then
+		CraftQueue.StopLiveScan()
+		return
+	end
+	if ns.CraftQueueWindow and ns.CraftQueueWindow.Refresh then ns.CraftQueueWindow.Refresh() end
+end)

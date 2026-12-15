@@ -13,7 +13,8 @@ local RESULT_WAIT, BROWSE_WAIT = 6, 20
 -- How soon the line is tried again while the auction house is busy, in seconds.
 local BUSY_WAIT = 0.15
 -- Listings read from one answer: the cheapest ones are all that's needed.
-local MAX_ROWS = 40
+-- Commodities merge by price tier so 200 tiers covers deep queues without slowness.
+local MAX_ROWS, MAX_COMMODITY_ROWS = 40, 200
 -- Zones hosting Goblin Neutral Auction Houses (Classic / WoW Forever, plus Cata+ map IDs):
 -- 1434 Stranglethorn Vale (Booty Bay), 1446 Tanaris (Gadgetzan), 1452 Winterspring (Everlook),
 -- 210 The Cape of Stranglethorn.
@@ -98,7 +99,7 @@ end
 -- A stackable item's listings, cheapest first: { price (each), qty, mine, order }.
 local function readCommodity(itemID)
 	local rows = {}
-	for index = 1, math.min(C_AuctionHouse.GetNumCommoditySearchResults(itemID), MAX_ROWS) do
+	for index = 1, math.min(C_AuctionHouse.GetNumCommoditySearchResults(itemID), MAX_COMMODITY_ROWS) do
 		local info = C_AuctionHouse.GetCommoditySearchResultInfo(itemID, index)
 		if info then
 			rows[#rows + 1] = { price = info.unitPrice, qty = info.quantity, order = index,
