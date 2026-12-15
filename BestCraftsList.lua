@@ -41,7 +41,7 @@ local C = {
 	RESIZE_DOWN = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down",
 	OPEN_RETRY = 0.1, REOPEN_TRIES = 40,
 	FILTER_WIDTH = 86,
-	COLUMNS_WIDTH = 80,
+	COLUMNS_WIDTH = 96,
 	PROFESSION_WIDTH = 180,
 	TEXT_SIZE_WIDTH = 114,
 	STRATEGY_WIDTH = 136,
@@ -56,6 +56,19 @@ local C = {
 	PIN_ATLASES = { "Waypoint-MapPin-Tracked", "Waypoint-MapPin-Untracked" },
 	FIRST_CRAFT_ATLAS = "professions_icon_firsttimecraft",
 	MAX_SORTS = 2,
+	LIMITS_WIDTH = 340,
+	LIMITS_PAD = 12,
+	LIMITS_LINE = 30,
+	LIMITS_BOX_X = 118,
+	RATE_BOX_WIDTH = 36,
+	GOLD_BOX_WIDTH = 56,
+	COIN_BOX_WIDTH = 30,
+	LIMITS_BACKDROP = {
+		bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+		edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+		tile = true, tileSize = 16, edgeSize = 16,
+		insets = { left = 4, right = 4, top = 4, bottom = 4 },
+	},
 }
 
 -- Columns right of the item name, right to left: key, width, header, sort key,
@@ -307,6 +320,7 @@ local professionDropdown, strategyDropdown, textSizeDropdown, charactersButton, 
 local myCraftsPane, allRecipesPane
 local activeTab = "myCrafts"
 local headers = {}
+local F = {} -- numeric filter popover state & helpers (keeps top-level locals low)
 local refreshQueued = false
 local watched, attached = false, false
 
@@ -477,10 +491,27 @@ local function visibleRows()
 	allRows = ns.BestCrafts.Rows()
 	local sellFilter = ns.SellFilter and ns.SellFilter.Normalize(ns.db.bestSellTo) or nil
 	if ns.db.bestSellTo and not sellFilter then ns.db.bestSellTo = false end
+	local netMin = ns.db.bestMinNet or nil
+	local rated = ns.Prices and ns.Prices.HasSaleRate and ns.Prices.HasSaleRate()
+	local rateMin = rated and ns.db.bestRateMin or nil
+	local rateMax = rated and ns.db.bestRateMax or nil
 	for _, row in ipairs(allRows) do
+		local profit = shownProfit(row)
+		local rateOk = true
+		if rateMin or rateMax then
+			local rate = effectiveSaleRateOf(row)
+			if not rate then
+				rateOk = false
+			else
+				local percent = math.floor(rate * 100 + 0.5)
+				if (rateMin and percent < rateMin) or (rateMax and percent > rateMax) then rateOk = false end
+			end
+		end
 		if matches(row, search) and not ns.db.bestHidden[row.group]
 			and not (ns.db.bestIgnored[row.entry.recipeID] and not ns.db.bestShowIgnored)
-			and not (ns.db.bestProfitableOnly and not ((shownProfit(row) or 0) > 0))
+			and not (ns.db.bestProfitableOnly and not ((profit or 0) > 0))
+			and (not netMin or (profit ~= nil and math.floor(profit + 0.5) >= netMin))
+			and rateOk
 			and (not sellFilter or ns.SellFilter.Matches(sellFilter, sellMethodOf(row))) then
 			if (ns.db.craftStrategy == "owned" or ns.db.bestCanCraft) and row.short then
 				short = short + 1
@@ -1191,6 +1222,8 @@ function BestCraftsList.Render()
 	if professionDropdown and professionDropdown.GenerateMenu then professionDropdown:GenerateMenu() end
 	if strategyDropdown then strategyDropdown:GenerateMenu() end
 	if textSizeDropdown then textSizeDropdown:GenerateMenu() end
+	if F.updateReset then F.updateReset() end
+	if F.box and F.box:IsShown() and F.updateLayout then F.updateLayout() end
 	updateHeaders()
 end
 
@@ -1284,6 +1317,7 @@ end
 
 local function openColumnsMenu(owner)
 	GameTooltip:Hide()
+	if F.hide then F.hide() end
 	MenuUtil.CreateContextMenu(owner, function(_, root)
 		root:CreateTitle("Columns")
 		addColumnChoices(root)
@@ -1322,7 +1356,10 @@ end
 ---------------------------------------------------------------------------
 
 local function filtersAreDefault()
+	local rated = ns.Prices and ns.Prices.HasSaleRate and ns.Prices.HasSaleRate()
 	return not ns.db.bestProfitableOnly and not ns.db.bestShowIgnored
+		and not ns.db.bestMinNet
+		and not (rated and (ns.db.bestRateMin or ns.db.bestRateMax))
 		and not (ns.SellFilter and ns.SellFilter.IsActive(ns.db.bestSellTo))
 		and next(ns.db.bestHidden) == nil
 end
@@ -1330,8 +1367,189 @@ end
 -- Back to the default filters. Ignored recipes stay ignored.
 local function resetFilters()
 	ns.db.bestProfitableOnly, ns.db.bestShowIgnored, ns.db.bestSellTo = false, false, false
+	ns.db.bestMinNet, ns.db.bestRateMin, ns.db.bestRateMax = false, false, false
 	wipe(ns.db.bestHidden)
+	if F.sync then F.sync() end
+	if F.updateReset then F.updateReset() end
 	BestCraftsList.Render()
+end
+
+function F.updateReset()
+	if F.filterButton and F.filterButton.ValidateResetState then F.filterButton:ValidateResetState() end
+end
+
+function F.hide()
+	if F.box then F.box:Hide() end
+end
+
+function F.activeSummary()
+	local parts = {}
+	if ns.db.bestMinNet then
+		parts[#parts + 1] = ">= " .. Money(ns.db.bestMinNet)
+	end
+	if ns.Prices and ns.Prices.HasSaleRate and ns.Prices.HasSaleRate() then
+		local lo, hi = ns.db.bestRateMin, ns.db.bestRateMax
+		if lo and hi then
+			parts[#parts + 1] = format("%d-%d%%", lo, hi)
+		elseif lo then
+			parts[#parts + 1] = format(">=%d%%", lo)
+		elseif hi then
+			parts[#parts + 1] = format("<=%d%%", hi)
+		end
+	end
+	return #parts > 0 and table.concat(parts, ", ") or nil
+end
+
+function F.updateLayout()
+	if not F.box then return end
+	local rated = ns.Prices and ns.Prices.HasSaleRate and ns.Prices.HasSaleRate()
+	if F.rateParts and F.rateParts[1] then
+		local src = ns.Prices.SaleRateSource and ns.Prices.SaleRateSource()
+		F.rateParts[1]:SetText(src == "tsm" and "TSM Sale Rate" or "Your Sale Rate")
+	end
+	for _, part in ipairs(F.rateParts or {}) do part:SetShown(rated) end
+	local rows = rated and 2 or 1
+	F.box:SetHeight(2 * C.LIMITS_PAD + rows * C.LIMITS_LINE + 34)
+end
+
+function F.sync()
+	if not F.box then return end
+	local net = ns.db.bestMinNet
+	F.netBoxes[1]:SetText(net and net >= 10000 and tostring(math.floor(net / 10000)) or "")
+	F.netBoxes[2]:SetText(net and net >= 100 and tostring(math.floor(net / 100) % 100) or "")
+	F.netBoxes[3]:SetText(net and tostring(net % 100) or "")
+	F.rateMin:SetText(ns.db.bestRateMin and tostring(ns.db.bestRateMin) or "")
+	F.rateMax:SetText(ns.db.bestRateMax and tostring(ns.db.bestRateMax) or "")
+	F.updateLayout()
+end
+
+function F.typedNet()
+	local gold, silver, copper = F.netBoxes[1]:GetText(), F.netBoxes[2]:GetText(), F.netBoxes[3]:GetText()
+	if gold == "" and silver == "" and copper == "" then return false end
+	return (tonumber(gold) or 0) * 10000 + (tonumber(silver) or 0) * 100 + (tonumber(copper) or 0)
+end
+
+function F.create()
+	if F.box then return end
+	local box = CreateFrame("Frame", nil, myCraftsPane, "BackdropTemplate")
+	box:SetSize(C.LIMITS_WIDTH, 2 * C.LIMITS_PAD + 2 * C.LIMITS_LINE + 34)
+	box:SetPoint("TOPLEFT", F.filterButton, "BOTTOMLEFT", 0, -2)
+	box:SetFrameStrata("DIALOG")
+	box:SetBackdrop(C.LIMITS_BACKDROP)
+	box:SetBackdropColor(0.05, 0.05, 0.05, 0.97)
+	box:SetBackdropBorderColor(0.6, 0.6, 0.6, 1)
+	box:EnableMouse(true)
+	box:Hide()
+	F.box = box
+	F.netBoxes = {}
+	F.editBoxes = {}
+
+	local function showTip(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText(self.tipTitle)
+		GameTooltip:AddLine(self.tipText, 1, 1, 1, true)
+		GameTooltip:Show()
+	end
+	local function addLabel(text)
+		local fs = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		fs:SetText(text)
+		return fs
+	end
+	local function addInput(width, letters, title, tip, changed)
+		local eb = CreateFrame("EditBox", nil, box, "InputBoxTemplate")
+		eb:SetSize(width, 22)
+		eb:SetAutoFocus(false)
+		eb:SetNumeric(true)
+		eb:SetMaxLetters(letters)
+		eb:SetJustifyH("CENTER")
+		eb:SetFontObject("GameFontHighlight")
+		eb:SetScript("OnEnterPressed", eb.ClearFocus)
+		eb:SetScript("OnEscapePressed", function(self)
+			self:ClearFocus()
+			box:Hide()
+		end)
+		eb:SetScript("OnTextChanged", function(_, userInput)
+			if not userInput then return end
+			changed()
+			F.updateReset()
+			BestCraftsList.Refresh()
+		end)
+		eb:SetScript("OnTabPressed", function(self)
+			local idx = tIndexOf(F.editBoxes, self) or 0
+			for step = 1, #F.editBoxes do
+				local nxt = F.editBoxes[(idx + step - 1) % #F.editBoxes + 1]
+				if nxt:IsShown() then return nxt:SetFocus() end
+			end
+		end)
+		eb.tipTitle, eb.tipText = title, tip
+		eb:SetScript("OnEnter", showTip)
+		eb:SetScript("OnLeave", GameTooltip_Hide)
+		F.editBoxes[#F.editBoxes + 1] = eb
+		return eb
+	end
+
+	local netLabel = addLabel("Min Net Profit")
+	netLabel:SetPoint("TOPLEFT", C.LIMITS_PAD, -C.LIMITS_PAD - 5)
+	local netTip = "Lists only the recipes whose profit is at least this much gold, silver and copper. All three "
+		.. "empty for any. A recipe with no profit is left out while this has a number."
+	local function onNetChanged() ns.db.bestMinNet = F.typedNet() end
+	local after
+	for index, coin in ipairs({ "Gold", "Silver", "Copper" }) do
+		local eb = addInput(index == 1 and C.GOLD_BOX_WIDTH or C.COIN_BOX_WIDTH, index == 1 and 6 or 2,
+			"Min Net Profit", netTip, onNetChanged)
+		if after then
+			eb:SetPoint("LEFT", after, "RIGHT", 10, 0)
+		else
+			eb:SetPoint("LEFT", box, "TOPLEFT", C.LIMITS_BOX_X, -C.LIMITS_PAD - 11)
+		end
+		after = addLabel(format("|TInterface\\MoneyFrame\\UI-%sIcon:14:14:0:0|t", coin))
+		after:SetPoint("LEFT", eb, "RIGHT", 3, 0)
+		F.netBoxes[index] = eb
+	end
+
+	local rateLabel = addLabel("TSM Sale Rate")
+	rateLabel:SetPoint("TOPLEFT", C.LIMITS_PAD, -C.LIMITS_PAD - C.LIMITS_LINE - 5)
+	local rateMin = addInput(C.RATE_BOX_WIDTH, 3, "Lowest Sale Rate",
+		"Lists only the recipes whose item's Sale Rate is at least this, in percent (Vendor and Disenchant "
+			.. "recommendations count as 100%). Empty for any. An item with no sale rate is left out while either box has a number.",
+		function() ns.db.bestRateMin = tonumber(F.rateMin:GetText()) or false end)
+	rateMin:SetPoint("LEFT", box, "TOPLEFT", C.LIMITS_BOX_X, -C.LIMITS_PAD - C.LIMITS_LINE - 11)
+	local toText = addLabel("to")
+	toText:SetPoint("LEFT", rateMin, "RIGHT", 6, 0)
+	local rateMax = addInput(C.RATE_BOX_WIDTH, 3, "Highest Sale Rate",
+		"Lists only the recipes whose item's Sale Rate is at most this, in percent (Vendor and Disenchant "
+			.. "recommendations count as 100%). Empty for any. An item with no sale rate is left out while either box has a number.",
+		function() ns.db.bestRateMax = tonumber(F.rateMax:GetText()) or false end)
+	rateMax:SetPoint("LEFT", toText, "RIGHT", 12, 0)
+	local pctText = addLabel("%")
+	pctText:SetPoint("LEFT", rateMax, "RIGHT", 4, 0)
+	F.rateMin, F.rateMax = rateMin, rateMax
+	F.rateParts = { rateLabel, rateMin, toText, rateMax, pctText }
+
+	local done = CreateFrame("Button", nil, box, "UIPanelButtonTemplate")
+	done:SetSize(72, 22)
+	done:SetPoint("BOTTOMRIGHT", -C.LIMITS_PAD, 10)
+	done:SetText("Done")
+	done:SetScript("OnClick", function() box:Hide() end)
+
+	local clear = CreateFrame("Button", nil, box, "UIPanelButtonTemplate")
+	clear:SetSize(72, 22)
+	clear:SetPoint("RIGHT", done, "LEFT", -6, 0)
+	clear:SetText("Clear")
+	clear:SetScript("OnClick", function()
+		ns.db.bestMinNet, ns.db.bestRateMin, ns.db.bestRateMax = false, false, false
+		F.sync()
+		F.updateReset()
+		BestCraftsList.Render()
+	end)
+
+	F.sync()
+end
+
+function F.open()
+	F.create()
+	F.sync()
+	F.box:Show()
 end
 
 -- How many of the profession's recipes are ignored.
@@ -1354,6 +1572,16 @@ local function filterMenu(_, root)
 	root:CreateCheckbox("Profitable only", function() return ns.db.bestProfitableOnly end, function()
 		ns.db.bestProfitableOnly = not ns.db.bestProfitableOnly
 		BestCraftsList.Render()
+	end)
+	local summary = F.activeSummary()
+	local limitsLabel = summary and ("Min profit & sale rate  " .. Color("heading", summary)) or "Min profit & sale rate..."
+	local limitsBtn = root:CreateButton(limitsLabel, function()
+		F.open()
+	end)
+	limitsBtn:SetTooltip(function(tip)
+		GameTooltip_SetTitle(tip, "Min profit & sale rate")
+		GameTooltip_AddNormalLine(tip, "Filter by minimum net profit (gold, silver, copper) and minimum/maximum sale "
+			.. "rate (%). Recipes recommended for Vendor or Disenchant count as 100% sale rate.")
 	end)
 	local canCraft = root:CreateCheckbox("Can craft now", function() return ns.db.bestCanCraft end, function()
 		ns.db.bestCanCraft = not ns.db.bestCanCraft
@@ -1384,7 +1612,6 @@ local function filterMenu(_, root)
 		GameTooltip_AddNormalLine(tip, "Use the average disenchant value (from TSM or Auctionator) as the sale price "
 			.. "when disenchanting beats the auction house (after fees) and vendor price, and recommend Disenchant.")
 	end)
-	addColumnChoices(root:CreateButton("Columns"))
 	local sellMenu = root:CreateButton(ns.SellFilter.Label(ns.db.bestSellTo))
 	sellMenu:CreateTitle("Recommended sale")
 	for _, m in ipairs(ns.SellFilter.Available()) do
@@ -1602,6 +1829,7 @@ local function selectTab(tabKey)
 	end
 	local prev = activeTab
 	activeTab = tabKey
+	if activeTab ~= "myCrafts" and F.hide then F.hide() end
 	if myCraftsPane then myCraftsPane:SetShown(activeTab == "myCrafts") end
 	if allRecipesPane then allRecipesPane:SetShown(activeTab == "allRecipes") end
 	syncTabButtons()
@@ -1793,6 +2021,7 @@ local function createList()
 	allRecipesPane:Hide()
 
 	local search = CreateFrame("EditBox", nil, myCraftsPane, "SearchBoxTemplate")
+	if ns.UI and ns.UI.RegisterSearchBox then ns.UI.RegisterSearchBox(search) end
 	search:SetSize(210, 20)
 	search:SetPoint("TOPLEFT", C.SIDE + 6, -(C.TOP_BAR + 2))
 	search:SetAutoFocus(false)
@@ -1819,19 +2048,25 @@ local function createList()
 	filter:SetupMenu(filterMenu)
 	filter:SetIsDefaultCallback(filtersAreDefault)
 	filter:SetDefaultCallback(resetFilters)
+	filter:HookScript("OnClick", F.hide)
+	F.filterButton = filter
 
-	columnsButton = CreateFrame("Button", nil, myCraftsPane, "UIPanelButtonTemplate")
+	columnsButton = CreateFrame("DropdownButton", nil, myCraftsPane, "WowStyle1FilterDropdownTemplate")
 	columnsButton:SetSize(C.COLUMNS_WIDTH, 22)
 	columnsButton:SetPoint("LEFT", filter, "RIGHT", 6, 0)
 	columnsButton:SetText("Columns")
-	columnsButton:SetScript("OnClick", function(self) openColumnsMenu(self) end)
-	columnsButton:SetScript("OnEnter", function(self)
+	columnsButton:SetupMenu(function(_, root)
+		root:CreateTitle("Columns")
+		addColumnChoices(root)
+	end)
+	columnsButton:HookScript("OnClick", F.hide)
+	columnsButton:HookScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		GameTooltip:SetText("Columns")
 		GameTooltip:AddLine("Pick which columns to show (Gold/day, Sells/day, Profit/s, Sale Each, Exp. Deposit, Sell method, and more). You can also right-click any column header.", 1, 1, 1, true)
 		GameTooltip:Show()
 	end)
-	columnsButton:SetScript("OnLeave", GameTooltip_Hide)
+	columnsButton:HookScript("OnLeave", GameTooltip_Hide)
 
 	createTextSizeDropdown()
 	createProfessionDropdown()
@@ -1905,6 +2140,7 @@ local function createList()
 	list:SetScript("OnHide", function(self)
 		self:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
 		GameTooltip:Hide()
+		F.hide()
 		if ns.AllRecipesWindow and ns.AllRecipesWindow.OnHostHidden then
 			ns.AllRecipesWindow.OnHostHidden()
 		end

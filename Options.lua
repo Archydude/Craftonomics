@@ -672,6 +672,10 @@ function Options.Create()
 		(quality and "Highest rank, Use what I own or Cheapest materials" or "Buy missing, Craft myself or Cheapest way") ..
 		") and your Price addon. For a stack in your bags, hold Shift to also see the cost for the whole stack.\n\n" ..
 		"Not shown when one of the item's materials has no price.")
+	checkbox("tipOwnedCraftCost", "Show your average craft cost",
+		"On item tooltips: Your Craft Cost, the average materials cost per item of the batches of this item " ..
+		"you crafted and still own, from your Ledger. Only shown while you still have crafted units left " ..
+		"with a recorded cost. For a stack in your bags, hold Shift to also see the cost for the whole stack.")
 	checkbox("tipCraftVsAH", "Show craft vs AH",
 		"On item tooltips: Craft vs AH, crafting profit (after the 5% auction house cut when enabled) as a share " ..
 		"of craft cost, with a hint:\n\n" ..

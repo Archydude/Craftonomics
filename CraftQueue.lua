@@ -1176,6 +1176,49 @@ function CraftQueue.ShopForEntry(entry)
 	ns.Shopping.AddParts({ { source = source, covered = covered, missing = missing } }, craftsText(entry.qty), listName)
 end
 
+-- Builds { { itemID, qty, isOutput } ... } for Shopping.SearchRecipe from a queued entry.
+function CraftQueue.SearchEntriesFor(entry)
+	if not entry then return {} end
+	local schematic, scan, picks = resolveEntryContext(entry)
+	local crafts = math.max(tonumber(entry.qty) or 1, 1)
+	local list, byID = {}, {}
+	local outID = resolveOutput(entry, scan)
+	if outID and not (ns.BOP_RECIPES and ns.BOP_RECIPES[entry.recipeID]) then
+		byID[outID] = { itemID = outID, qty = 1, isOutput = true }
+		list[#list + 1] = byID[outID]
+	end
+	if schematic and schematic.reagentSlotSchematics then
+		for slotIndex, slot in ipairs(schematic.reagentSlotSchematics) do
+			if slot.required and slot.quantityRequired and slot.quantityRequired > 0 then
+				local id = slotMaterialID(slot, slotIndex, picks)
+				if id and id > 0 then
+					local need = slot.quantityRequired * crafts
+					if byID[id] then
+						if not byID[id].isOutput then byID[id].qty = byID[id].qty + need end
+					else
+						local row = { itemID = id, qty = need }
+						byID[id] = row
+						list[#list + 1] = row
+					end
+				end
+			end
+		end
+	end
+	return list
+end
+
+function CraftQueue.SearchAHEntry(entry)
+	if not (CraftQueue.Enabled() and entry and ns.Shopping and ns.Shopping.SearchRecipe) then return false end
+	local entries = CraftQueue.SearchEntriesFor(entry)
+	if #entries == 0 then
+		say(ns.Color("warning", "Open this recipe's profession once so Craftonomics can read its materials."))
+		return false
+	end
+	local ok, modeOrProblem = ns.Shopping.SearchRecipe(entries, entry.name)
+	if not ok and modeOrProblem then say(modeOrProblem) end
+	return ok, modeOrProblem
+end
+
 ---------------------------------------------------------------------------
 -- Menus and custom amount popups
 ---------------------------------------------------------------------------

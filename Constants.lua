@@ -238,6 +238,7 @@ ns.DEFAULTS = {
 	tipAuction = true,
 	tipMarketValue = true, -- item tooltips: 14-day Market Value when not already pricing from TSM
 	tipCraftCost = true,
+	tipOwnedCraftCost = true, -- item tooltips: average materials cost per item of still-owned crafted batches from your Ledger
 	tipCraftVsAH = true,  -- item tooltips: Craft Cost against auction price, with Craft or Buy
 	tipDeposit = true,
 	tipExpectedDeposit = false, -- item tooltips: expected lost AH deposits based on sale rate
@@ -260,6 +261,9 @@ ns.DEFAULTS = {
 	bestFontSize = 12,    -- Best crafts window text size in pt (12..20)
 	bestAllCharacters = false, -- the Best crafts list shows your other characters' and professions' recipes
 	bestProfitableOnly = false, -- the Best crafts list hides recipes that don't make a profit
+	bestMinNet = false,   -- only recipes whose shown profit is at least this, in copper (false: any)
+	bestRateMin = false,  -- only recipes whose effective sale rate is at least this, in percent (false: any)
+	bestRateMax = false,  -- and at most this
 	bestCanCraft = false, -- the Best crafts list hides recipes you're short of materials for
 	bestSellTo = false,   -- recommended sale method filter: false (all) or { ah = true, ... }
 	bestShowIgnored = false, -- the Best crafts list shows the recipes you ignored, in grey
@@ -764,4 +768,65 @@ if not ns.QUALITY_CRAFTING then
 		[248712] = { { 11371, 2 }, { 6037, 10 }, { 12359, 20 } }, -- Artisan Ingots
 		[248713] = { { 15994, 5 }, { 18631, 5 }, { 16000, 2 } }, -- Artisan Parts
 	}
+end
+
+local NON_CRAFTING_PROFS = { [356] = true, [794] = true } -- Fishing, Archaeology
+local FIRST_AID_SKILL_LINE = 129
+local FIRST_AID_ICON = "Interface\\Icons\\Spell_Holy_SealOfSacrifice"
+local FIRST_AID_SPELLS = { 3273, 3274, 7924, 10846 }
+
+-- Returns the current character's crafting professions (including Cooking and
+-- WoW Forever's First Aid) as { { skillLine, name, icon } ... }, plus skillLine -> entry.
+function ns.OwnProfessions()
+	local list, bySkill = {}, {}
+	local function add(skillLine, name, icon)
+		if not (skillLine and name) or NON_CRAFTING_PROFS[skillLine] or bySkill[skillLine] then return end
+		local entry = { skillLine = skillLine, name = name, icon = icon }
+		list[#list + 1] = entry
+		bySkill[skillLine] = entry
+	end
+	if GetProfessions and GetProfessionInfo then
+		local slots = { GetProfessions() }
+		for i = 1, 6 do
+			local index = slots[i]
+			if index then
+				local name, icon, _, _, _, _, skillLine = GetProfessionInfo(index)
+				add(skillLine, name, icon)
+			end
+		end
+	end
+	-- WoW Forever can omit First Aid (129) from GetProfessions(); check
+	-- C_TradeSkillUI, GetSkillLineInfo, and First Aid spell IDs as fallbacks.
+	if not ns.QUALITY_CRAFTING and not bySkill[FIRST_AID_SKILL_LINE] then
+		local faName = (ns.RECIPE_PROFESSION_NAMES and ns.RECIPE_PROFESSION_NAMES[FIRST_AID_SKILL_LINE]) or "First Aid"
+		local learned = false
+		if C_TradeSkillUI and C_TradeSkillUI.GetProfessionInfoBySkillLineID then
+			local ok, info = pcall(C_TradeSkillUI.GetProfessionInfoBySkillLineID, FIRST_AID_SKILL_LINE)
+			if ok and info then
+				if info.professionName and info.professionName ~= "" then faName = info.professionName end
+				if (info.skillLevel or 0) > 0 or (info.maxSkillLevel or 0) > 0 then learned = true end
+			end
+		end
+		if not learned and _G.GetNumSkillLines and _G.GetSkillLineInfo then
+			for i = 1, _G.GetNumSkillLines() do
+				local name, isHeader = _G.GetSkillLineInfo(i)
+				if name and not isHeader and name == faName then
+					learned = true
+					break
+				end
+			end
+		end
+		if not learned then
+			local spellBook = _G.C_SpellBook
+			local isKnown = (spellBook and spellBook.IsSpellKnown) or _G.IsPlayerSpell
+			if isKnown then
+				for _, spellID in ipairs(FIRST_AID_SPELLS) do
+					local ok, known = pcall(isKnown, spellID)
+					if ok and known then learned = true; break end
+				end
+			end
+		end
+		if learned then add(FIRST_AID_SKILL_LINE, faName, FIRST_AID_ICON) end
+	end
+	return list, bySkill
 end

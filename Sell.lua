@@ -1190,6 +1190,7 @@ end
 local function createLists(width, y)
 	-- The search box: the bag list follows what's typed, a letter at a time.
 	searchBox = CreateFrame("EditBox", nil, body, "SearchBoxTemplate")
+	if ns.UI and ns.UI.RegisterSearchBox then ns.UI.RegisterSearchBox(searchBox) end
 	searchBox:SetPoint("TOPLEFT", C.EDGE + 6, y)
 	searchBox:SetPoint("RIGHT", -C.EDGE - 2, 0)
 	searchBox:SetHeight(C.SEARCH_HEIGHT)

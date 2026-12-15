@@ -30,19 +30,10 @@ local registered = false
 -- Your professions
 ---------------------------------------------------------------------------
 
--- Your crafting professions and cooking: { { name, icon, skillLine } ... }.
+-- Your crafting professions, cooking and first aid: { { name, icon, skillLine } ... }.
 local function professions()
-	local list = {}
-	local first, second, _, _, cooking = GetProfessions()
-	local slots = { first, second, cooking }
-	for i = 1, 3 do
-		local index = slots[i]
-		if index then
-			local name, icon, _, _, _, _, skillLine = GetProfessionInfo(index)
-			if name and skillLine then list[#list + 1] = { name = name, icon = icon, skillLine = skillLine } end
-		end
-	end
-	return list
+	if ns.OwnProfessions then return ns.OwnProfessions() end
+	return {}
 end
 
 -- The profession to open: the one whose window you opened last, or else your first.

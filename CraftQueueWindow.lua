@@ -22,6 +22,7 @@ local ROW_HEIGHT = 28
 local ICON_SIZE = 18
 local STEP_BTN_SIZE = 20
 local REMOVE_BTN_SIZE = 18
+local SEARCH_BTN_SIZE = 16
 local STATUS_WIDTH = 72
 local REFRESH_DELAY = 0.15
 
@@ -209,12 +210,21 @@ local function toggleRecipeTracked(recipeID)
 	if render then render() end
 end
 
+local function ahOpen()
+	return ns.AuctionSearch ~= nil and ns.AuctionSearch.IsOpen ~= nil and ns.AuctionSearch.IsOpen() == true
+end
+
 local function openRowMenu(owner, data)
 	local entry = data and data.entry
 	if not entry then return end
 	GameTooltip:Hide()
 	MenuUtil.CreateContextMenu(owner, function(_, root)
 		root:CreateTitle(format("%dx %s", entry.qty, entry.name or "Craft"))
+		if ns.Shopping and ns.Shopping.SearchRecipe and ns.CraftQueue.SearchAHEntry then
+			root:CreateButton("Search AH (item + materials)", function() ns.CraftQueue.SearchAHEntry(entry) end)
+				:SetEnabled(ahOpen())
+			root:CreateDivider()
+		end
 		root:CreateButton("Open recipe", function() openEntryRecipe(entry) end)
 		root:CreateButton("Set amount...", function() ns.CraftQueue.PromptSetAmount(entry) end)
 		if canTrackApi() then
@@ -301,6 +311,30 @@ local function createRow(row)
 	end, "Decrease (Shift-click: -10)")
 	row.dec:SetPoint("RIGHT", row.inc, "LEFT", -2, 0)
 
+	row.ahSearch = CreateFrame("Button", nil, row)
+	row.ahSearch:SetSize(SEARCH_BTN_SIZE, SEARCH_BTN_SIZE)
+	row.ahSearch:SetPoint("RIGHT", row.dec, "LEFT", -4, 0)
+	local searchIcon = row.ahSearch:CreateTexture(nil, "ARTWORK")
+	searchIcon:SetAllPoints()
+	searchIcon:SetTexture(ns.ICONS.SEARCH)
+	searchIcon:SetVertexColor(0.9, 0.82, 0.45)
+	row.ahSearch:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+	row.ahSearch:RegisterForClicks("LeftButtonUp")
+	row.ahSearch:SetScript("OnClick", function()
+		if row.data and row.data.entry and ns.CraftQueue.SearchAHEntry then
+			ns.CraftQueue.SearchAHEntry(row.data.entry)
+		end
+	end)
+	row.ahSearch:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText("Search AH (item + materials)")
+		GameTooltip:AddLine("Creates a temporary shopping list with this item and its queued materials on the auction house, refreshing live prices for this craft.",
+			1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	row.ahSearch:SetScript("OnLeave", GameTooltip_Hide)
+	row.ahSearch:Hide()
+
 	row.status = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	row.status:SetPoint("RIGHT", row.dec, "LEFT", -6, 0)
 	row.status:SetWidth(STATUS_WIDTH)
@@ -333,7 +367,14 @@ local function drawRow(row, data)
 	row.remove:SetShown(not header)
 	row.inc:SetShown(not header)
 	row.dec:SetShown(not header)
+	local showSearch = not header and ahOpen() and ns.Shopping ~= nil and ns.Shopping.SearchRecipe ~= nil
+		and ns.CraftQueue.SearchAHEntry ~= nil
+	row.ahSearch:SetShown(showSearch)
 	row.status:SetShown(not header)
+	if not header then
+		row.status:ClearAllPoints()
+		row.status:SetPoint("RIGHT", showSearch and row.ahSearch or row.dec, "LEFT", -6, 0)
+	end
 
 	row.text:ClearAllPoints()
 	if header then
@@ -353,7 +394,7 @@ local function drawRow(row, data)
 		if row.dec.SetEnabled then row.dec:SetEnabled((entry.qty or 0) > 0) end
 		row.status:SetText(statusText(entry, data.eval))
 	end
-	if GameTooltip:IsOwned(row) then
+	if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(row) then
 		if header then GameTooltip:Hide() else rowTooltip(row) end
 	end
 end
@@ -765,6 +806,8 @@ local function create()
 		pcall(self.RegisterEvent, self, "PLAYERBANKSLOTS_CHANGED")
 		self:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 		self:RegisterEvent("TRACKED_RECIPE_UPDATE")
+		pcall(self.RegisterEvent, self, "AUCTION_HOUSE_SHOW")
+		pcall(self.RegisterEvent, self, "AUCTION_HOUSE_CLOSED")
 		render()
 	end)
 	frame:SetScript("OnHide", function(self)
@@ -774,6 +817,8 @@ local function create()
 		pcall(self.UnregisterEvent, self, "PLAYERBANKSLOTS_CHANGED")
 		self:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
 		self:UnregisterEvent("TRACKED_RECIPE_UPDATE")
+		pcall(self.UnregisterEvent, self, "AUCTION_HOUSE_SHOW")
+		pcall(self.UnregisterEvent, self, "AUCTION_HOUSE_CLOSED")
 	end)
 end
 

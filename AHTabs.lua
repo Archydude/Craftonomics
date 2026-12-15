@@ -995,6 +995,7 @@ local function buildShoppingPane(parent)
 	searchLabel:SetText("Search:")
 
 	local searchBox = CreateFrame("EditBox", nil, parent, "SearchBoxTemplate")
+	if ns.UI and ns.UI.RegisterSearchBox then ns.UI.RegisterSearchBox(searchBox) end
 	searchBox:SetPoint("LEFT", searchLabel, "RIGHT", 10, 0)
 	searchBox:SetSize(240, 20)
 	searchBox:SetAutoFocus(false)

@@ -688,6 +688,7 @@ local function create()
 	frame.Inset:SetPoint("BOTTOMRIGHT", -(SIDE - 4), 32)
 
 	searchBox = CreateFrame("EditBox", nil, frame, "SearchBoxTemplate")
+	if ns.UI and ns.UI.RegisterSearchBox then ns.UI.RegisterSearchBox(searchBox) end
 	searchBox:SetSize(220, 20)
 	searchBox:SetPoint("TOPLEFT", SIDE + 6, -(FILTERS_TOP + 2))
 	searchBox:SetAutoFocus(false)

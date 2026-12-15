@@ -79,8 +79,14 @@ local saved
 local demo -- made-up records in place of saved, for testing (see Ledger.ToggleDemo)
 local nameIndex = {} -- name -> its place in saved.names
 local costCache -- itemID -> { list = {}, index = 1 }, invalidated on non-disenchant mutations
+local ownedCostCache -- { byKey = {}, byItem = {} }, lazily built for tooltip avg-cost lookups
 local eventFrame
 local onChange = nop or function() end
+
+local function invalidateCaches()
+	costCache = nil
+	ownedCostCache = nil
+end
 
 function Ledger.Watch(changed)
 	onChange = changed
@@ -133,7 +139,7 @@ local function appendRaw(list, t, ...)
 end
 
 local function append(list, t, ...)
-	costCache = nil
+	invalidateCaches()
 	appendRaw(list, t, ...)
 end
 
@@ -1428,6 +1434,7 @@ function Ledger.Items(crafts)
 		local procsDone, procsGain = 0, 0
 		-- Only crafts with a cost on record count toward cost, profit and margin.
 		local costed, costedMoney = 0, 0
+		local ownedQty, ownedCost = 0, 0
 		for _, craft in ipairs(group.made) do
 			soldForecast = soldForecast + craft.unit * craft.sold
 			if not craft.noCost then
@@ -1436,6 +1443,10 @@ function Ledger.Items(crafts)
 				done = done + craft.sold + craft.used - craft.usedAtCost
 				costed = costed + craft.qty
 				costedMoney = costedMoney + craft.money
+				if (craft.left or 0) > 0 and (craft.qty or 0) > 0 then
+					ownedQty = ownedQty + craft.left
+					ownedCost = ownedCost + craft.cost / craft.qty * craft.left
+				end
 			end
 			if craft.hasProcs and not craft.noCost then
 				procsDone = procsDone + craft.sold + craft.used
@@ -1454,6 +1465,10 @@ function Ledger.Items(crafts)
 		if done > 0 then group.unitProfit = total.earned / done end
 		if procsDone > 0 then group.unitProcs = procsGain / procsDone end
 		if costed > 0 then group.unitCost = total.cost / costed end
+		if ownedQty > 0 then
+			group.ownedQty = ownedQty
+			group.ownedUnitCost = ownedCost / ownedQty
+		end
 		if listed > 0 then group.days = soldDays / listed end
 		if total.sold > 0 then
 			group.unitSold = total.money / total.sold
@@ -1546,7 +1561,10 @@ function Ledger.RecordCraft(data, model, result, started)
 	local actual = result and result.actual or 0
 	local recipeID = model and model.recipeID or (started and started.recipeID) or 0
 	local profession = recipeID > 0 and C_TradeSkillUI.GetProfessionInfoByRecipeID(recipeID)
-	if itemID then saved.items[itemID] = saved.items[itemID] or nameIn(link) end
+	if itemID then
+		saved.items[itemID] = saved.items[itemID] or nameIn(link)
+			or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID))
+	end
 
 	local meIdx = indexOf(me())
 	append("crafts", t, meIdx, indexOf(profession and profession.professionName), recipeID, itemID or 0,
@@ -1766,6 +1784,7 @@ function Ledger.RecordDisenchant(sourceID, loot)
 			}
 		end
 	end
+	ownedCostCache = nil
 	if ns.SessionLog and ns.SessionLog.Record then
 		local srcName = sourceID and (Ledger.ItemName(sourceID) or ("Item #" .. tostring(sourceID))) or nil
 		local sessionInputs = sourceID and { {
@@ -1808,6 +1827,54 @@ end
 -- Every item you've crafted: itemID -> its name. Not to be changed.
 function Ledger.CraftedItems()
 	return saved and saved.items or {}
+end
+
+local function ensureOwnedCostCache()
+	if ownedCostCache then return ownedCostCache end
+	local byKey, byItem = {}, {}
+	local records = demo or saved
+	if records and records.days and next(records.days) ~= nil then
+		local crafts = Ledger.Analyze(records)
+		for _, craft in ipairs(crafts) do
+			if craft.itemID and isSellableKind(craft.kind) and not craft.noCost
+				and (craft.left or 0) > 0 and (craft.qty or 0) > 0 then
+				local remainCost = craft.cost / craft.qty * craft.left
+				local key = format("%d:%d", craft.itemID, craft.rank or 0)
+				local bucket = byKey[key]
+				if not bucket then
+					bucket = { cost = 0, qty = 0 }
+					byKey[key] = bucket
+				end
+				bucket.cost = bucket.cost + remainCost
+				bucket.qty = bucket.qty + craft.left
+				local agg = byItem[craft.itemID]
+				if not agg then
+					agg = { cost = 0, qty = 0 }
+					byItem[craft.itemID] = agg
+				end
+				agg.cost = agg.cost + remainCost
+				agg.qty = agg.qty + craft.left
+			end
+		end
+	end
+	ownedCostCache = { byKey = byKey, byItem = byItem }
+	return ownedCostCache
+end
+
+-- Average materials cost per item across still-owned crafted batches of
+-- `itemID` (and optional rank or itemLink), plus how many costed units remain.
+-- Nil when none are left on record.
+function Ledger.OwnedUnitCost(itemID, linkOrRank)
+	if type(itemID) ~= "number" or itemID <= 0 then return nil end
+	local records = demo or saved
+	if not (records and records.items and records.items[itemID]) then return nil end
+	local rank = type(linkOrRank) == "number" and linkOrRank
+		or (type(linkOrRank) == "string" and rankOf(linkOrRank, 0) or 0)
+	local cache = ensureOwnedCostCache()
+	local entry = cache.byKey[format("%d:%d", itemID, rank)]
+	if not entry and rank == 0 then entry = cache.byItem[itemID] end
+	if not (entry and entry.qty > 0) then return nil end
+	return entry.cost / entry.qty, entry.qty
 end
 
 -- Compares what's on record as left (and written off) of the current character's
@@ -1909,7 +1976,7 @@ function Ledger.RestoreWritten(list, defaultCharacter)
 		end
 	end
 	if changed then
-		costCache = nil
+		invalidateCaches()
 		onChange()
 	end
 end
@@ -1932,7 +1999,7 @@ end
 -- what was written off of it is left again.
 function Ledger.TakeBack(itemID, rank, character)
 	if demo or not saved then return end
-	costCache = nil
+	invalidateCaches()
 	local id = tostring(itemID)
 	local charIdx = character and nameIndex[character] and tostring(nameIndex[character]) or nil
 	for _, day in pairs(saved.days) do
@@ -2109,6 +2176,7 @@ local function readOwnAuctions()
 		end
 	end
 	saved.live[meKey] = { at = now, list = liveList }
+	ownedCostCache = nil
 	onChange()
 end
 
@@ -2370,7 +2438,7 @@ function Ledger.RollUp(db, now)
 			db.live[character] = nil
 		end
 	end
-	if db == saved then costCache = nil end
+	if db == saved then invalidateCaches() end
 end
 
 -- The months past KEEP_DAYS, newest first: { month ("2026-08"), crafts, items, cost,
@@ -2395,7 +2463,7 @@ function Ledger.Clear()
 	saved.names, saved.items, saved.procItems, saved.saleItems, saved.days, saved.months, saved.live, saved.seenAuctions = {}, {}, {}, {}, {}, {}, {}, {}
 	wipe(nameIndex)
 	wipe(ownAuctions)
-	costCache = nil
+	invalidateCaches()
 	onChange()
 end
 
@@ -2414,6 +2482,7 @@ end
 
 -- Turns the made-up records on or off, and says which. Nothing of it is saved.
 function Ledger.ToggleDemo()
+	ownedCostCache = nil
 	if demo then
 		demo = nil
 		return false
@@ -2470,7 +2539,7 @@ function Ledger.Init()
 	saved.procItems = saved.procItems or {}
 	saved.live = saved.live or {}
 	saved.seenAuctions = saved.seenAuctions or {}
-	costCache = nil
+	invalidateCaches()
 	for index, name in ipairs(saved.names) do nameIndex[name] = index end
 	watchPosts()
 	eventFrame = CreateFrame("Frame")

@@ -215,8 +215,8 @@ local function onItem(tooltip, data)
 	local db = ns.db
 	if not db or not C_AuctionHouse then return end
 	if not (db.tipVendorBuy or db.tipVendorSell or db.tipDisenchant or db.tipAuction or db.tipMarketValue
-		or db.tipCraftCost or db.tipCraftVsAH or db.tipDeposit or db.tipExpectedDeposit or db.tipSaleRate
-		or db.tipTrend or db.tipLowest or db.tipBestCraft or db.tipRecipe or db.tipWaylaidCrate) then
+		or db.tipCraftCost or db.tipOwnedCraftCost or db.tipCraftVsAH or db.tipDeposit or db.tipExpectedDeposit
+		or db.tipSaleRate or db.tipTrend or db.tipLowest or db.tipBestCraft or db.tipRecipe or db.tipWaylaidCrate) then
 		return
 	end
 	local itemID = data and data.id
@@ -265,6 +265,10 @@ local function onItem(tooltip, data)
 	local craftCost = (db.tipCraftCost or db.tipCraftVsAH) and ns.AllRecipes and ns.AllRecipes.CraftCost
 		and ns.AllRecipes.CraftCost(itemID) or nil
 	local showCraftCost = db.tipCraftCost and craftCost or nil
+	local ownedCost, ownedQty
+	if db.tipOwnedCraftCost and ns.Ledger and ns.Ledger.OwnedUnitCost then
+		ownedCost, ownedQty = ns.Ledger.OwnedUnitCost(itemID, link)
+	end
 	local craftVsAH
 	if postable and db.tipCraftVsAH and craftCost and craftCost > 0 and ahPrice and ahPrice > 0 then
 		local netAH = ns.Prices.NetProceeds and ns.Prices.NetProceeds(itemKey, itemID, ahPrice, 1)
@@ -312,8 +316,8 @@ local function onItem(tooltip, data)
 	if db.tipRecipe and select(6, C_Item.GetItemInfoInstant(itemID)) == RECIPE_CLASS then
 		recipe = ns.AllRecipes.Scroll(itemID)
 	end
-	if not (vendorBuy or vendorSell or disenchant or price or marketValue or showCraftCost or craftVsAH or list
-		or expectedDepositText or showRate or trend or lowest or best or recipe or waylaid) then
+	if not (vendorBuy or vendorSell or disenchant or price or marketValue or showCraftCost or ownedCost or craftVsAH
+		or list or expectedDepositText or showRate or trend or lowest or best or recipe or waylaid) then
 		return
 	end
 
@@ -358,6 +362,12 @@ local function onItem(tooltip, data)
 	if showCraftCost then
 		tooltip:AddDoubleLine("  Craft Cost", money(showCraftCost), 1, 0.82, 0, 1, 1, 1)
 		if qty > 1 then tooltip:AddDoubleLine("    For" .. stack, money(showCraftCost * qty), 0.53, 0.53, 0.53, 1, 1, 1) end
+	end
+	if ownedCost then
+		local leftText = BreakUpLargeNumbers and BreakUpLargeNumbers(ownedQty) or tostring(ownedQty)
+		tooltip:AddDoubleLine("  Your Craft Cost",
+			money(ownedCost) .. " " .. ns.Color("muted", format("(%s left)", leftText)), 1, 0.82, 0, 1, 1, 1)
+		if qty > 1 then tooltip:AddDoubleLine("    For" .. stack, money(ownedCost * qty), 0.53, 0.53, 0.53, 1, 1, 1) end
 	end
 	if craftVsAH then
 		tooltip:AddDoubleLine("  Craft vs AH", ns.Format.CraftVsAH(craftVsAH), 1, 0.82, 0, 1, 1, 1)

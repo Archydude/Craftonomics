@@ -34,15 +34,15 @@ Profit or loss on every craft, which recipes are worth making, and its own aucti
 Craftonomics answers in gold: **profit or loss?** A panel next to your profession window prices every craft and crafting order on **Retail** and **WoW Forever**.
 
 - **Expected profit** with procs, **return**, and **break-even price**
-- **My crafts & All recipes**: resizable tabbed window (`12pt`–`20pt`) combining **My crafts** (per-profession, **All my professions**, or **All characters**) and **All recipes** (uncapped columns + **trend heatmap**), with **Sell** method icons, **Station** column, **Profit/s**, **Gold/day**, **Sells/day**, and one-click **Search AH**
+- **My crafts & All recipes**: resizable tabbed window (`12pt`–`20pt`) combining **My crafts** (per-profession including **First Aid**, **All my professions**, or **All characters**) and **All recipes** (uncapped columns + **trend heatmap**), with **Min Net Profit**, **Sale Rate**, and **Sell to** filters, **Sell** method icons, **Station** column, **Profit/s**, **Gold/day**, **Sells/day**, Shift-click search pasting, and one-click **Search AH**
 - **Recipe list metrics**: profit, **Profit/sec**, craft cost, or skill-up cost on every recipe with AH/Vendor/DE icons and **Sale Rate**, **Return**, and **Sell to** filters
-- **Ledger & Craft Session Log**: crafted profit, posted auctions, Retail **Processing** tab (Shattering, Prospecting, Milling, Crushing, Unraveling, Thaumaturgy), a **Sales** tab with posting-hour charts, and a live **Craft Session Log** (Summary, Activity log, and Materials in/out)
+- **Ledger & Craft Session Log**: crafted profit, average **Cost each** of still-owned crafted stock, posted auctions, Retail **Processing** tab (Shattering, Prospecting, Milling, Crushing, Unraveling, Thaumaturgy), a **Sales** tab with posting-hour charts, and a live **Craft Session Log** (Summary, Activity log, and Materials in/out)
 - **Auction house window & optional embedded tabs**: **Shopping** (live search, **`vs Mkt`**, recipe profit bar, and built-in inline **Buy** pane), fast cached **Sell** (with competing auctions), **My auctions** undercut cancelling, and **Craftonomics** scan tab — docked beside the AH or embedded directly on Blizzard's AH window
 - **Works alone or with addons**: 60-day scan & mailbox sale rate, **TSM**, **Auctionator**, or **freshest** prices
 - **Patron orders**: order profits, knowledge & learned bag values, and one-click shopping/crafting
 
 ### Crafts, orders, and Best crafts
-Sale price minus AH cut, optional **expected deposit**, and materials — with **Recommended** AH/Vendor/DE disposal — plus **break-even**, **concentration strategy**, **disenchant value**, and **Craft**/**Max** buttons. **Craft Queue** tracks planned crafts, bank/warband readiness, live quantity-aware AH price scanning, and one-click shopping.
+Sale price minus AH cut, optional **expected deposit**, and materials — with **Recommended** AH/Vendor/DE disposal — plus **break-even**, **concentration strategy**, **disenchant value**, and **Craft**/**Max** buttons. **Craft Queue** tracks planned crafts, bank/warband readiness, live quantity-aware AH price scanning, one-click row **Search AH**, and queue shopping.
 
 ### All recipes & Auction house
 **All recipes** includes **Sale Each**, **Station**, **Profit/s**, **Return**, **Gold/day**, **Exp. Deposit**, **Trend**, **Listed**, and a **trend heatmap**. Enable **Embed tabs in the auction house window** in options to place all four Craftonomics AH tabs directly along Blizzard's AH frame.
@@ -51,7 +51,7 @@ Sale price minus AH cut, optional **expected deposit**, and materials — with *
 **Unlearned** filter inside the profession window, **skill-up** cost (with **Working Overtime**), **bank** materials, **Craft myself** / **Cheapest way** chains, optional **Waylaid Crate** fill tooltips, and 15%-cut Neutral AH isolation.
 
 ### Item tooltips
-Vendor, auction, **disenchant**, **market value**, **craft cost**, **Craft vs AH**, **AH deposit**, **sale rate**, **trend**, **cheap**/**expensive**, **best craft**, and **recipe profit**.
+Vendor, auction, **disenchant**, **market value**, **craft cost**, **your average craft cost** (from your Ledger), **Craft vs AH**, **AH deposit**, **sale rate**, **trend**, **cheap**/**expensive**, **best craft**, and **recipe profit**.
 
 ### Good to know
 **TSM prices for alts** without loading TSM. **Hoard Value** reads Craftonomics' prices. Type **/crafto** for options.
@@ -67,17 +67,26 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-5.46.0.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-5.47.0.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 5.46.0
+Craftonomics 5.47.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+5.47.0
+- **Shift-click item pasting in all search bars:** click any Craftonomics search bar (**My crafts**, **All recipes**, **Ledger**, **Craft Session Log**, **Sell**, or the embedded **Shopping** tab) and Shift-click an item to paste its name straight into the search box.
+- **Min profit & sale rate filters in My crafts + matching modern Filter & Columns buttons:** added **Min Net Profit** (gold/silver/copper) and **Sale Rate** (min–max %, counting Vendor and Disenchant recommendations as 100%) filters to **My crafts → Filter** for full parity with **All recipes**. Updated both **Filter** and **Columns** on **My crafts** and **All recipes** to the same modern grey dropdown style, and removed the duplicate **Columns** submenu from inside **My crafts → Filter**.
+- **First Aid in My crafts & minimap (WoW Forever):** **First Aid** now appears in the **My crafts** profession picker and minimap menu alongside your other crafting professions.
+- **One-click Search AH in Craft Queue:** added a magnifying-glass **Search AH** button to each Craft Queue row while at the auction house (also available in the row's right-click menu as **Search AH (item + materials)**) to search the crafted output and its queued materials in one click.
+- **Average materials cost per still-owned item in Ledger & item tooltips:**
+  - **Ledger (Crafting tab):** added a sortable **Cost each** column showing the average materials cost per item across the batches you still own (and per-batch cost on expanded rows), plus still-owned and overall **Cost each** lines in tooltips.
+  - **Item tooltips (`Your Craft Cost`):** hovering any crafted item you still have left in your Ledger shows your average materials cost per item alongside how many are left (hold **Shift** on a bag stack for stack cost); toggleable under **Options → Craftonomics → Tooltips → Show your average craft cost**.
+
 5.46.0
 - **Quantity-aware live AH pricing in Craft Queue (`Scan prices`):** added a **Scan prices** button in the Craft Queue footer while at the auction house. It scans live auction house listings for every material and crafted output in your queue (reusing recent lookups, skipping vendor/bound materials and your own non-commodity auctions), pools shared material demand across all queued recipes so cheap listings are never double-counted, and recalculates costs and estimated profit using actual available quantities across price tiers.
   - **Bait-listing & supply-shortage visibility:** the top-right summary switches to **Live:** (or **Live (!):** when the auction house doesn't have enough units listed) with a hover tooltip comparing live vs. baseline cost and profit; per-recipe tooltips and the **Shop for queue** tooltip highlight affected materials and actual missing buy cost.

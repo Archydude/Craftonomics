@@ -568,25 +568,39 @@ local function profitText(row)
 	return signedMoney(row.earned)
 end
 
+-- Average materials cost per item of the batches you still own (or for an
+-- expanded batch row, that batch's materials cost per item).
+local function ownedCostText(row)
+	if row.month then return Color("muted", "-") end
+	if row.detail then
+		if row.noCost or not row.qty or row.qty <= 0 then return Color("muted", "-") end
+		local text = Money(row.cost / row.qty)
+		return (row.left or 0) > 0 and text or Color("muted", text)
+	end
+	return row.ownedUnitCost and Money(row.ownedUnitCost) or Color("muted", "-")
+end
+
 C.COLUMNS = {
 	items = {
 		{ key = "name", header = "Item", sort = function(row) return nameOf(row):lower() end },
-		{ key = "items", header = "Made", width = 60, sort = "items",
+		{ key = "items", header = "Made", width = 56, sort = "items",
 			text = function(row) return count(row.detail and row.qty or row.items) end },
-		{ key = "sold", header = "Sold", width = 60, sort = "sold",
+		{ key = "sold", header = "Sold", width = 56, sort = "sold",
 			text = function(row) return row.month and Color("muted", "-") or count(row.sold) end },
-		{ key = "gone", header = "Gone", width = 60, sort = goneCount,
+		{ key = "gone", header = "Gone", width = 56, sort = goneCount,
 			text = function(row) return row.month and Color("muted", "-") or count(goneCount(row)) end },
-		{ key = "unsold", header = "Left", width = 60, sort = "unsold",
+		{ key = "unsold", header = "Left", width = 56, sort = "unsold",
 			text = function(row)
 				if row.month then return Color("muted", "-") end
 				return count(row.detail and row.left or row.unsold)
 			end },
 		-- Of what's left, how many are on the auction house.
-		{ key = "posted", header = "Posted", width = 60, sort = "posted",
+		{ key = "posted", header = "Posted", width = 56, sort = "posted",
 			text = function(row) return row.month and Color("muted", "-") or count(row.posted) end },
-		{ key = "earned", header = "Profit", width = 120, sort = "earned", text = profitText },
-		{ key = "status", header = "How it's going", width = 290, left = true, sort = "statusOrder",
+		{ key = "ownedUnitCost", header = "Cost each", width = 98, sort = "ownedUnitCost", text = ownedCostText,
+			tip = "Average materials cost per item across the crafted batches you still own (Left > 0). Shows - when none are left." },
+		{ key = "earned", header = "Profit", width = 116, sort = "earned", text = profitText },
+		{ key = "status", header = "How it's going", width = 256, left = true, sort = "statusOrder",
 			text = function(row)
 				if row.month then return "" end
 				return row.detail and craftStatus(row) or row.status
@@ -730,6 +744,9 @@ local function craftTooltip(craft)
 	end
 	addPair(disenchant and "Cost of what you disenchanted" or "Materials cost",
 		craft.noCost and Color("muted", "Not known") or Money(craft.cost))
+	if not craft.noCost and (craft.qty or 0) > 1 then
+		addPair("Cost each", Money(craft.cost / craft.qty))
+	end
 	if craft.noCost then
 		-- No forecast either.
 	elseif not C.SHOWS_PROCS then
@@ -768,7 +785,12 @@ local function itemTooltip(item)
 	startTooltip(item)
 	if C.SHOWS_TYPES then addPair("Type", ns.Ledger.KINDS[item.kind] or item.kind) end
 	addPair("Materials cost", Money(item.cost))
-	if item.unitCost then addPair("Cost each", Money(item.unitCost)) end
+	if item.ownedUnitCost then
+		addPair(format("Cost each (%s left)", BreakUpLargeNumbers(item.ownedQty)), Money(item.ownedUnitCost))
+	end
+	if item.unitCost then
+		addPair(item.ownedUnitCost and "Cost each (all made)" or "Cost each", Money(item.unitCost))
+	end
 	if item.unitPrice then
 		addPair(isSellableKind(item.kind) and "Expected sale price each" or "Expected pay each", Money(item.unitPrice))
 	end
@@ -1100,6 +1122,14 @@ local function createHeader()
 		end
 		LedgerWindow.Render()
 	end)
+	header:SetScript("OnEnter", function(self)
+		if not self.tip then return end
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:SetText(self.tipTitle or "")
+		GameTooltip:AddLine(self.tip, 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	header:SetScript("OnLeave", GameTooltip_Hide)
 	return header
 end
 
@@ -1119,6 +1149,8 @@ local function drawHeaders()
 		header:SetPoint("BOTTOMLEFT", scrollBox, "TOPLEFT", places[i].x, 0)
 		header:SetSize(places[i].width, C.HEADER_HEIGHT)
 		header.sortKey = column.sort and column.key or nil
+		header.tipTitle = column.header
+		header.tip = column.tip
 		header.text:SetJustifyH(left and "LEFT" or "RIGHT")
 		local sorted = sort.key == column.key
 		header.text:SetText(sorted and Color("heading", column.header) or column.header)
@@ -2241,6 +2273,7 @@ local function create()
 	frame.Inset:SetPoint("BOTTOMRIGHT", -(C.SIDE - 4), 32)
 
 	searchBox = CreateFrame("EditBox", nil, frame, "SearchBoxTemplate")
+	if ns.UI and ns.UI.RegisterSearchBox then ns.UI.RegisterSearchBox(searchBox) end
 	searchBox:SetSize(200, 20)
 	searchBox:SetPoint("TOPLEFT", C.SIDE + 6, -(C.FILTERS_TOP + 2))
 	searchBox:SetAutoFocus(false)

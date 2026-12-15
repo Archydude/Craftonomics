@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.47.0
+- **Shift-click item pasting in all search bars:** click any Craftonomics search bar (**My crafts**, **All recipes**, **Ledger**, **Craft Session Log**, **Sell**, or the embedded **Shopping** tab) and Shift-click an item to paste its name straight into the search box.
+- **Min profit & sale rate filters in My crafts + matching modern Filter & Columns buttons:** added **Min Net Profit** (gold/silver/copper) and **Sale Rate** (min–max %, counting Vendor and Disenchant recommendations as 100%) filters to **My crafts → Filter** for full parity with **All recipes**. Updated both **Filter** and **Columns** on **My crafts** and **All recipes** to the same modern grey dropdown style, and removed the duplicate **Columns** submenu from inside **My crafts → Filter**.
+- **First Aid in My crafts & minimap (WoW Forever):** **First Aid** now appears in the **My crafts** profession picker and minimap menu alongside your other crafting professions.
+- **One-click Search AH in Craft Queue:** added a magnifying-glass **Search AH** button to each Craft Queue row while at the auction house (also available in the row's right-click menu as **Search AH (item + materials)**) to search the crafted output and its queued materials in one click.
+- **Average materials cost per still-owned item in Ledger & item tooltips:**
+  - **Ledger (Crafting tab):** added a sortable **Cost each** column showing the average materials cost per item across the batches you still own (and per-batch cost on expanded rows), plus still-owned and overall **Cost each** lines in tooltips.
+  - **Item tooltips (`Your Craft Cost`):** hovering any crafted item you still have left in your Ledger shows your average materials cost per item alongside how many are left (hold **Shift** on a bag stack for stack cost); toggleable under **Options → Craftonomics → Tooltips → Show your average craft cost**.
+
 ## 5.46.0
 - **Quantity-aware live AH pricing in Craft Queue (`Scan prices`):** added a **Scan prices** button in the Craft Queue footer while at the auction house. It scans live auction house listings for every material and crafted output in your queue (reusing recent lookups, skipping vendor/bound materials and your own non-commodity auctions), pools shared material demand across all queued recipes so cheap listings are never double-counted, and recalculates costs and estimated profit using actual available quantities across price tiers.
   - **Bait-listing & supply-shortage visibility:** the top-right summary switches to **Live:** (or **Live (!):** when the auction house doesn't have enough units listed) with a hover tooltip comparing live vs. baseline cost and profit; per-recipe tooltips and the **Shop for queue** tooltip highlight affected materials and actual missing buy cost.

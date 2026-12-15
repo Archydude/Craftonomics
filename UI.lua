@@ -85,3 +85,73 @@ function UI.CreateWindow(name, title, width, height, opts)
 	if name and not opts.noSpecialFrame then tinsert(UISpecialFrames, name) end
 	return frame
 end
+
+local searchBoxes = {}
+local searchLinkHooked = false
+
+-- Extracts a plain searchable name from a WoW item/spell/pet link or plain text,
+-- stripping quality-tier atlas markup, textures, and color codes.
+function UI.CleanLinkName(text)
+	if type(text) ~= "string" or text == "" then return nil end
+	local name = text:match("|h%[(.-)%]|h") or text
+	if text:find("|Henchant:", 1, true) then
+		name = name:gsub("^[^:]+:%s*", "")
+	end
+	name = name:gsub("|A.-|a", ""):gsub("|T.-|t", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+	name = strtrim and strtrim(name) or name:match("^%s*(.-)%s*$")
+	return name ~= "" and name or nil
+end
+
+local function onInsertLink(text)
+	local name = UI.CleanLinkName(text)
+	if not name then return end
+	for _, box in ipairs(searchBoxes) do
+		if box and box.IsVisible and box:IsVisible() and box.HasFocus and box:HasFocus() then
+			local splitFrame = _G.StackSplitFrame
+			local splitWasOpen = splitFrame and splitFrame.IsShown and splitFrame:IsShown() or false
+			if not box.GetText or box:GetText() ~= name then
+				box:SetText(name)
+			end
+			if box.SetCursorPosition then box:SetCursorPosition(#name) end
+			-- Because hooksecurefunc cannot alter ChatEdit_InsertLink's return value,
+			-- Shift-clicking a stackable bag item can fall through to StackSplitFrame.
+			-- Dismiss it on the next tick if it just popped up and restore search focus.
+			if not splitWasOpen and C_Timer and C_Timer.After then
+				C_Timer.After(0, function()
+					local sf = _G.StackSplitFrame
+					if sf and sf.IsShown and sf:IsShown() then
+						if sf.Cancel then sf:Cancel() else sf:Hide() end
+						if box:IsVisible() and box.SetFocus then box:SetFocus() end
+					end
+				end)
+			end
+			return
+		end
+	end
+end
+
+local function ensureSearchLinkHook()
+	if searchLinkHooked or not hooksecurefunc then return end
+	local hooked = false
+	local chatUtil = _G.ChatFrameUtil
+	if chatUtil and chatUtil.InsertLink then
+		hooksecurefunc(chatUtil, "InsertLink", onInsertLink)
+		hooked = true
+	end
+	if type(_G.ChatEdit_InsertLink) == "function" then
+		hooksecurefunc("ChatEdit_InsertLink", onInsertLink)
+		hooked = true
+	end
+	if hooked then searchLinkHooked = true end
+end
+
+-- Registers a Craftonomics search EditBox so Shift-clicking an item while the
+-- box is focused pastes the item's clean name into it (taint-free post-hook).
+function UI.RegisterSearchBox(editBox)
+	if not editBox then return end
+	for _, existing in ipairs(searchBoxes) do
+		if existing == editBox then return end
+	end
+	searchBoxes[#searchBoxes + 1] = editBox
+	ensureSearchLinkHook()
+end

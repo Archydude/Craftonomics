@@ -349,20 +349,8 @@ function BestCrafts.Current()
 end
 
 local function ownProfessions()
-	local list, bySkill = {}, {}
-	if not (GetProfessions and GetProfessionInfo) then return list, bySkill end
-	local first, second, _, _, cooking = GetProfessions()
-	for _, index in ipairs({ first or false, second or false, cooking or false }) do
-		if index then
-			local name, icon, _, _, _, _, skillLine = GetProfessionInfo(index)
-			if name and skillLine then
-				local entry = { skillLine = skillLine, name = name, icon = icon }
-				list[#list + 1] = entry
-				bySkill[skillLine] = entry
-			end
-		end
-	end
-	return list, bySkill
+	if ns.OwnProfessions then return ns.OwnProfessions() end
+	return {}, {}
 end
 
 local function baseOf(professionID, savedBase, savedName, myProfs, bySkill)
@@ -413,6 +401,18 @@ function BestCrafts.Professions()
 	end
 	for _, s in ipairs(savedScans) do
 		local base = baseOf(s.professionID, s.baseProfessionID, s.name, myProfs, bySkill)
+		-- Secondary crafting professions (Cooking 185, First Aid 129) cannot be unlearned;
+		-- if this character already has a saved scan for one, always expose it in My crafts.
+		if not byBase[base] and (base == 129 or base == 185) then
+			local entry = {
+				skillLine = base,
+				name = s.name or (ns.RECIPE_PROFESSION_NAMES and ns.RECIPE_PROFESSION_NAMES[base]) or "First Aid",
+				icon = base == 129 and "Interface\\Icons\\Spell_Holy_SealOfSacrifice" or "Interface\\Icons\\INV_Misc_Food_15",
+			}
+			myProfs[#myProfs + 1] = entry
+			bySkill[base] = entry
+			byBase[base] = {}
+		end
 		addCandidate(base, {
 			professionID = s.professionID,
 			name = s.name,
