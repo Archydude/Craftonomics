@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "6.0.0",
+	version = "6.0.1",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "6.0.1",
+			"|cffffd100Fixed |cffffd100script ran too long|r Lua error when hovering crafted items in combat:|r item tooltip |cffffd100Your Craft Cost|r lookups now pre-warm and refresh in the background out of combat instead of analyzing your full Ledger history while hovering an action button or item in combat, and Ledger loading is faster for large histories.",
+		},
 		{ "6.0.0",
 			"|cffffd100Unified Auction House logo side tab (always available):|r replaced the old docked auction house window and separate bottom tabs with a single |cffffd100Craftonomics logo side tab|r on the right edge of Blizzard's auction house window (stacking cleanly alongside other side tabs like All The Things). Clicking it toggles a full-width overlay with |cffffd100Shopping|r, |cffffd100Sell|r, |cffffd100My auctions|r, |cffffd100Sniper|r, and |cffffd100Prices|r modes across the top — always available whether Auctionator is installed or not, without interfering with Blizzard's or Auctionator's tabs. Away from the auction house (and at vendors or banks), |cffffd100/crafto shop|r continues to open the standalone resizable Shopping list window.",
 			"|cffffd100New Auction House Sniper mode (|cffffd100/crafto sniper|r):|r scans live auction house listings against 14-day Market Value (from TSM, Auctionator history, or Craftonomics' scan history) to find underpriced deals, sorted by |cffffd100|cffffd100Item || Buyout || Market || vs Mkt || Profit || Sale rate || Avail.|r|r.",
@@ -52,9 +55,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		{ "5.44.0",
 			"|cffffd100Inline Buy pane in the embedded Shopping tab:|r clicking any item in your left shopping list or right search results now opens a built-in Buy view directly inside the right pane of |cffffd100Craftonomics - Shopping|r while keeping your shopping lists visible on the left — no more switching out to Blizzard's Buy tab. Supports |cffffd100commodities|r (pre-filled needed quantity + |cffffd100Need|r button, clickable price-tier table highlighted up to your quantity, weighted unit/total price, and inline |cffffd100Buy → Confirm / Cancel|r with price-increase and wide-range warnings) and |cffffd100non-commodity items|r (Buyout / Bid / Qty / ilvl listings with full item tooltips and two-step |cffffd100Buyout → Confirm buyout|r), with live |cffffd100Need → Done|r updates after each purchase.",
 			"|cffffd100Fixed stuck |cffffd100Loading...|r item names in the embedded Shopping tab:|r the left shopping lists and inline Buy header now proactively request item data, listen to |cffffd100GET_ITEM_INFO_RECEIVED|r, and retry briefly when WoW delays item-name resolution so uncached items resolve automatically.",
-		},
-		{ "5.43.1",
-			"|cffffd100Fixed immediate Auction House purchase check-off for Auctionator shopping lists:|r buying items on the Auction House now updates Auctionator shopping lists in-place via |cffffd100AlterShoppingListItem|r / |cffffd100DeleteShoppingListItem|r (without deleting/recreating the list or closing Auctionator's Buy screen), checks off the currently expanded Auctionator list first (including Auctionator's temporary Reagent Search lists while leaving quantity-less watchlists untouched), tracks temporary Auctionator lists created by |cffffd100Search AH|r (with Retail reagent quality tiers), supports cross-character / bank-alt shopping with shared mail credits, and catches non-commodity |cffffd100PlaceBid|r buyouts reliably via cached |cffffd100ITEM_SEARCH_RESULTS_UPDATED|r results and |cffffd100AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION|r.",
 		},
 	},
 })

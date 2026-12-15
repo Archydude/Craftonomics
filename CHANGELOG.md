@@ -1,5 +1,8 @@
 # Changelog
 
+## 6.0.1
+- **Fixed `script ran too long` Lua error when hovering crafted items in combat:** item tooltip **Your Craft Cost** lookups now pre-warm and refresh in the background out of combat instead of analyzing your full Ledger history while hovering an action button or item in combat, and Ledger loading is faster for large histories.
+
 ## 6.0.0
 - **Unified Auction House logo side tab (always available):** replaced the old docked auction house window and separate bottom tabs with a single **Craftonomics logo side tab** on the right edge of Blizzard's auction house window (stacking cleanly alongside other side tabs like All The Things). Clicking it toggles a full-width overlay with **Shopping**, **Sell**, **My auctions**, **Sniper**, and **Prices** modes across the top — always available whether Auctionator is installed or not, without interfering with Blizzard's or Auctionator's tabs. Away from the auction house (and at vendors or banks), `/crafto shop` continues to open the standalone resizable Shopping list window.
 - **New Auction House Sniper mode (`/crafto sniper`):** scans live auction house listings against 14-day Market Value (from TSM, Auctionator history, or Craftonomics' scan history) to find underpriced deals, sorted by **`Item | Buyout | Market | vs Mkt | Profit | Sale rate | Avail.`**.

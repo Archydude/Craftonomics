@@ -79,13 +79,24 @@ local saved
 local demo -- made-up records in place of saved, for testing (see Ledger.ToggleDemo)
 local nameIndex = {} -- name -> its place in saved.names
 local costCache -- itemID -> { list = {}, index = 1 }, invalidated on non-disenchant mutations
-local ownedCostCache -- { byKey = {}, byItem = {} }, lazily built for tooltip avg-cost lookups
+local ownedCostCache -- { byKey = {}, byItem = {} }, last computed tooltip avg-cost snapshot
+local ownedCostDirty = true
+local ownedCostWantRebuild = false
+local ownedCostTimerGen = 0
+local ownedCostScheduledDelay = nil
+local scheduleOwnedCostRebuild
 local eventFrame
 local onChange = nop or function() end
 
-local function invalidateCaches()
+local function markOwnedCostDirty(dropSnapshot)
+	ownedCostDirty = true
+	if dropSnapshot then ownedCostCache = nil end
+	if scheduleOwnedCostRebuild then scheduleOwnedCostRebuild(0.5) end
+end
+
+local function invalidateCaches(dropOwned)
 	costCache = nil
-	ownedCostCache = nil
+	markOwnedCostDirty(dropOwned)
 end
 
 function Ledger.Watch(changed)
@@ -96,15 +107,23 @@ end
 -- Packing
 ---------------------------------------------------------------------------
 
-local function split(line)
-	local parts, count, start = {}, 0, 1
+local function splitInto(line, parts, prevCount)
+	local count, start = 0, 1
 	while true do
 		local stop = line:find(SEP, start, true)
 		count = count + 1
 		parts[count] = line:sub(start, stop and stop - 1 or -1)
-		if not stop then return parts end
+		if not stop then break end
 		start = stop + 1
 	end
+	for i = count + 1, prevCount do parts[i] = nil end
+	return count
+end
+
+local function split(line)
+	local parts = {}
+	splitInto(line, parts, 0)
+	return parts
 end
 
 local function whole(amount)
@@ -143,10 +162,14 @@ local function append(list, t, ...)
 	appendRaw(list, t, ...)
 end
 
--- Calls fn with the fields of each line of `text`.
+-- Calls fn with the fields of each line of `text`, reusing one scratch table.
 local function eachLine(text, fn)
 	if not text then return end
-	for line in text:gmatch("[^\n]+") do fn(split(line)) end
+	local fields, prev = {}, 0
+	for line in text:gmatch("[^\n]+") do
+		prev = splitInto(line, fields, prev)
+		fn(fields)
+	end
 end
 
 local function parseCraft(names, fields)
@@ -219,8 +242,9 @@ local function parseProcess(names, fields)
 end
 
 -- Everything in the saved days, unpacked and oldest first: crafts, sales, posts,
--- used, bought, gone, pulled, processes.
-function Ledger.Unpack(db)
+-- used, bought, gone, pulled, processes. Pass `skipProcesses = true` when only
+-- craft/sales/posts analysis is needed (e.g. tooltip average-cost cache).
+function Ledger.Unpack(db, skipProcesses)
 	local crafts, sales, posts, used, bought, gone, pulled, processes = {}, {}, {}, {}, {}, {}, {}, {}
 	local names = db.names
 	for _, day in pairs(db.days) do
@@ -251,9 +275,11 @@ function Ledger.Unpack(db)
 			gone[#gone + 1] = { t = tonumber(fields[1]), character = names[tonumber(fields[2])], itemID = tonumber(fields[3]),
 				qty = tonumber(fields[4]), reason = fields[5], money = tonumber(fields[6]) or 0, rank = tonumber(fields[7]) or 0 }
 		end)
-		eachLine(day.processes, function(fields)
-			processes[#processes + 1] = parseProcess(names, fields)
-		end)
+		if not skipProcesses and day.processes then
+			eachLine(day.processes, function(fields)
+				processes[#processes + 1] = parseProcess(names, fields)
+			end)
+		end
 	end
 	local function byTime(a, b) return a.t < b.t end
 	table.sort(crafts, byTime)
@@ -263,7 +289,7 @@ function Ledger.Unpack(db)
 	table.sort(bought, byTime)
 	table.sort(gone, byTime)
 	table.sort(pulled, byTime)
-	table.sort(processes, byTime)
+	if not skipProcesses then table.sort(processes, byTime) end
 	return crafts, sales, posts, used, bought, gone, pulled, processes
 end
 
@@ -310,16 +336,25 @@ local function fromOldest(list, t, rank, qty, take, character, charOnly)
 	return qty
 end
 
+-- First post in `list` that still has uncancelled, unsold quantity left.
+local function firstPostLeft(list)
+	local first = list.first or 1
+	while list[first] and list[first].left <= list[first].pulled do first = first + 1 end
+	list.first = first
+	return first
+end
+
 -- The post a sale came from: the same character, item name and price, posted
 -- before it, still up (not cancelled or expired), with some left. Mails only
 -- name the item, so this is what says which rank sold.
-local function findPost(posts, sale)
-	for index = firstLeft(posts), #posts do
-		local post = posts[index]
+local function findPost(postsByName, sale)
+	local list = sale.name and postsByName[sale.name]
+	if not list then return end
+	for index = firstPostLeft(list), #list do
+		local post = list[index]
 		if post.t > sale.t then return end
 		if post.left > post.pulled
 			and post.character == sale.character
-			and post.name == sale.name
 			and sale.t <= post.t + (post.hours or MAX_POST_HOURS) * 3600 + 2 * CRAFT_SLACK
 			and math.abs(post.unit - sale.unit) <= PRICE_SLACK then
 			return post
@@ -338,8 +373,8 @@ end
 -- it are on the auction house right now (not sold, not cancelled, its time not
 -- over). Each craft gets posted, how many of what's left of it are up, and
 -- postedMoney, what they're posted for after the cut.
-function Ledger.Analyze(db)
-	local crafts, sales, posts, used, bought, gone, pulled, processes = Ledger.Unpack(db)
+function Ledger.Analyze(db, skipProcesses)
+	local crafts, sales, posts, used, bought, gone, pulled, processes = Ledger.Unpack(db, skipProcesses)
 	local byItem, byName, boughtByName, nameToID = {}, {}, {}, {}
 	for name, itemID in pairs(db.saleItems or {}) do
 		if type(name) == "string" and type(itemID) == "number" and itemID > 0 then nameToID[name] = itemID end
@@ -396,8 +431,25 @@ function Ledger.Analyze(db)
 			end
 		end
 	end
+	local postsByName, postsByItem = {}, {}
 	for _, post in ipairs(posts) do
 		post.left, post.pulled, post.up = post.qty, 0, 0
+		if post.name then
+			local list = postsByName[post.name]
+			if not list then
+				list = {}
+				postsByName[post.name] = list
+			end
+			list[#list + 1] = post
+		end
+		if post.itemID then
+			local list = postsByItem[post.itemID]
+			if not list then
+				list = {}
+				postsByItem[post.itemID] = list
+			end
+			list[#list + 1] = post
+		end
 		if post.itemID and post.name and (post.rank or 0) == 0 and not nameToID[post.name] then
 			nameToID[post.name] = post.itemID
 		end
@@ -432,16 +484,19 @@ function Ledger.Analyze(db)
 		elseif event.isPulled then
 			-- Cancelled: off the newest auction of it at that price that still had some up.
 			local qty = event.qty
-			for index = #posts, 1, -1 do
-				if qty <= 0 then break end
-				local post = posts[index]
-				if post.t <= event.t
-					and event.t <= post.t + (post.hours or MAX_POST_HOURS) * 3600 + CRAFT_SLACK
-					and post.character == event.character and post.itemID == event.itemID
-					and math.abs(post.unit - event.unit) <= PRICE_SLACK and post.left > post.pulled then
-					local amount = math.min(post.left - post.pulled, qty)
-					post.pulled = post.pulled + amount
-					qty = qty - amount
+			local itemPosts = event.itemID and postsByItem[event.itemID]
+			if itemPosts then
+				for index = #itemPosts, 1, -1 do
+					if qty <= 0 then break end
+					local post = itemPosts[index]
+					if post.t <= event.t
+						and event.t <= post.t + (post.hours or MAX_POST_HOURS) * 3600 + CRAFT_SLACK
+						and post.character == event.character
+						and math.abs(post.unit - event.unit) <= PRICE_SLACK and post.left > post.pulled then
+						local amount = math.min(post.left - post.pulled, qty)
+						post.pulled = post.pulled + amount
+						qty = qty - amount
+					end
 				end
 			end
 		elseif event.isGone then
@@ -483,7 +538,7 @@ function Ledger.Analyze(db)
 			event.crafted, event.resold, event.other = 0, 0, 0
 			event.craftedMoney, event.resoldMoney, event.otherMoney = 0, 0, 0
 			event.cost, event.costed, event.costedMoney = 0, 0, 0
-			local post = findPost(posts, event)
+			local post = findPost(postsByName, event)
 			local list, rank = byName[event.name], nil
 			if post then
 				post.left = math.max(post.left - event.qty, post.pulled)
@@ -1784,7 +1839,7 @@ function Ledger.RecordDisenchant(sourceID, loot)
 			}
 		end
 	end
-	ownedCostCache = nil
+	markOwnedCostDirty(false)
 	if ns.SessionLog and ns.SessionLog.Record then
 		local srcName = sourceID and (Ledger.ItemName(sourceID) or ("Item #" .. tostring(sourceID))) or nil
 		local sessionInputs = sourceID and { {
@@ -1829,48 +1884,95 @@ function Ledger.CraftedItems()
 	return saved and saved.items or {}
 end
 
-local function ensureOwnedCostCache()
-	if ownedCostCache then return ownedCostCache end
+local function buildOwnedCostFromCrafts(crafts)
 	local byKey, byItem = {}, {}
-	local records = demo or saved
-	if records and records.days and next(records.days) ~= nil then
-		local crafts = Ledger.Analyze(records)
-		for _, craft in ipairs(crafts) do
-			if craft.itemID and isSellableKind(craft.kind) and not craft.noCost
-				and (craft.left or 0) > 0 and (craft.qty or 0) > 0 then
-				local remainCost = craft.cost / craft.qty * craft.left
-				local key = format("%d:%d", craft.itemID, craft.rank or 0)
-				local bucket = byKey[key]
-				if not bucket then
-					bucket = { cost = 0, qty = 0 }
-					byKey[key] = bucket
-				end
-				bucket.cost = bucket.cost + remainCost
-				bucket.qty = bucket.qty + craft.left
-				local agg = byItem[craft.itemID]
-				if not agg then
-					agg = { cost = 0, qty = 0 }
-					byItem[craft.itemID] = agg
-				end
-				agg.cost = agg.cost + remainCost
-				agg.qty = agg.qty + craft.left
+	for _, craft in ipairs(crafts or {}) do
+		if craft.itemID and isSellableKind(craft.kind) and not craft.noCost
+			and (craft.left or 0) > 0 and (craft.qty or 0) > 0 then
+			local remainCost = craft.cost / craft.qty * craft.left
+			local key = format("%d:%d", craft.itemID, craft.rank or 0)
+			local bucket = byKey[key]
+			if not bucket then
+				bucket = { cost = 0, qty = 0 }
+				byKey[key] = bucket
 			end
+			bucket.cost = bucket.cost + remainCost
+			bucket.qty = bucket.qty + craft.left
+			local agg = byItem[craft.itemID]
+			if not agg then
+				agg = { cost = 0, qty = 0 }
+				byItem[craft.itemID] = agg
+			end
+			agg.cost = agg.cost + remainCost
+			agg.qty = agg.qty + craft.left
 		end
 	end
 	ownedCostCache = { byKey = byKey, byItem = byItem }
+	ownedCostDirty = false
+	ownedCostWantRebuild = false
 	return ownedCostCache
+end
+
+local function ensureOwnedCostCache()
+	if not ownedCostDirty and ownedCostCache then return ownedCostCache end
+	local records = demo or saved
+	local crafts
+	if records and records.days and next(records.days) ~= nil then
+		crafts = Ledger.Analyze(records, true)
+	end
+	return buildOwnedCostFromCrafts(crafts)
+end
+
+scheduleOwnedCostRebuild = function(delay)
+	if not (C_Timer and C_Timer.After) then return end
+	local records = demo or saved
+	if not (records and records.days and next(records.days) ~= nil) then return end
+	if not demo and ns.db and ns.db.tipOwnedCraftCost == false then return end
+	if InCombatLockdown and InCombatLockdown() then
+		ownedCostWantRebuild = true
+		return
+	end
+	delay = delay or 0.5
+	if ownedCostScheduledDelay ~= nil and ownedCostScheduledDelay <= delay then return end
+	ownedCostScheduledDelay = delay
+	ownedCostTimerGen = ownedCostTimerGen + 1
+	local gen = ownedCostTimerGen
+	C_Timer.After(delay, function()
+		if gen ~= ownedCostTimerGen then return end
+		ownedCostScheduledDelay = nil
+		if not ownedCostDirty then return end
+		if InCombatLockdown and InCombatLockdown() then
+			ownedCostWantRebuild = true
+			return
+		end
+		ensureOwnedCostCache()
+	end)
 end
 
 -- Average materials cost per item across still-owned crafted batches of
 -- `itemID` (and optional rank or itemLink), plus how many costed units remain.
--- Nil when none are left on record.
-function Ledger.OwnedUnitCost(itemID, linkOrRank)
+-- Nil when none are left on record. Pass `deferBuild = true` from tooltip
+-- callbacks so heavy Ledger analysis never runs synchronously inside combat or
+-- secure tooltip handlers.
+function Ledger.OwnedUnitCost(itemID, linkOrRank, deferBuild)
 	if type(itemID) ~= "number" or itemID <= 0 then return nil end
 	local records = demo or saved
 	if not (records and records.items and records.items[itemID]) then return nil end
 	local rank = type(linkOrRank) == "number" and linkOrRank
 		or (type(linkOrRank) == "string" and rankOf(linkOrRank, 0) or 0)
-	local cache = ensureOwnedCostCache()
+	local cache
+	if not ownedCostDirty and ownedCostCache then
+		cache = ownedCostCache
+	elseif InCombatLockdown and InCombatLockdown() then
+		ownedCostWantRebuild = true
+		cache = ownedCostCache
+	elseif deferBuild and C_Timer and C_Timer.After then
+		scheduleOwnedCostRebuild(0)
+		cache = ownedCostCache
+	else
+		cache = ensureOwnedCostCache()
+	end
+	if not cache then return nil end
 	local entry = cache.byKey[format("%d:%d", itemID, rank)]
 	if not entry and rank == 0 then entry = cache.byItem[itemID] end
 	if not (entry and entry.qty > 0) then return nil end
@@ -2176,7 +2278,7 @@ local function readOwnAuctions()
 		end
 	end
 	saved.live[meKey] = { at = now, list = liveList }
-	ownedCostCache = nil
+	markOwnedCostDirty(false)
 	onChange()
 end
 
@@ -2463,7 +2565,7 @@ function Ledger.Clear()
 	saved.names, saved.items, saved.procItems, saved.saleItems, saved.days, saved.months, saved.live, saved.seenAuctions = {}, {}, {}, {}, {}, {}, {}, {}
 	wipe(nameIndex)
 	wipe(ownAuctions)
-	invalidateCaches()
+	invalidateCaches(true)
 	onChange()
 end
 
@@ -2476,13 +2578,17 @@ end
 
 -- Everything for the Ledger window, unpacked (see Ledger.Analyze).
 function Ledger.Load()
-	if demo or saved then return Ledger.Analyze(demo or saved) end
+	if demo or saved then
+		local crafts, other, bought, posts, sales, processes = Ledger.Analyze(demo or saved)
+		buildOwnedCostFromCrafts(crafts)
+		return crafts, other, bought, posts, sales, processes
+	end
 	return {}, { qty = 0, money = 0 }, {}, {}, {}, {}
 end
 
 -- Turns the made-up records on or off, and says which. Nothing of it is saved.
 function Ledger.ToggleDemo()
-	ownedCostCache = nil
+	markOwnedCostDirty(true)
 	if demo then
 		demo = nil
 		return false
@@ -2539,12 +2645,13 @@ function Ledger.Init()
 	saved.procItems = saved.procItems or {}
 	saved.live = saved.live or {}
 	saved.seenAuctions = saved.seenAuctions or {}
-	invalidateCaches()
+	invalidateCaches(true)
 	for index, name in ipairs(saved.names) do nameIndex[name] = index end
 	watchPosts()
 	eventFrame = CreateFrame("Frame")
 	watchPurchases(eventFrame)
 	eventFrame:RegisterEvent("PLAYER_LOGIN")
+	eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 	-- Guarded: not every version of the game has these.
 	pcall(eventFrame.RegisterEvent, eventFrame, "OWNED_AUCTIONS_UPDATED")
 	pcall(eventFrame.RegisterEvent, eventFrame, "AUCTION_CANCELED")
@@ -2578,6 +2685,9 @@ function Ledger.Init()
 				if not ownedReadThisVisit then requestOwnedSoon() end
 			end)
 			return
+		elseif event == "PLAYER_REGEN_ENABLED" then
+			if ownedCostWantRebuild and ownedCostDirty then scheduleOwnedCostRebuild(0.5) end
+			return
 		elseif event == "AUCTION_HOUSE_CLOSED" then
 			wipe(pendingPosts)
 			wipe(pendingCancels)
@@ -2595,5 +2705,6 @@ function Ledger.Init()
 			saved.seeded = true
 			for _, sale in ipairs(CraftonomicsDB.sales and CraftonomicsDB.sales.list or {}) do Ledger.RecordSale(sale) end
 		end
+		scheduleOwnedCostRebuild(2)
 	end)
 end

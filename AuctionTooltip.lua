@@ -267,7 +267,7 @@ local function onItem(tooltip, data)
 	local showCraftCost = db.tipCraftCost and craftCost or nil
 	local ownedCost, ownedQty
 	if db.tipOwnedCraftCost and ns.Ledger and ns.Ledger.OwnedUnitCost then
-		ownedCost, ownedQty = ns.Ledger.OwnedUnitCost(itemID, link)
+		ownedCost, ownedQty = ns.Ledger.OwnedUnitCost(itemID, link, true)
 	end
 	local craftVsAH
 	if postable and db.tipCraftVsAH and craftCost and craftCost > 0 and ahPrice and ahPrice > 0 then
