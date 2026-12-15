@@ -127,6 +127,8 @@ local function updateNeedBadge()
 		ui.needText:SetText(Color("heading", "Need: x" .. BreakUpLargeNumbers(need)))
 	elseif state.hadNeed then
 		ui.needText:SetText(Color("profit", "Done"))
+	elseif callbacks and callbacks.getBadge and state.itemID then
+		ui.needText:SetText(callbacks.getBadge(state.itemID, state.itemKey) or "")
 	else
 		ui.needText:SetText("")
 	end
@@ -317,6 +319,9 @@ local function fetchListings(invalidate, keepStatus)
 		if ui.itemName then ui.itemName:SetText(itemDisplayName(state.itemID, state.itemKey)) end
 		if ui.itemIcon then ui.itemIcon:SetTexture(itemDisplayIcon(state.itemID, state.itemKey)) end
 		switchMode(results.commodity == true)
+		if callbacks and callbacks.onListings then
+			callbacks.onListings(state.itemID, state.itemKey, state.rows, results.commodity == true)
+		end
 	end, commodity)
 end
 
@@ -850,6 +855,15 @@ end)
 function BuyPane.Attach(parent, anchorInset, cbs)
 	callbacks = cbs
 	buildUI(parent, anchorInset)
+	if root and parent and anchorInset then
+		if root.SetParent then root:SetParent(parent) end
+		root:ClearAllPoints()
+		root:SetPoint("TOPLEFT", anchorInset, "TOPLEFT", INSET_PAD, -INSET_PAD)
+		root:SetPoint("BOTTOMRIGHT", anchorInset, "BOTTOMRIGHT", -INSET_PAD, INSET_PAD)
+		if anchorInset.GetFrameLevel and root.SetFrameLevel then
+			root:SetFrameLevel((anchorInset:GetFrameLevel() or 0) + 5)
+		end
+	end
 end
 
 function BuyPane.Open(itemID, qty, itemKey)

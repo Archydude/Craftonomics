@@ -2509,8 +2509,7 @@ updateItemButton = function()
 	itemBestButton:SetShown(name ~= nil)
 	if itemSearchButton then
 		local showSearch = name ~= nil
-			and ns.db ~= nil and ns.db.embedAHTabs == true
-			and ns.AuctionSearch ~= nil and ns.AuctionSearch.IsOpen ~= nil and ns.AuctionSearch.IsOpen()
+			and ns.AHTabs ~= nil and ns.AHTabs.IsActive ~= nil and ns.AHTabs.IsActive()
 			and not auctionatorCraftingButtonOn()
 		itemSearchButton:SetShown(showSearch)
 	end

@@ -435,7 +435,7 @@ local function applyLayout(width, embedded)
 	away:SetWidth(math.max(240, (width or 468) - 80))
 	listInset:ClearAllPoints()
 	if isEmbedded then
-		listInset:SetPoint("TOPLEFT", EDGE, -68)
+		listInset:SetPoint("TOPLEFT", EDGE, -32)
 		listInset:SetPoint("BOTTOMRIGHT", -EDGE, BOTTOM)
 		if headerBar then headerBar:Show() end
 	else

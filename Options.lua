@@ -79,7 +79,7 @@ end
 -- Settings that change which TSM prices are saved for your alts: a change saves them again.
 local RESAVE = { saveTSMPrices = true, saveItems = true, provider = true, matSource = true, saleSource = true }
 
--- Changes a setting from elsewhere (the Best crafts list), as the options would.
+-- Changes a setting from elsewhere (the Best crafts list, Shopping menus), as the options would.
 function Options.Set(key, value)
 	if settings[key] then
 		settings[key]:SetValue(value)
@@ -106,16 +106,21 @@ function Options.Create()
 	local quality = ns.QUALITY_CRAFTING -- false on WoW Forever
 	-- The page settings go on: the main page, then each page under its "+".
 	local page, pageLayout = category, layout
-	-- "At the auction house, use": the setting that sets every part of the auction
-	-- house at once (made on its page below), and whether it's doing so right now.
+	-- "At the auction house, use": the setting that sets every auction house role
+	-- at once (made on its page below), and whether it's doing so right now.
 	local allSetting, settingAll = nil, false
 	local AH_PART = {}
 	for _, part in ipairs(ns.AH_PARTS) do AH_PART[part] = true end
+	local function normalizedPart(part)
+		local v = db[part]
+		if part == "ahSell" and v == "blizzard" then return "auctionator" end
+		return v
+	end
 	-- What that setting reads: the one all the parts agree on, or "custom".
 	local function allParts()
-		local first = db[ns.AH_PARTS[1]]
+		local first = normalizedPart(ns.AH_PARTS[1])
 		for _, part in ipairs(ns.AH_PARTS) do
-			if db[part] ~= first then return "custom" end
+			if normalizedPart(part) ~= first then return "custom" end
 		end
 		return (first == "own" or first == "auctionator") and first or "custom"
 	end
@@ -136,7 +141,7 @@ function Options.Create()
 				if settings.saleSource and db.saleSource ~= "dbminbuyout" then settings.saleSource:SetValue("dbminbuyout") end
 			end
 			onChanged(key)
-			-- A part of the auction house changed on its own: the choice for all of them reads it again.
+			-- A part of the auction house changed on its own: the master choice reads it again.
 			if AH_PART[key] and allSetting and not settingAll then
 				settingAll = true
 				allSetting:SetValue(allParts(), true)
@@ -271,11 +276,11 @@ function Options.Create()
 		"can stand in for each other; you can still change either one afterwards, and any other TSM price type " ..
 		"prices as Automatic does. The footers say which one is in use and how old it is. " ..
 		"Craftonomics' scan starts by itself at the auction house, at most once an hour, unless Auctionator does " ..
-		"the pricing there (Price with, on the Auction house page). A scan made with TSM in the game doesn't " ..
+		"the pricing there (Price scans, on the Auction house page). A scan made with TSM in the game doesn't " ..
 		"count as a newer TSM price.\n\n" ..
 		"Market metrics (Market Value, Trend, Sale Rate, Sold per Day, and Heatmap) use the Market metrics " ..
 		"setting below.\n\n" ..
-		"The scan runs from the Craftonomics tab of Craftonomics' window at the auction house (/crafto prices).")
+		"The scan runs from the Prices mode on Craftonomics' side tab at the auction house (/crafto prices).")
 	local metricsTip = "Where Market Value, Historical Price, Trend, Lowest vs Market, Sale Rate, Sold per Day, " ..
 		"and the Heatmap come from:\n\n"
 	for _, choice in ipairs(ns.METRICS_SOURCE_CHOICES) do
@@ -289,7 +294,7 @@ function Options.Create()
 		"Only while your prices come from that scan (not from TSM or Auctionator), or with Freshest prices " ..
 		"as the price addon, and at most once an hour. " ..
 		"Chat says when it starts and when it's done.\n\n" ..
-		"Off: you start it with Scan now on the Craftonomics tab, or /crafto scan.")
+		"Off: you start it with Scan now on Craftonomics' Prices mode, or /crafto scan.")
 	dropdown("matSource", "TSM price for materials", ns.TSM_SOURCES,
 		"What you'd pay for materials. Market value smooths out spikes; lowest auction is what you'd pay right now. " ..
 		"The higher of the two is the careful choice: it won't underestimate material cost when auctions spike or dip. " ..
@@ -442,9 +447,8 @@ function Options.Create()
 		"to an Auctionator shopping list.\n\n" ..
 		"TSM: the same menu gives you a search to copy into TSM's Shopping tab, for exactly the " ..
 		(quality and "ranks and " or "") .. "amounts you're missing.\n\n" ..
-		"Craftonomics' own list: the same menu adds them to a list of its own. Its window opens beside the " ..
-		"auction house, where a click on a material shows it with the amount you still need. " ..
-		"It's used when Auctionator isn't installed, unless you pick the TSM search under " .. ns.LIST_ADDON_LABEL .. ".")
+		"Craftonomics' own list: the same menu adds them to Craftonomics' shopping list (shown in the Craftonomics " ..
+		"tab at the auction house, and as a standalone window at vendors, banks, or with /crafto shop).")
 	checkbox("listPerCharacter", "One list per character",
 		format("Each character gets its own list, named after it, like \"%s\".\n\n" ..
 			"Can be combined with one list per profession: \"%s - Blacksmithing\".",
@@ -471,16 +475,18 @@ function Options.Create()
 	---------------------------------------------------------------------------
 
 	startPage("Auction house")
-	-- Without Auctionator there's nothing to choose between: Craftonomics does
-	-- everything, so only "Shop with" is left, and only when TSM is there to pick.
+	-- Craftonomics' logo side tab is always on Blizzard's auction house window
+	-- with all five modes; these choices decide which addon handles overlapping
+	-- automatic actions (shopping lists, bag right-click selling, auto price scans).
 	local hasAuctionator = Auctionator ~= nil
-	-- The Settings calls differ between game versions, and the parts below work without this one.
 	if hasAuctionator then pcall(function()
 		local master = Settings.RegisterProxySetting(page, "CRAFTONOMICS_AHALL", Settings.VarType.String, ns.AH_LABEL,
 			ns.DEFAULTS.listAddon, allParts, function(value)
 				if settingAll or value == "custom" then return end
 				settingAll = true
-				for _, part in ipairs(ns.AH_PARTS) do settings[part]:SetValue(value) end
+				for _, part in ipairs(ns.AH_PARTS) do
+					if settings[part] then settings[part]:SetValue(value) end
+				end
 				settingAll = false
 			end)
 		control("Dropdown", master, function()
@@ -488,16 +494,15 @@ function Options.Create()
 			for _, choice in ipairs(ns.AH_CHOICES) do container:Add(choice[1], choice[2]) end
 			if allParts() == "custom" then container:Add("custom", "Custom") end
 			return container:GetData()
-		end, "Auctionator or Craftonomics for everything at the auction house: shopping, selling, canceling " ..
-			"and prices. Picking one sets all four choices below.\n\n" ..
+		end, "Auctionator or Craftonomics for everything at the auction house: shopping lists, selling from bags, " ..
+			"and automatic price scans. Picking one sets all three choices below.\n\n" ..
 			"Custom: the choices below aren't all the same.\n\n" ..
-			"Craftonomics' window only has the tabs for what Craftonomics does. With Auctionator for everything, " ..
-			"the window and its button on the auction house are gone.\n\n" ..
-			"Auctionator's own tabs stay on the auction house whatever you pick.")
+			"Craftonomics' logo side tab stays on the auction house window either way, so you can open Shopping, " ..
+			"Sell, My auctions, Sniper, or Prices whenever you want.")
 		allSetting = master
 	end) end
 	if hasAuctionator or ns.Prices.TSMInstalled() then
-		dropdown("listAddon", ns.LIST_ADDON_LABEL, function()
+		dropdown("listAddon", "Shopping list", function()
 			local list = {}
 			for _, choice in ipairs(ns.LIST_ADDON_CHOICES) do
 				local key, offered = choice[1], true
@@ -506,65 +511,56 @@ function Options.Create()
 				elseif key == "tsm" then
 					offered = ns.Prices.TSMInstalled()
 				elseif not hasAuctionator and db.listAddon ~= "tsm" then
-					-- Without Auctionator, a saved "Auctionator" means Craftonomics' list:
-					-- this row keeps the saved value, so it comes back with Auctionator.
+					-- Without Auctionator, a saved "auctionator" means Craftonomics' list:
+					-- this row keeps the saved value so it comes back with Auctionator.
 					key = db.listAddon
 				end
 				if offered then list[#list + 1] = { key, choice[2] } end
 			end
 			return list
 		end,
-			(hasAuctionator and "Auctionator: missing materials go to Auctionator's shopping list.\n\n" or "") ..
-			"Craftonomics: they go to Craftonomics' own shopping list, on the Shopping list tab of its window.\n\n" ..
-			(ns.Prices.TSMInstalled() and "TSM search to copy: they become a search to paste into TSM's Shopping tab.\n\n" or "") ..
-			"You can also switch it at the bottom of the Shopping list menus.")
+			(hasAuctionator and "Auctionator: missing materials and Search AH go to Auctionator's shopping lists.\n\n" or "") ..
+			"Craftonomics: they go to Craftonomics' own shopping list (in Craftonomics' Shopping mode at the " ..
+			"auction house, and as a standalone window at vendors, banks, or with /crafto shop).\n\n" ..
+			(ns.Prices.TSMInstalled() and "TSM search to copy: missing materials become a search to paste into TSM's Shopping tab.\n\n" or "") ..
+			"You can also switch this under Shop with at the bottom of the Shopping list menus.")
 	end
+	dropdown("ahSell", "Sell tab", function()
+		if hasAuctionator then
+			return {
+				{ db.ahSell == "blizzard" and "blizzard" or "auctionator", "Auctionator" },
+				{ "own", "Craftonomics" },
+			}
+		end
+		return {
+			{ db.ahSell ~= "blizzard" and db.ahSell or "own", "Craftonomics" },
+			{ "blizzard", "Blizzard" },
+		}
+	end,
+		"Which sell tab opens when you right-click an item in your bags at the auction house.\n\n" ..
+		"Craftonomics: right-clicking a bag item jumps straight to Craftonomics' Sell mode with that item picked.\n\n" ..
+		(hasAuctionator
+			and "Auctionator: Craftonomics leaves bag right-clicks to Auctionator (or Blizzard's Sell tab), unless Craftonomics' side tab is already open."
+			or "Blizzard: Craftonomics leaves bag right-clicks on Blizzard's Sell tab, unless Craftonomics' side tab is already open."))
 	if hasAuctionator then
-		dropdown("ahSell", "Sell with", ns.AH_CHOICES,
-			"Craftonomics: its window has the Sell tab and opens by itself at the auction house. An item you put up " ..
-			"for sale from your bags is picked there.\n\n" ..
-			"Auctionator: no Sell tab, and Craftonomics leaves selling alone.")
-		dropdown("ahCancel", "Cancel with", ns.AH_CHOICES,
-			"Craftonomics: its window has the My auctions tab, with your undercut auctions and the button that " ..
-			"cancels them.\n\n" ..
-			"Auctionator: no My auctions tab.")
-		dropdown("ahPrice", "Price with", ns.AH_CHOICES,
-			"Craftonomics: its window has the Craftonomics tab, and with Scan when I open the auction house on, its price " ..
-			"scan starts by itself when Price addon uses it or is set to Freshest prices.\n\n" ..
-			"Auctionator: no Craftonomics tab, and Craftonomics' scan doesn't start by itself. /crafto scan still " ..
-			"starts one.\n\n" ..
-			"Price addon on the Prices page is the master setting for which prices are used (Automatic always uses " ..
+		dropdown("ahPrice", "Price scans", ns.AH_CHOICES,
+			"Craftonomics: with Scan when I open the auction house on, Craftonomics' price scan starts by itself " ..
+			"when Price addon uses it or is set to Freshest prices.\n\n" ..
+			"Auctionator: Craftonomics' price scan doesn't start by itself (leaving scanning to Auctionator). " ..
+			"You can still click Scan now in Craftonomics' Prices mode or run /crafto scan anytime.\n\n" ..
+			"Price addon on the main page is the master setting for which prices are used (Automatic always uses " ..
 			"TSM, then Auctionator, then Craftonomics' scan).")
 	end
-	header("Auction house window")
-	checkbox("embedAHTabs", "Embed tabs in the auction house window",
-		"Adds Craftonomics' tabs (Shopping, Sell, My auctions, Craftonomics) directly along the bottom of " ..
-		"Blizzard's auction house window, just like Auctionator, using the full window width instead of opening " ..
-		"a separate side window.\n\n" ..
-		"Shopping gets a two-pane layout with a live search box, your shopping lists on the left, and live auction " ..
-		"house prices on the right. Sell shows live competing auctions beside the posting form, and My auctions " ..
-		"shows a wider table.\n\n" ..
+	header("Auction house tab")
+	checkbox("auctionWindow", "Open automatically at the auction house",
+		"When you open the auction house with items on Craftonomics' shopping list, jumps straight to the " ..
+		"Craftonomics side tab in Shopping mode.\n\n" ..
+		"Craftonomics adds a Craftonomics logo side tab on Blizzard's auction house window with Shopping, Sell, " ..
+		"My auctions, Sniper, and Prices modes across the top.\n\n" ..
 		"Away from the auction house (and at vendors or banks), /crafto shop still opens the standalone Shopping " ..
 		"list window.\n\n" ..
-		"Off (default): Craftonomics uses its docked side window beside the auction house.")
-	checkbox("auctionWindow", "Open at the auction house",
-		"Craftonomics' own window opens beside the auction house. There it has four tabs:\n\n" ..
-		"Shopping list: what you still have to buy. A click on a material shows it at the auction house.\n\n" ..
-		"Sell: what's in your bags that can be auctioned, your favorites first. Pick one, set the price, the " ..
-		"amount and how long it lasts, and post it. The game's own sell page shows what it's listed for and " ..
-		"is filled in with the same auction; a price, amount or duration you change there is changed here too.\n\n" ..
-		"My auctions: your auctions, which of them are undercut, and a button that cancels those. The " ..
-		"game's own Auctions tab opens beside it.\n\n" ..
-		"Craftonomics: when the auction house was last scanned for prices, and the button that scans it.\n\n" ..
-		(hasAuctionator and "It only has the tabs for what Craftonomics does (see the choices above).\n\n" ..
-			"It opens by itself beside the game's own auction house window, when Sell with is Craftonomics or " ..
-			"Craftonomics' shopping list has something on it. "
-			or "It opens by itself beside the game's own auction house window. ") ..
-		"It doesn't open over another addon's " ..
-		"auction house window.\n\n" ..
-		"Away from the auction house it's only the shopping list.\n\n" ..
-		"Off: it only opens from the minimap button's menu, the Shopping list menus, or /crafto shop. " ..
-		"At the auction house, /crafto sell, auctions and prices open its other tabs.")
+		"Off: the Craftonomics side tab still sits on the auction house window; click it or use " ..
+		"/crafto shop, sell, auctions, sniper, or prices to open a mode.")
 	dropdown("sellDefault", "Default posting time", ns.SELL_DEFAULT_CHOICES,
 		"How long an auction lasts when you pick an item on the Sell tab. You can still change it there for " ..
 		"the item you're posting.\n\n" ..

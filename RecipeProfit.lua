@@ -21,6 +21,7 @@ local TOGGLE_WIDTH, TOGGLE_HEIGHT = 86, 20
 local TOGGLE_X, TOGGLE_Y = 66, -1 -- top-left of the profession window title bar, right of the portrait
 
 local MIN_RETURN_BOUND, MAX_RETURN_BOUND = -1000, 100000
+local MIN_VSMKT_BOUND, MAX_VSMKT_BOUND = -100, 100000
 local DISENCHANT_SPELL = 13262
 local ENCHANTING_ID = 333
 local BOP_BIND = (Enum and Enum.ItemBind and Enum.ItemBind.OnAcquire) or 1
@@ -33,13 +34,14 @@ local toggle          -- top-bar button toggling Profit vs Crafting cost on the 
 local filterDropdown  -- Blizzard's Filter dropdown on the recipe list
 local rangeRow, rateMinBox, rateMaxBox -- Sale Rate Min/Max (%) input controls injected into the Filter submenu
 local retRangeRow, retMinBox, retMaxBox -- Return Min/Max (%) input controls injected into the Filter submenu
+local vsMktRangeRow, vsMktMinBox, vsMktMaxBox -- vs Mkt Min/Max (%) input controls injected into the Filter submenu
 local menuHooked = false
 local texts = {}      -- recipe row (the game's frame) -> our text on it
 local narrowed = {}   -- rows whose name we made room next to
 local refreshQueued, scanQueued, pendingMissing = false, false, nil
 local stale = false   -- the window was closed since the prices were asked for
 local refilterOnScan = false
-local returnFilterActive, vendorFilterActive
+local returnFilterActive, vsMarketFilterActive, vendorFilterActive
 
 local function enabled()
 	return ns.db.listProfit
@@ -91,7 +93,9 @@ local function wanted()
 end
 
 local function needsScanForFilter()
-	return (returnFilterActive and returnFilterActive()) or (vendorFilterActive and vendorFilterActive())
+	return (returnFilterActive and returnFilterActive())
+		or (ns.QUALITY_CRAFTING and vsMarketFilterActive and vsMarketFilterActive())
+		or (vendorFilterActive and vendorFilterActive())
 end
 
 -- Whether BestCrafts scan data is needed now (for row overlays, Return, or Sell to filtering).
@@ -504,6 +508,11 @@ local function normalizeReturnBound(v)
 	return math.max(MIN_RETURN_BOUND, math.min(MAX_RETURN_BOUND, math.floor(v + 0.5)))
 end
 
+local function normalizeVsMarketBound(v)
+	if type(v) ~= "number" then return false end
+	return math.max(MIN_VSMKT_BOUND, math.min(MAX_VSMKT_BOUND, math.floor(v + 0.5)))
+end
+
 local function parseRateBound(text)
 	if type(text) ~= "string" then return false end
 	local trimmed = text:match("^%s*(.-)%s*$")
@@ -513,13 +522,21 @@ local function parseRateBound(text)
 	return normalizeBound(num)
 end
 
-local function parseReturnBound(text)
+local function parseSignedPercent(text, normalizer)
 	if type(text) ~= "string" then return false end
 	local trimmed = text:match("^%s*(.-)%s*%%?%s*$")
 	if not trimmed or trimmed == "" then return false end
 	local num = tonumber(trimmed)
 	if not num then return false end
-	return normalizeReturnBound(num)
+	return normalizer(num)
+end
+
+local function parseReturnBound(text)
+	return parseSignedPercent(text, normalizeReturnBound)
+end
+
+local function parseVsMarketBound(text)
+	return parseSignedPercent(text, normalizeVsMarketBound)
 end
 
 local function currentProfessionID()
@@ -552,6 +569,11 @@ local function returnBounds(profID)
 	return savedBounds("listReturnByProf", profID)
 end
 
+local function vsMarketBounds(profID)
+	if not (ns.Prices and ns.Prices.HasTrend and ns.Prices.HasTrend()) then return nil, nil end
+	return savedBounds("listVsMarketByProf", profID)
+end
+
 local function rateFilterActive()
 	local lo, hi = saleRateBounds()
 	return lo ~= nil or hi ~= nil
@@ -559,6 +581,11 @@ end
 
 returnFilterActive = function()
 	local lo, hi = returnBounds()
+	return lo ~= nil or hi ~= nil
+end
+
+vsMarketFilterActive = function()
+	local lo, hi = vsMarketBounds()
 	return lo ~= nil or hi ~= nil
 end
 
@@ -577,8 +604,7 @@ vendorFilterActive = function()
 end
 
 local function anyFilterActive()
-	return rateFilterActive() or returnFilterActive() or vendorFilterActive()
-		or (ns.Unlearned and ns.Unlearned.IsShown and ns.Unlearned.IsShown() or false)
+	return rateFilterActive() or returnFilterActive() or vsMarketFilterActive() or vendorFilterActive()
 end
 
 local function rateSourceLabel()
@@ -606,6 +632,18 @@ local function returnMenuLabel()
 	if lo then return format("Return (%d%%+)", lo) end
 	if hi then return format("Return (<=%d%%)", hi) end
 	return "Return"
+end
+
+local function signedPercent(v)
+	return v > 0 and format("+%d%%", v) or format("%d%%", v)
+end
+
+local function vsMarketMenuLabel()
+	local lo, hi = vsMarketBounds()
+	if lo and hi then return format("vs Mkt (%s to %s)", signedPercent(lo), signedPercent(hi)) end
+	if lo then return format("vs Mkt (%s+)", signedPercent(lo)) end
+	if hi then return format("vs Mkt (<=%s)", signedPercent(hi)) end
+	return "vs Mkt"
 end
 
 local function vendorMenuLabel()
@@ -671,6 +709,37 @@ local function passesReturnFilter(info, lo, hi)
 	return true
 end
 
+local function recipeVsMarketPercent(recipeID, info)
+	if not (recipeID and ns.Prices and ns.Prices.LowestVsMarket) then return nil, false end
+	local row = rowFor(info or { recipeID = recipeID })
+	if row and row.vsMarket ~= nil then return row.vsMarket, false end
+	local itemID, link
+	if row and row.output then
+		itemID, link = row.output.itemID, row.output.link
+	end
+	if not itemID and not (info and info.craftonomicsUnlearned) and C_TradeSkillUI and C_TradeSkillUI.GetRecipeOutputItemData then
+		local ok, out = pcall(C_TradeSkillUI.GetRecipeOutputItemData, recipeID)
+		if ok and out then itemID, link = out.itemID, out.hyperlink end
+	end
+	if not itemID and not (info and info.craftonomicsUnlearned) and C_TradeSkillUI and C_TradeSkillUI.GetRecipeSchematic then
+		local ok, schem = pcall(C_TradeSkillUI.GetRecipeSchematic, recipeID, false)
+		if ok and schem then itemID = schem.outputItemID end
+	end
+	if not itemID and ns.ENCHANT_SCROLLS then itemID = ns.ENCHANT_SCROLLS[recipeID] end
+	local missing = (row == nil) and ns.QUALITY_CRAFTING == true
+	if not itemID then return nil, missing end
+	return ns.Prices.LowestVsMarket(link or ("item:" .. itemID), itemID), missing
+end
+
+local function passesVsMarketFilter(info, lo, hi)
+	local pct, missing = recipeVsMarketPercent(info and info.recipeID, info)
+	if missing and info and info.learned ~= false then scanSoon(info.recipeID) end
+	if pct == nil then return false end
+	if lo and pct < lo then return false end
+	if hi and pct > hi then return false end
+	return true
+end
+
 local function rowSellMethod(row)
 	if not row then return nil end
 	local deOn = ns.db and ns.db.disenchantFloor == true
@@ -709,15 +778,16 @@ local function passesVendorFilter(info, sellFilter)
 	return ns.SellFilter.Matches(sellFilter, rowSellMethod(row))
 end
 
-local function passesFilters(recipeInfo, rateLo, rateHi, retLo, retHi, sellTo)
+local function passesFilters(recipeInfo, rateLo, rateHi, retLo, retHi, vsLo, vsHi, sellTo)
 	local info = resolvedRecipeInfo(recipeInfo)
 	if (rateLo or rateHi) and not passesRateFilter(info, rateLo, rateHi) then return false end
 	if (retLo or retHi) and not passesReturnFilter(info, retLo, retHi) then return false end
+	if (vsLo or vsHi) and not passesVsMarketFilter(info, vsLo, vsHi) then return false end
 	if sellTo and not passesVendorFilter(info, sellTo) then return false end
 	return true
 end
 
-local function pruneNode(node, rateLo, rateHi, retLo, retHi, sellTo, isRoot)
+local function pruneNode(node, rateLo, rateHi, retLo, retHi, vsLo, vsHi, sellTo, isRoot)
 	local children = node.GetNodes and node:GetNodes()
 	if not children then return false, false end
 	local hasDirectRecipe, hasSubcategory, hasUnlearnedCategory, removed = false, false, false, false
@@ -725,14 +795,14 @@ local function pruneNode(node, rateLo, rateHi, retLo, retHi, sellTo, isRoot)
 		local child = children[i]
 		local data = child.GetData and child:GetData()
 		if data and data.recipeInfo then
-			if not passesFilters(data.recipeInfo, rateLo, rateHi, retLo, retHi, sellTo) then
+			if not passesFilters(data.recipeInfo, rateLo, rateHi, retLo, retHi, vsLo, vsHi, sellTo) then
 				node:Remove(child, true)
 				removed = true
 			else
 				hasDirectRecipe = true
 			end
 		elseif data and data.categoryInfo then
-			local kept, childRemoved = pruneNode(child, rateLo, rateHi, retLo, retHi, sellTo, false)
+			local kept, childRemoved = pruneNode(child, rateLo, rateHi, retLo, retHi, vsLo, vsHi, sellTo, false)
 			if childRemoved then removed = true end
 			if not kept then
 				node:Remove(child, true)
@@ -764,8 +834,9 @@ local function filterDataProvider(dataProvider, list, retainScrollPosition)
 	local injected = ns.Unlearned and ns.Unlearned.Inject and ns.Unlearned.Inject(dataProvider, list) or false
 	local rateLo, rateHi = saleRateBounds()
 	local retLo, retHi = returnBounds()
+	local vsLo, vsHi = vsMarketBounds()
 	local sellTo = vendorMode()
-	if not (rateLo or rateHi or retLo or retHi or sellTo) then
+	if not (rateLo or rateHi or retLo or retHi or vsLo or vsHi or sellTo) then
 		if injected then
 			if dataProvider.Invalidate then dataProvider:Invalidate() end
 			if list and list.NoResultsText and dataProvider.IsEmpty then
@@ -778,7 +849,7 @@ local function filterDataProvider(dataProvider, list, retainScrollPosition)
 		return
 	end
 	local root = dataProvider:GetRootNode()
-	local _, removed = pruneNode(root, rateLo, rateHi, retLo, retHi, sellTo, true)
+	local _, removed = pruneNode(root, rateLo, rateHi, retLo, retHi, vsLo, vsHi, sellTo, true)
 	if (injected or removed) and dataProvider.Invalidate then dataProvider:Invalidate() end
 	if list and list.NoResultsText and dataProvider.IsEmpty then
 		list.NoResultsText:SetShown(dataProvider:IsEmpty())
@@ -824,6 +895,13 @@ local function applyReturnFilter(lo, hi, syncBoxes)
 	refreshFilterState()
 end
 
+local function applyVsMarketFilter(lo, hi, syncBoxes)
+	local profID = currentProfessionID()
+	saveProfBounds("listVsMarketByProf", profID, normalizeVsMarketBound(lo), normalizeVsMarketBound(hi))
+	if syncBoxes then syncFilterBoxes(vsMktMinBox, vsMktMaxBox, vsMarketBounds(profID)) end
+	refreshFilterState()
+end
+
 local function saveProfVendor(profID, mode)
 	if not (ns.db and profID) then return end
 	ns.db.listVendorByProf = ns.db.listVendorByProf or {}
@@ -848,13 +926,13 @@ local function clearAllFilters()
 		syncFilterBoxes(retMinBox, retMaxBox, nil, nil)
 		changed = true
 	end
-	if vendorFilterActive() then
-		saveProfVendor(profID, nil)
+	if vsMarketFilterActive() then
+		saveProfBounds("listVsMarketByProf", profID, false, false)
+		syncFilterBoxes(vsMktMinBox, vsMktMaxBox, nil, nil)
 		changed = true
 	end
-	if ns.Unlearned and ns.Unlearned.IsShown and ns.Unlearned.IsShown() then
-		if ns.db then ns.db.showUnlearned = false end
-		if ns.Unlearned.ClearSelection then ns.Unlearned.ClearSelection() end
+	if vendorFilterActive() then
+		saveProfVendor(profID, nil)
 		changed = true
 	end
 	if changed then refreshFilterState() end
@@ -939,6 +1017,17 @@ local function ensureReturnRangeRow()
 	return retRangeRow
 end
 
+local function ensureVsMarketRangeRow()
+	if vsMktRangeRow then return vsMktRangeRow end
+	vsMktRangeRow, vsMktMinBox, vsMktMaxBox = buildRangeRow(222, 50, 6, false,
+		"Lowest vs Mkt (%)",
+		"Lists only recipes whose current lowest auction vs 14-day Market Value is at least this percent (for example -20 or +25 to find currently spiked/high prices). Leave empty for any. Recipes with no vs Mkt value are hidden while either box has a number.",
+		"Highest vs Mkt (%)",
+		"Lists only recipes whose current lowest auction vs 14-day Market Value is at most this percent (for example -15 to find underpriced items, or +10 to avoid spikes). Leave empty for any. Recipes with no vs Mkt value are hidden while either box has a number.",
+		function() applyVsMarketFilter(parseVsMarketBound(vsMktMinBox:GetText()), parseVsMarketBound(vsMktMaxBox:GetText()), false) end)
+	return vsMktRangeRow
+end
+
 local function attachRangeRow(sub, width, ensureRow, getBoxes, getBounds)
 	if not sub.CreateFrame then return end
 	local rowDesc = sub:CreateFrame()
@@ -1007,6 +1096,20 @@ local function hookFilterMenu()
 		retSub:CreateDivider()
 		local clearRetBtn = retSub:CreateButton("Clear", function() applyReturnFilter(false, false, true) end)
 		if clearRetBtn and clearRetBtn.SetEnabled then clearRetBtn:SetEnabled(returnFilterActive()) end
+		if ns.Prices and ns.Prices.HasTrend and ns.Prices.HasTrend() then
+			local vsSub = rootDescription:CreateButton(vsMarketMenuLabel())
+			vsSub:CreateTitle("vs Mkt (%)")
+			attachRangeRow(vsSub, 222, ensureVsMarketRangeRow, function() return vsMktMinBox, vsMktMaxBox end, vsMarketBounds)
+			vsSub:CreateDivider()
+			vsSub:CreateButton("+25%+ (Above market)", function() applyVsMarketFilter(25, false, true) end)
+			vsSub:CreateButton("+10%+ (High)", function() applyVsMarketFilter(10, false, true) end)
+			vsSub:CreateButton("-10% to +10% (Normal)", function() applyVsMarketFilter(-10, 10, true) end)
+			vsSub:CreateButton("<=-10% (Below market)", function() applyVsMarketFilter(false, -10, true) end)
+			vsSub:CreateButton("<=-25% (Cheap)", function() applyVsMarketFilter(false, -25, true) end)
+			vsSub:CreateDivider()
+			local clearVsBtn = vsSub:CreateButton("Clear", function() applyVsMarketFilter(false, false, true) end)
+			if clearVsBtn and clearVsBtn.SetEnabled then clearVsBtn:SetEnabled(vsMarketFilterActive()) end
+		end
 		local sellSub = rootDescription:CreateButton(vendorMenuLabel())
 		sellSub:CreateTitle("Recommended sale")
 		local vendorTip = "Show recipes where selling to a vendor beats selling on the auction house after fees."
@@ -1083,6 +1186,14 @@ end
 
 function RecipeProfit.ReturnFilter(profID)
 	return returnBounds(profID)
+end
+
+function RecipeProfit.SetVsMarketFilter(minPct, maxPct)
+	applyVsMarketFilter(minPct, maxPct, true)
+end
+
+function RecipeProfit.VsMarketFilter(profID)
+	return vsMarketBounds(profID)
 end
 
 function RecipeProfit.SetVendorFilter(mode)

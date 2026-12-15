@@ -1,11 +1,6 @@
--- Craftonomics: its auction house window, and the Shopping list tab in it (the
--- list itself is in Shopping.lua). The Sell and My auctions tabs are in Sell.lua
--- and Auctions.lua. The window opens beside the auction house, and from the
--- minimap button's menu, the Shopping list menus or /craftonomics shop, and a side
--- button on the auction house window opens and closes it there. Away from
--- the auction house it's only the shopping list: the other tabs need the auction
--- house, so they and /craftonomics sell, auctions and prices wait for it. A click on a
--- material shows it at the auction house, with the amount still to buy filled in.
+-- Craftonomics: the standalone Shopping list window (used away from the auction
+-- house, at vendors and at banks), plus AH tab routing into Craftonomics'
+-- embedded auction house tab (AHTabs.lua). The list itself is in Shopping.lua.
 local _, ns = ...
 
 local ShoppingList = {}
@@ -16,35 +11,20 @@ local Color = ns.Color
 local BANK_ICON = ns.IconMarkup(ns.ICONS.BANK, 14)
 local VENDOR_ICON = ns.IconMarkup(ns.ICONS.VENDOR, 14)
 
-local WIDTH, HEIGHT = 468, 558
 local STANDALONE_WIDTH, STANDALONE_HEIGHT = 400, 440
 local MIN_WIDTH, MIN_HEIGHT = 300, 220
 local MAX_WIDTH, MAX_HEIGHT = 700, 820
 local RESIZE_UP = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up"
 local RESIZE_HIGHLIGHT = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight"
 local RESIZE_DOWN = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down"
--- The tabs, in order, and the window's title on each.
-local TAB_KEYS = { "shop", "sell", "auctions", "prices" }
-local TAB_LABELS = { shop = "Shopping list", sell = "Sell", auctions = "My auctions", prices = "Craftonomics" }
--- Where each tab but the shopping list is made (ns.Sell.Create...).
-local TAB_MODULES = { sell = "Sell", auctions = "Auctions", prices = "PricesTab" }
-local TAB_PADDING = 16   -- room beside a tab's label, so it's never cut short
-local TAB_GAP = 3        -- between two tabs, as the game's own
+-- Display labels for AH modes routed via /crafto shop/sell/auctions/prices.
+local TAB_LABELS = { shop = "Shopping list", sell = "Sell", auctions = "My auctions", prices = "Prices" }
 local SIDE = 10          -- window edge to the list's frame
 local INSET_TOP = 26     -- under the title bar
 local INSET_BOTTOM = 34  -- room for the footer
 local INSET_PAD = 4      -- list frame to the rows
 local SCROLLBAR_ROOM = 22
 local ROW_HEIGHT = 26
-local DOCK_GAP = 4       -- between the auction house (or its side buttons) and the window
--- The side button on the auction house window: its icon (the addon's logo), where
--- the first side button sits on the window's right edge (other addons put theirs
--- there too), and the gap under the one above.
-local SIDE_ICON = "Interface\\AddOns\\Craftonomics\\Media\\logo"
-local SIDE_X, SIDE_Y = -2, -52
-local SIDE_GAP = 2
-local SIDE_ICON_SIZE = 24 -- on Retail, where the icon doesn't fill the button
-local SIDE_RECHECK = 0.5 -- seconds after the auction house opens: other addons' side buttons are up by then
 -- How long a click waits for the game to load a material's auction details
 -- before it searches by name instead, in seconds.
 local INFO_WAIT = 1.5
@@ -58,18 +38,13 @@ local EMPTY_TEXT = "Nothing on your shopping list.\n\nAdd what you're missing wi
 	.. "your materials, or from a row of the Best crafts list."
 
 local frame, scrollBox, empty, footer, footerRight, grip
--- The tab that's showing, and each tab's frame once it has been opened.
-local tab, panels = "shop", {}
--- Whether the auction house or a vendor is open, whether it opened the window
--- (so closing it closes the window too), and whether the window sits beside the AH.
-local atAuctionHouse, openedByAuctionHouse, docked = false, false, false
+-- Whether the auction house, a vendor, or a bank is open, and whether opening
+-- a vendor or bank opened the standalone shopping list window.
+local atAuctionHouse = false
 local atMerchant, openedByMerchant, merchantItems = false, false, {}
 local atBank, openedByBank = false, false
 -- The chat hint on how to open the window: once a session.
 local hinted = false
--- The side button on the game's auction house window, once that window has
--- opened, and why making it failed, if it did (it isn't tried again).
-local sideTab, sideFailed
 -- Looking again for names that are still loading: whether a look is due, how many
 -- there have been since the names were last all there, and an item still without one.
 local nameLookDue, nameLooks, unnamed = false, 0, nil
@@ -304,7 +279,6 @@ end
 function ShoppingList.Explain()
 	ns.Shopping.Say(lastProblem and ("Testing: the last auction house search went by name: " .. lastProblem)
 		or "Testing: no shopping list click has had to search by name.")
-	if sideFailed then ns.Shopping.Say("Testing: the auction house side button couldn't be made: " .. sideFailed) end
 	ns.Shopping.Say(unnamed and format("Testing: item %d still has no name after %d looks.", unnamed, nameLooks)
 		or "Testing: every name on the shopping list has loaded.")
 end
@@ -637,7 +611,7 @@ local function clampSize(w, h)
 end
 
 local function saveLayout()
-	if not (frame and ns.db) or atAuctionHouse then return end
+	if not (frame and ns.db) then return end
 	local w, h = clampSize(frame:GetWidth(), frame:GetHeight())
 	local point, _, relPoint, x, y = frame:GetPoint(1)
 	ns.db.shopWindow = {
@@ -650,199 +624,43 @@ local function saveLayout()
 	}
 end
 
-local function applyResizeMode()
+local function place()
 	if not frame then return end
-	if atAuctionHouse then
-		if frame.SetResizable then frame:SetResizable(false) end
-		if grip then grip:Hide() end
-		frame:SetSize(WIDTH, HEIGHT)
-		return
-	end
 	if frame.SetResizable then frame:SetResizable(true) end
 	if grip then grip:Show() end
 	local saved = ns.db and ns.db.shopWindow
 	local w, h = clampSize(saved and saved.w, saved and saved.h)
 	frame:SetSize(w, h)
-	if not docked then
-		frame:ClearAllPoints()
-		if saved and type(saved.point) == "string" and type(saved.x) == "number" and type(saved.y) == "number" then
-			frame:SetPoint(saved.point, UIParent, saved.rel or saved.point, saved.x, saved.y)
-		else
-			frame:SetPoint("CENTER")
-		end
+	frame:ClearAllPoints()
+	if saved and type(saved.point) == "string" and type(saved.x) == "number" and type(saved.y) == "number" then
+		frame:SetPoint(saved.point, UIParent, saved.rel or saved.point, saved.x, saved.y)
+	else
+		frame:SetPoint("CENTER")
 	end
 end
 
--- Beside the auction house while it's open, past its side buttons, else in the
--- middle of the screen (or saved standalone position) until you drag it.
-local function place()
-	local auctionHouse = atAuctionHouse and auctionFrame()
-	if auctionHouse and not docked then
-		docked = true
-		frame:ClearAllPoints()
-		local side = sideTab and sideTab:IsShown() and (sideTab:GetWidth() + SIDE_X) or 0
-		frame:SetPoint("TOPLEFT", auctionHouse, "TOPRIGHT", side + DOCK_GAP, 0)
-	elseif docked and not auctionHouse then
-		docked = false
-	end
-	applyResizeMode()
-end
-
 ---------------------------------------------------------------------------
--- Which tabs are there
+-- Which auction house modes Craftonomics handles
 ---------------------------------------------------------------------------
 
--- Whether a tab is there at the auction house: the ones for the parts of it that
--- Craftonomics does (see ns.UsesOwn). A shopping list of Craftonomics' that
--- still has something on it doesn't keep its tab: away from the auction house
--- the minimap button's menu still opens it.
-local TAB_PARTS = { sell = "ahSell", auctions = "ahCancel" }
+-- Whether a mode is enabled at the auction house (all five modes live on
+-- Craftonomics' side tab; kept for compatibility with callers querying a mode).
 local function tabShown(key)
 	if key == "shop" then
 		return (ns.Shopping.ListTarget() or (ns.UsesOwn("listAddon") and "own")) == "own"
+	elseif key == "sell" then
+		return ns.UsesOwn("ahSell")
 	elseif key == "prices" then
-		-- Also when Craftonomics' scan is the only price addon picked.
 		return ns.UsesOwn("ahPrice") or ns.db.provider == "own"
 	end
-	return ns.UsesOwn(TAB_PARTS[key])
+	return TAB_LABELS[key] ~= nil
 end
 ShoppingList.TabShown = tabShown
-
--- The first tab that's there, or nil when Auctionator does everything.
-local function firstTab()
-	for _, key in ipairs(TAB_KEYS) do
-		if tabShown(key) then return key end
-	end
-end
-
--- Which setting a tab that isn't there waits for, as the options name it.
-local TAB_OPTIONS = { shop = "Shop with", sell = "Sell with", auctions = "Cancel with", prices = "Price with" }
-
----------------------------------------------------------------------------
--- The side button on the auction house window
----------------------------------------------------------------------------
--- Other addons (All The Things) put their side buttons in the same place, and
--- share a frame for it, AuctionHouseFrameTabSideBar: its Tabs lists the buttons
--- top to bottom, and selTab is the one whose window is open. Craftonomics' joins
--- it when it's there, so the buttons stack and only one window is open at a time.
--- It's another addon's arrangement, so every step into it is guarded.
-
--- The shared frame and this button's place in its list, when another addon made it.
-local function sideBar()
-	local bar = AuctionHouseFrameTabSideBar
-	if type(bar) == "table" and type(bar.Tabs) == "table" then return bar, tIndexOf(bar.Tabs, sideTab) end
-end
-
--- Lights the button or not, and puts the logo back on it. Retail's side buttons
--- blank their icon and its size whenever they're lit or unlit; WoW Forever's
--- keep it, and can make it fill the button.
-local function lightSideTab(tab, lit)
-	tab:SetChecked(lit)
-	tab.Icon:SetTexture(SIDE_ICON)
-	if tab.SetFillToInterior then
-		tab:SetFillToInterior(true)
-	else
-		tab.Icon:SetSize(SIDE_ICON_SIZE, SIDE_ICON_SIZE)
-	end
-end
-
--- The button is lit while the window is open. With the shared frame, the other
--- addon's window closes when this one opens, as this one does for it.
-local function syncSideTab()
-	if not sideTab then return end
-	local open = frame ~= nil and frame:IsShown() and atAuctionHouse
-	lightSideTab(sideTab, open)
-	pcall(function()
-		local bar, mine = sideBar()
-		if not (bar and mine) then return end
-		if open then
-			local other = bar.Tabs[bar.selTab or 0]
-			if other and other ~= sideTab then other:GetScript("OnMouseUp")(other) end
-			bar.selTab = mine
-		elseif bar.selTab == mine then
-			bar.selTab = 0
-		end
-	end)
-end
-
-local function sideTooltip(self)
-	GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-	GameTooltip:SetText("Craftonomics")
-	GameTooltip:AddLine("Your shopping list, selling, your auctions and the price scan.", 1, 1, 1, true)
-	GameTooltip:Show()
-end
-
--- Makes the button. It only becomes the side button once all of it is made, so
--- a step that fails (the game's side buttons differ between its versions) leaves
--- no half-made button on screen.
-local function createSideTab(auctionHouse)
-	local tab = CreateFrame("Frame", nil, auctionHouse, "LargeSideTabButtonTemplate")
-	tab:Hide()
-	tab.tooltipText = "Craftonomics" -- what the game's own tooltip for it reads
-	lightSideTab(tab, false)
-	tab:SetCustomOnMouseUpHandler(function(_, button, upInside)
-		-- Another addon's side button asks this way for the window to close, for its own to open.
-		if button == nil then
-			if frame then frame:Hide() end
-			return
-		end
-		if button ~= "LeftButton" or upInside == false then return end
-		if frame and frame:IsShown() then
-			frame:Hide()
-		else
-			openedByAuctionHouse = true
-			ShoppingList.Show(ns.db.auctionTab)
-		end
-	end)
-	tab:SetScript("OnEnter", sideTooltip)
-	tab:SetScript("OnLeave", GameTooltip_Hide)
-	sideTab = tab
-end
-
--- Makes the button the first time, and puts it under the other addons' buttons,
--- or in the first place when there are none.
-local function placeSideTab()
-	local auctionHouse = AuctionHouseFrame
-	if not (auctionHouse and atAuctionHouse) then return end
-	-- With Auctionator doing everything or tabs embedded in AuctionHouseFrame,
-	-- there is no separate side window for this button to open.
-	if not firstTab() or (ns.db and ns.db.embedAHTabs) then
-		if sideTab then sideTab:Hide() end
-		return
-	end
-	if not sideTab then
-		if sideFailed then return end
-		local ok, problem = pcall(createSideTab, auctionHouse)
-		if not ok or not sideTab then
-			sideFailed = tostring(problem)
-			return
-		end
-	end
-	local parent, above = auctionHouse, nil
-	pcall(function()
-		local bar, mine = sideBar()
-		if not bar then return end
-		if not mine then
-			bar.Tabs[#bar.Tabs + 1] = sideTab
-			mine = #bar.Tabs
-		end
-		parent, above = bar, bar.Tabs[mine - 1]
-	end)
-	sideTab:SetParent(parent)
-	sideTab:ClearAllPoints()
-	if above then
-		sideTab:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -SIDE_GAP)
-	else
-		sideTab:SetPoint("TOPLEFT", parent, "TOPRIGHT", SIDE_X, SIDE_Y)
-	end
-	sideTab:Show()
-	syncSideTab()
-end
 
 -- Draws every list that has something on it, and the total.
 function ShoppingList.Refresh()
 	if ns.AHTabs and ns.AHTabs.Refresh then ns.AHTabs.Refresh() end
-	if not (frame and frame:IsShown()) or tab ~= "shop" then return end
+	if not (frame and frame:IsShown()) then return end
 	local rows, total, unpriced = {}, 0, 0
 	local itemCount, vendorCount, bankCount = 0, 0, 0
 	unnamed = nil
@@ -905,82 +723,10 @@ function ShoppingList.Refresh()
 	end
 end
 
--- Shows one tab's frame, making it the first time. Away from the auction house
--- Sell and My auctions say to open it. At the auction house a tab that isn't
--- there gives way to the first one that is, and with none the window closes.
-local function setTab(key)
-	if atAuctionHouse and not tabShown(key) then
-		key = firstTab()
-		if not key then
-			frame:Hide()
-			return
-		end
-	end
-	tab = key
-	-- Away from the auction house it's always the shopping list, which isn't a choice to remember.
-	if atAuctionHouse then
-		ns.db.auctionTab = key
-		-- On any tab: putting an item up for sale switches to Sell.
-		if tabShown("sell") then ns.Sell.Follow() end
-	end
-	local moduleName = TAB_MODULES[key]
-	if moduleName then
-		local mod = ns[moduleName]
-		if mod.Attach then
-			panels[key] = mod.Attach(frame, WIDTH, HEIGHT, false)
-		elseif not panels[key] then
-			panels[key] = mod.Create(frame, WIDTH, HEIGHT)
-		end
-	end
-	for name, panel in pairs(panels) do panel:SetShown(name == key) end
-	frame.Inset:SetShown(key == "shop")
-	local title = TAB_LABELS[key]
-	if atAuctionHouse and ns.AuctionSearch and ns.AuctionSearch.IsNeutral and ns.AuctionSearch.IsNeutral() then
-		title = title .. "  " .. Color("missing", "Neutral AH (15% cut)")
-	end
-	frame:SetTitle(title)
-	PanelTemplates_SetTab(frame, tIndexOf(TAB_KEYS, key))
-	-- The selected tab's label uses another font, so every tab measures again.
-	local last
-	for index, button in ipairs(frame.Tabs) do
-		PanelTemplates_TabResize(button, TAB_PADDING)
-		-- The other tabs all need the auction house, so there's nothing to switch to away from it.
-		local shown = atAuctionHouse and tabShown(TAB_KEYS[index])
-		button:SetShown(shown)
-		-- The ones that are there sit side by side, as the game spaces its own.
-		button:ClearAllPoints()
-		if shown then
-			if last then
-				button:SetPoint("TOPLEFT", last, "TOPRIGHT", TAB_GAP, 0)
-			else
-				button:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 12, 2)
-			end
-			last = button
-		end
-	end
-	ShoppingList.Refresh()
-end
-
-local function createTabs()
-	for index, key in ipairs(TAB_KEYS) do
-		local button = CreateFrame("Button", nil, frame, "PanelTabButtonTemplate")
-		button:SetID(index)
-		button:SetText(TAB_LABELS[key])
-		button:SetNormalFontObject("GameFontNormal")
-		button:SetHighlightFontObject("GameFontHighlight")
-		button:SetDisabledFontObject("GameFontHighlight")
-		button:SetScript("OnClick", function() setTab(key) end)
-		PanelTemplates_TabResize(button, TAB_PADDING)
-	end
-	frame.Tabs[1]:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 12, 2)
-	PanelTemplates_SetNumTabs(frame, #TAB_KEYS) -- setTab places them again, without the ones that aren't there
-end
-
 local function create()
-	frame = ns.UI.CreateWindow("CraftonomicsShoppingList", TAB_LABELS.shop, WIDTH, HEIGHT, {
+	frame = ns.UI.CreateWindow("CraftonomicsShoppingList", TAB_LABELS.shop, STANDALONE_WIDTH, STANDALONE_HEIGHT, {
 		minWidth = MIN_WIDTH, minHeight = MIN_HEIGHT, maxWidth = MAX_WIDTH, maxHeight = MAX_HEIGHT,
 		onDragStart = function(self)
-			docked = false -- dragged away from the auction house: it stays where you put it
 			self:StartMoving()
 		end,
 		onDragStop = function(self)
@@ -992,16 +738,14 @@ local function create()
 	frame.Inset:SetPoint("TOPLEFT", SIDE - 4, -INSET_TOP)
 	frame.Inset:SetPoint("BOTTOMRIGHT", -(SIDE - 4), INSET_BOTTOM)
 
-	-- The Shopping list tab: everything on it sits in one frame, shown with the tab.
 	local shop = CreateFrame("Frame", nil, frame)
 	shop:SetAllPoints()
-	panels.shop = shop
 	scrollBox = ns.UI.CreateScrollList(
 		shop, ROW_HEIGHT, drawRow, frame.Inset, INSET_PAD, INSET_PAD, INSET_PAD, SCROLLBAR_ROOM)
 
 	empty = shop:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	empty:SetPoint("CENTER", scrollBox, "CENTER")
-	empty:SetWidth(WIDTH - 80)
+	empty:SetWidth(STANDALONE_WIDTH - 80)
 	empty:SetText(EMPTY_TEXT)
 
 	local footerRule = shop:CreateTexture(nil, "ARTWORK")
@@ -1023,9 +767,7 @@ local function create()
 	grip:SetNormalTexture(RESIZE_UP)
 	grip:SetHighlightTexture(RESIZE_HIGHLIGHT)
 	grip:SetPushedTexture(RESIZE_DOWN)
-	grip:SetScript("OnMouseDown", function()
-		if not atAuctionHouse then frame:StartSizing("BOTTOMRIGHT") end
-	end)
+	grip:SetScript("OnMouseDown", function() frame:StartSizing("BOTTOMRIGHT") end)
 	grip:SetScript("OnMouseUp", function()
 		frame:StopMovingOrSizing()
 		saveLayout()
@@ -1034,8 +776,6 @@ local function create()
 	frame:SetScript("OnSizeChanged", function(self)
 		if empty then empty:SetWidth(math.max(180, self:GetWidth() - 80)) end
 	end)
-
-	createTabs()
 
 	-- Item names arrive from the server after first use; many can arrive at once.
 	local namesDue = false
@@ -1049,46 +789,47 @@ local function create()
 	end)
 	frame:SetScript("OnShow", function(self)
 		self:RegisterEvent("GET_ITEM_INFO_RECEIVED")
-		syncSideTab()
 	end)
 	frame:SetScript("OnHide", function(self)
 		self:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
-		openedByAuctionHouse = false
 		openedByMerchant = false
 		openedByBank = false
 		nameLooks = 0
 		scrollBox:SetDataProvider(CreateDataProvider({}))
 		GameTooltip:Hide()
-		syncSideTab()
 	end)
 end
 
--- Opens the window on a tab: "shop" (when none is named), "sell", "auctions" or
--- "prices". Away from the auction house it's always the shopping list.
+-- Opens Craftonomics' side tab on `key` at the auction house, or opens the
+-- standalone Shopping list window away from the auction house (and at vendors
+-- or banks).
 function ShoppingList.Show(key)
-	-- A menu passes its own things here, so only a tab's name counts.
+	-- A menu passes its own things here, so only a mode name counts.
 	key = (atAuctionHouse and TAB_LABELS[key]) and key or "shop"
-	if atAuctionHouse and not firstTab() then
-		ns.Shopping.Say(format("Craftonomics' auction house window is off: %s is set to Auctionator in the options.",
-			ns.AH_LABEL))
-		return
-	end
-	if atAuctionHouse and ns.AHTabs and ns.AHTabs.IsActive and ns.AHTabs.IsActive() then
-		if frame and frame:IsShown() then frame:Hide() end
-		if ns.AHTabs.Select(key) then return end
+	if atAuctionHouse then
+		if ns.AHTabs and ns.AHTabs.IsActive and ns.AHTabs.IsActive() then
+			if frame and frame:IsShown() then frame:Hide() end
+			ns.AHTabs.Select(key)
+			return
+		end
+		if key ~= "shop" then
+			ns.Shopping.Say(format("Switch to Blizzard's auction house window to use the %s tab.", TAB_LABELS[key]))
+			return
+		end
 	end
 	if not frame then create() end
 	place()
+	frame:SetTitle(TAB_LABELS.shop)
 	frame:Show()
-	setTab(key)
+	ShoppingList.Refresh()
 end
 
 function ShoppingList.IsShown()
 	return frame ~= nil and frame:IsShown()
 end
 
--- An option changed: the tabs and the side button follow what Craftonomics does
--- at the auction house now.
+-- An option changed: sync the embedded AH tab when at the auction house, or
+-- redraw the standalone shopping list when away from it.
 function ShoppingList.OptionsChanged()
 	if not atAuctionHouse then
 		if frame and frame:IsShown() then ShoppingList.Refresh() end
@@ -1097,47 +838,50 @@ function ShoppingList.OptionsChanged()
 	if ns.AHTabs and ns.AHTabs.Sync then ns.AHTabs.Sync() end
 	if ns.AHTabs and ns.AHTabs.IsActive and ns.AHTabs.IsActive() then
 		if frame and frame:IsShown() then frame:Hide() end
-		if sideTab then sideTab:Hide() end
-		return
 	end
-	placeSideTab()
-	if frame and frame:IsShown() then setTab(tab) end
 end
 
--- Opens the window on that tab, or closes it when that tab is already showing.
+-- Opens the embedded AH mode (or standalone Shopping list away from the AH),
+-- or closes it when that mode/window is already showing.
 function ShoppingList.Toggle(key)
 	key = TAB_LABELS[key] and key or "shop"
 	if key ~= "shop" and not atAuctionHouse then
 		ns.Shopping.Say(format("Open the auction house to use the %s tab.", TAB_LABELS[key]))
 		return
 	end
-	if atAuctionHouse and not tabShown(key) then
-		ns.Shopping.Say(format("The %s tab is off: %s is set to Auctionator in the options.", TAB_LABELS[key],
-			TAB_OPTIONS[key]))
-		return
+	if atAuctionHouse then
+		if ns.AHTabs and ns.AHTabs.IsActive and ns.AHTabs.IsActive() then
+			if frame and frame:IsShown() then frame:Hide() end
+			if ns.AHTabs.ActiveMode and ns.AHTabs.ActiveMode() == key then
+				ns.AHTabs.HideActive()
+			else
+				ns.AHTabs.Select(key)
+			end
+			return
+		end
+		if key ~= "shop" then
+			ns.Shopping.Say(format("Switch to Blizzard's auction house window to use the %s tab.", TAB_LABELS[key]))
+			return
+		end
 	end
-	if atAuctionHouse and ns.AHTabs and ns.AHTabs.IsActive and ns.AHTabs.IsActive() then
-		if frame and frame:IsShown() then frame:Hide() end
-		ns.AHTabs.Select(key)
-		return
-	end
-	if frame and frame:IsShown() and tab == key then frame:Hide() else ShoppingList.Show(key) end
+	if frame and frame:IsShown() then frame:Hide() else ShoppingList.Show("shop") end
 end
 
--- Materials were just added: at the auction house the window opens for them.
--- Elsewhere, chat says once how to open it.
+-- Materials were just added: refresh the embedded AH tab when open, or print
+-- the one-time /crafto shop hint away from the auction house.
 function ShoppingList.Added()
-	if atAuctionHouse and ns.AHTabs and ns.AHTabs.IsActive and ns.AHTabs.IsActive() then
-		if ns.AHTabs.Refresh then ns.AHTabs.Refresh() end
+	if atAuctionHouse then
+		if ns.AHTabs and ns.AHTabs.IsActive and ns.AHTabs.IsActive() then
+			if ns.AHTabs.Refresh then ns.AHTabs.Refresh() end
+		elseif frame and frame:IsShown() then
+			ShoppingList.Refresh()
+		end
 		return
 	end
 	if frame and frame:IsShown() then return end
-	if atAuctionHouse then
-		openedByAuctionHouse = true
-		ShoppingList.Show()
-	elseif not hinted then
+	if not hinted then
 		hinted = true
-		ns.Shopping.Say(Color("muted", "/crafto shop shows your shopping list. It opens by itself at the auction house."))
+		ns.Shopping.Say(Color("muted", "/crafto shop shows your shopping list. At the auction house it's on the Craftonomics tab."))
 	end
 end
 
@@ -1163,45 +907,16 @@ events:SetScript("OnEvent", function(_, event, itemID)
 			if ns.AHTabs and ns.AHTabs.Sync then ns.AHTabs.Sync() end
 			if ns.AHTabs and ns.AHTabs.IsActive and ns.AHTabs.IsActive() then
 				if frame and frame:IsShown() then frame:Hide() end
-				if sideTab then sideTab:Hide() end
 				if ns.db.auctionWindow and ns.Shopping.ListTarget() == "own" and ns.Shopping.OwnHasItems() then
 					ns.AHTabs.Select("shop")
 				end
-				return
-			end
-			placeSideTab() -- before the window, which docks past it
-			if frame and frame:IsShown() then
-				place()
-				setTab(tab) -- the other tabs are back
-			elseif ns.db.auctionWindow and auctionFrame() then
-				-- Only beside the game's own window: it doesn't open over another addon's.
-				-- With something to buy, the shopping list. With nothing, the window still
-				-- opens for selling when that's Craftonomics' part, on the tab you last
-				-- used if it's still there.
-				if ns.Shopping.ListTarget() == "own" and ns.Shopping.OwnHasItems() then
-					openedByAuctionHouse = true
-					ShoppingList.Show("shop")
-				elseif tabShown("sell") then
-					local saved = ns.db.auctionTab
-					openedByAuctionHouse = true
-					ShoppingList.Show(saved ~= "shop" and tabShown(saved) and saved or "sell")
-				end
 			end
 		end)
-		-- Again a moment later: another addon may only now have put its side button up.
-		C_Timer.After(SIDE_RECHECK, placeSideTab)
 	elseif event == "AUCTION_HOUSE_CLOSED" then
 		atAuctionHouse, pending = false, nil
 		closeDirectBuy()
-		syncSideTab()
 		if frame and frame:IsShown() then
-			if openedByAuctionHouse then
-				frame:Hide()
-			else
-				-- You opened it yourself: it stays, as only the shopping list.
-				place()
-				setTab("shop")
-			end
+			ShoppingList.Refresh()
 		end
 	elseif event == "MERCHANT_SHOW" then
 		atMerchant = true

@@ -1,8 +1,7 @@
--- Craftonomics: optional embedded tabs inside Blizzard's AuctionHouseFrame
--- (matching Auctionator's LibAHTab-1-0 integration). Off by default
--- (`ns.db.embedAHTabs = false`). When enabled, adds Shopping, Sell, My auctions,
--- and Craftonomics tabs along the bottom of AuctionHouseFrame using the full
--- window width instead of the separate docked side window.
+-- Craftonomics: single Craftonomics side tab (with the addon's logo) on
+-- Blizzard's AuctionHouseFrame. Always available alongside Blizzard's and
+-- Auctionator's bottom tabs, opening a full-width overlay with Shopping,
+-- Sell, My auctions, Sniper, and Prices modes across the top.
 local _, ns = ...
 
 local AHTabs = {}
@@ -28,22 +27,33 @@ local COL_NEED_W = 54
 local COL_AVAIL_W = 58
 local COL_GAP = 8
 local TEMP_SUFFIX = " (temporary)"
-local TAB_OFFSET_X = 3
-local MIN_TAB_WIDTH = 70
-local TAB_PADDING = 20
+local SIDE_ICON = "Interface\\AddOns\\Craftonomics\\Media\\logo"
+local SIDE_X, SIDE_Y = -2, -52
+local SIDE_GAP = 2
+local SIDE_ICON_SIZE = 24
+local SIDE_RECHECK = 0.5
 
-local TAB_ORDER = { "shop", "sell", "auctions", "prices" }
+local MODE_BAR_TOP = -26
+local MODE_BAR_LEFT = 68
+local MODE_BAR_HEIGHT = 25
+local MODE_BAR_GAP = 4
+local MODE_PANE_TOP = -54
+
+local TAB_ORDER = { "shop", "sell", "auctions", "sniper", "prices" }
 local TAB_SPECS = {
-	shop = { id = "Craftonomics_Shopping", label = "Shopping", title = "Craftonomics - Shopping" },
-	sell = { id = "Craftonomics_Sell", label = "Sell", title = "Craftonomics - Sell" },
-	auctions = { id = "Craftonomics_Auctions", label = "My auctions", title = "Craftonomics - My auctions" },
-	prices = { id = "Craftonomics_Main", label = "Craftonomics", title = "Craftonomics" },
+	shop = { label = "Shopping", title = "Craftonomics - Shopping" },
+	sell = { label = "Sell", title = "Craftonomics - Sell" },
+	auctions = { label = "My auctions", title = "Craftonomics - My auctions" },
+	sniper = { label = "Sniper", title = "Craftonomics - Sniper" },
+	prices = { label = "Prices", title = "Craftonomics - Prices" },
 }
-local TAB_MODULES = { sell = "Sell", auctions = "Auctions", prices = "PricesTab" }
+local TAB_MODULES = { sell = "Sell", auctions = "Auctions", sniper = "Sniper", prices = "PricesTab" }
 
-local holders = {}     -- key -> holder Frame parented to AuctionHouseFrame
-local buttons = {}     -- key -> LibAHTab tab Button
+local mainHolder = nil -- single holder Frame parented to AuctionHouseFrame
+local mainButton = nil -- Craftonomics logo side tab on AuctionHouseFrame
+local modeUI = { bar = nil, buttons = {}, panes = {}, panels = {}, shown = nil }
 local created = false
+local recheckDue = false
 local activeKey = nil
 local shopUI = {}      -- two-pane embedded Shopping tab widgets + state
 local backHooked = {}  -- buyFrame -> true once BackButton is hooked
@@ -123,9 +133,25 @@ local function overlayFrameLevel(ah)
 	return level
 end
 
+local function syncOverlayLevels(holder, ah)
+	if not (holder and ah) then return end
+	local level = overlayFrameLevel(ah)
+	if holder.SetFrameLevel then holder:SetFrameLevel(level) end
+	local bar = holder.titleOverlay
+	local tc = ah.TitleContainer
+	if bar and tc then
+		if bar.SetFrameStrata and tc.GetFrameStrata then
+			local strata = tc:GetFrameStrata()
+			if strata then bar:SetFrameStrata(strata) end
+		end
+		if bar.SetFrameLevel and tc.GetFrameLevel then
+			bar:SetFrameLevel(math.max((tc:GetFrameLevel() or 0) + 10, level + 5))
+		end
+	end
+end
+
 local function applyOverlayChrome(holder, ah)
 	if holder.EnableMouse then holder:EnableMouse(true) end
-	if holder.SetFrameLevel then holder:SetFrameLevel(overlayFrameLevel(ah)) end
 	local bg = holder:CreateTexture(nil, "BACKGROUND", nil, -8)
 	bg:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, -22)
 	bg:SetPoint("BOTTOMRIGHT", holder, "BOTTOMRIGHT", 0, 0)
@@ -156,10 +182,6 @@ local function applyOverlayChrome(holder, ah)
 		bar:SetPoint("TOPLEFT", ah, "TOPLEFT", 62, -3)
 		bar:SetPoint("TOPRIGHT", ah, "TOPRIGHT", -30, -3)
 		bar:SetHeight(18)
-		if bar.SetFixedFrameLevel then bar:SetFixedFrameLevel(true) end
-		if bar.SetFrameLevel and tc.GetFrameLevel then
-			bar:SetFrameLevel(tc:GetFrameLevel() + 5)
-		end
 		local tbg = bar:CreateTexture(nil, "BACKGROUND")
 		tbg:SetAllPoints()
 		tbg:SetColorTexture(0.10, 0.10, 0.11, 1)
@@ -168,6 +190,7 @@ local function applyOverlayChrome(holder, ah)
 		bar.text = text
 		holder.titleOverlay = bar
 	end
+	syncOverlayLevels(holder, ah)
 end
 
 local function setHolderTitle(holder, title)
@@ -202,21 +225,29 @@ local function hookBuyBackButtons()
 end
 
 ---------------------------------------------------------------------------
--- LibAHTab-1-0 compatibility (shared with Auctionator when both are loaded)
+-- Side tab & taint-free overlay chrome
 -- Never calls AuctionHouseFrame:SetDisplayMode(), SetTitle(), UpdateTitle(), or
 -- PanelTemplates_* on Blizzard's AuctionHouseFrame.Tabs, and never writes
 -- displayMode / selectedTab — so AuctionHouseFrame:OnShow -> OpenAllBags and
 -- BankFrame / ContainerFrame:UseContainerItem stay 100% taint-free.
 ---------------------------------------------------------------------------
 
-local function selectTabButton(btn)
-	local fn = _G.PanelTemplates_SelectTab
-	if fn and btn then fn(btn) end
-end
-
 local function deselectTabButton(btn)
 	local fn = _G.PanelTemplates_DeselectTab
 	if fn and btn then fn(btn) end
+end
+
+local function lightSideTab(tab, lit)
+	if not tab then return end
+	if tab.SetChecked then tab:SetChecked(lit == true) end
+	if tab.Icon then
+		tab.Icon:SetTexture(SIDE_ICON)
+		if tab.SetFillToInterior then
+			tab:SetFillToInterior(true)
+		else
+			tab.Icon:SetSize(SIDE_ICON_SIZE, SIDE_ICON_SIZE)
+		end
+	end
 end
 
 local sellStayToken = 0
@@ -229,15 +260,16 @@ local function restoreBlizzardTabAlpha(holder)
 	end
 end
 
+local selectCraftonomicsTab, tabEnabled, leaveCurrentMode
+
 local function hideCraftonomicsHolders()
 	if ns.TaintTrace then ns.TaintTrace("ahtab:hide:" .. tostring(activeKey)) end
 	sellStayToken = sellStayToken + 1
 	activeKey = nil
-	for _, key in ipairs(TAB_ORDER) do
-		restoreBlizzardTabAlpha(holders[key])
-		if holders[key] then holders[key]:Hide() end
-		if buttons[key] then deselectTabButton(buttons[key]) end
-	end
+	restoreBlizzardTabAlpha(mainHolder)
+	if mainHolder then mainHolder:Hide() end
+	if leaveCurrentMode then leaveCurrentMode() end
+	lightSideTab(mainButton, false)
 end
 
 -- Blizzard's currently selected AH tab is disabled by PanelTemplates_SelectTab
@@ -322,8 +354,6 @@ local function deactivateToBlizzard()
 	hideCraftonomicsHolders()
 end
 
-local selectCraftonomicsTab, tabEnabled
-
 local function isSellDisplayMode(mode)
 	if type(mode) ~= "table" then return false end
 	local dm = _G.AuctionHouseFrameDisplayMode
@@ -343,10 +373,13 @@ local function blizzardTabHovered(ah)
 end
 
 local function raiseActiveOverlay(ah)
-	if not (activeKey and holders[activeKey]) then return end
-	local holder = holders[activeKey]
-	if holder.SetFrameLevel then holder:SetFrameLevel(overlayFrameLevel(ah)) end
-	syncBlizzardTabCatcher(holder, ah)
+	if not (activeKey and mainHolder and mainHolder:IsShown()) then return end
+	syncOverlayLevels(mainHolder, ah)
+	syncBlizzardTabCatcher(mainHolder, ah)
+end
+
+local function ownsSell()
+	return not ns.UsesOwn or ns.UsesOwn("ahSell")
 end
 
 local function scheduleKeepSell(ah)
@@ -354,7 +387,7 @@ local function scheduleKeepSell(ah)
 	sellStayToken = sellStayToken + 1
 	local token = sellStayToken
 	local function keepSell()
-		if token ~= sellStayToken or not Search.IsOpen() or not (ns.db and ns.db.embedAHTabs) then return end
+		if token ~= sellStayToken or not AHTabs.IsActive() or not tabEnabled("sell") then return end
 		if selectCraftonomicsTab then selectCraftonomicsTab("sell") end
 		raiseActiveOverlay(ah)
 	end
@@ -372,7 +405,7 @@ local function hookBlizzardTabs(ah)
 		hooksecurefunc(ah, "SetDisplayMode", function(self, mode)
 			if ns.TaintTrace then ns.TaintTrace("ahtab:SetDisplayMode active=" .. tostring(activeKey)) end
 			if activeKey == nil or mode == nil or #mode == 0 then return end
-			-- Right-clicking a bag item while a Craftonomics tab is open fires
+			-- Right-clicking a bag item while Craftonomics is already open fires
 			-- SetDisplayMode(CommoditiesSell / ItemSell) from ContainerFrame.
 			-- Defer re-selecting Craftonomics - Sell by 0s so it runs AFTER any
 			-- external LibAHTab-1-0 SetDisplayMode hook hides tab.frameRef.
@@ -398,10 +431,11 @@ local function hookBlizzardTabs(ah)
 			if hooksecurefunc and sf.SetItem then
 				hooksecurefunc(sf, "SetItem", function(_, itemLocation)
 					if ns.TaintTrace then ns.TaintTrace("ahtab:" .. sellName .. ".SetItem hasLoc=" .. tostring(itemLocation ~= nil)) end
-					-- Right-clicking a bag item calls SetItem(itemLocation) even when
-					-- starting from Blizzard's Buy / Sell / Auctions tab: open
-					-- Craftonomics - Sell instead of Blizzard's sell pane.
-					if itemLocation ~= nil and AHTabs.IsActive() and tabEnabled("sell") then
+					-- Right-clicking a bag item calls SetItem(itemLocation): open
+					-- Craftonomics - Sell when Craftonomics is already open or when
+					-- Craftonomics owns selling (never hijack Auctionator's Selling tab).
+					if itemLocation ~= nil and AHTabs.IsActive() and tabEnabled("sell")
+						and (activeKey ~= nil or ownsSell()) then
 						scheduleKeepSell(ah)
 					end
 				end)
@@ -419,120 +453,61 @@ local function hookBlizzardTabs(ah)
 	end
 end
 
-local function getLibAHTab()
+-- Passive coexistence with any other addon using LibAHTab-1-0 (e.g. Auctionator):
+-- never creates a bottom tab, only hides Craftonomics when an external bottom tab is clicked.
+local function getExternalLibAHTab()
 	local libStub = _G.LibStub
 	if not libStub then return nil end
 	local lib = libStub:GetLibrary("LibAHTab-1-0", true)
-	if lib then
-		if not libHooked[lib] and hooksecurefunc and lib.SetSelected then
-			libHooked[lib] = true
-			hooksecurefunc(lib, "SetSelected", function(_, tabID)
-				for _, key in ipairs(TAB_ORDER) do
-					if TAB_SPECS[key].id == tabID then return end
-				end
-				hideCraftonomicsHolders()
-			end)
-		end
-		return lib
+	if lib and not libHooked[lib] and hooksecurefunc and lib.SetSelected then
+		libHooked[lib] = true
+		hooksecurefunc(lib, "SetSelected", function()
+			hideCraftonomicsHolders()
+		end)
 	end
-	lib = libStub:NewLibrary("LibAHTab-1-0", 5)
-	if not lib then return libStub:GetLibrary("LibAHTab-1-0", true) end
-
-	function lib:DoesIDExist(tabID)
-		if type(tabID) ~= "string" then error("tabID should be a string") end
-		return lib.internalState and lib.internalState.usedIDs[tabID] ~= nil
-	end
-
-	function lib:CreateTab(tabID, attachedFrame, displayText, tabHeader)
-		if not AuctionHouseFrame then error("Wait for the AH to open before creating your tab") end
-		if type(tabID) ~= "string" then error("tabID should be a string") end
-		if type(attachedFrame) ~= "table" or (attachedFrame.IsObjectType and not attachedFrame:IsObjectType("Frame")) then
-			error("attachedFrame should be a frame")
-		end
-		if type(displayText) ~= "string" then error("displayText should be a string") end
-		if tabHeader ~= nil and type(tabHeader) ~= "string" then error("tabHeader should be a string") end
-
-		if not lib.internalState then
-			lib.internalState = { Tabs = {}, usedIDs = {}, selectedTab = nil }
-			lib.internalState.rootFrame = CreateFrame("Frame", nil, AuctionHouseFrame)
-			lib.internalState.rootFrame:SetSize(10, 10)
-			if AuctionHouseFrame.Tabs and #AuctionHouseFrame.Tabs > 0 then
-				lib.internalState.rootFrame:SetPoint("TOPLEFT", AuctionHouseFrame.Tabs[#AuctionHouseFrame.Tabs], "TOPRIGHT")
-			else
-				lib.internalState.rootFrame:SetPoint("TOPLEFT", AuctionHouseFrame, "BOTTOMLEFT", 12, 2)
-			end
-			hooksecurefunc(AuctionHouseFrame, "SetDisplayMode", function(_, mode)
-				if mode ~= nil and #mode > 0 then
-					for _, tab in ipairs(lib.internalState.Tabs) do
-						tab.frameRef:Hide()
-						deselectTabButton(tab)
-					end
-				end
-			end)
-		end
-
-		if lib:DoesIDExist(tabID) then error("The tab id already exists") end
-
-		local template = (C_XMLUtil and C_XMLUtil.GetTemplateInfo and C_XMLUtil.GetTemplateInfo("AuctionHouseFrameDisplayModeTabTemplate"))
-			and "AuctionHouseFrameDisplayModeTabTemplate" or "PanelTabButtonTemplate"
-		local newTab = CreateFrame("Button", "LibAHFrame-1.0-" .. tabID, lib.internalState.rootFrame, template)
-		table.insert(lib.internalState.Tabs, newTab)
-		newTab:SetText(displayText)
-		lib.internalState.usedIDs[tabID] = newTab
-		PanelTemplates_TabResize(newTab, TAB_PADDING, nil, MIN_TAB_WIDTH)
-		if #lib.internalState.Tabs > 1 then
-			newTab:SetPoint("TOPLEFT", lib.internalState.Tabs[#lib.internalState.Tabs - 1], "TOPRIGHT", TAB_OFFSET_X, 0)
-		else
-			newTab:SetPoint("TOPLEFT", lib.internalState.rootFrame, "TOPLEFT", TAB_OFFSET_X, 0)
-		end
-		deselectTabButton(newTab)
-		newTab.frameRef = attachedFrame
-		newTab.tabHeader = tabHeader or displayText
-		attachedFrame:Hide()
-		newTab:SetScript("OnClick", function() lib:SetSelected(tabID) end)
-	end
-
-	function lib:GetButton(tabID)
-		if type(tabID) ~= "string" then error("tabID should be a string") end
-		return lib.internalState and lib.internalState.usedIDs[tabID]
-	end
-
-	-- Taint-free tab activation: overlays the tab frame above Blizzard's content
-	-- subframes without touching AuctionHouseFrame methods or Blizzard's Tabs.
-	function lib:SetSelected(tabID)
-		if type(tabID) ~= "string" then error("tabID should be a string") end
-		if not lib.internalState or not lib:DoesIDExist(tabID) then error("Tab doesn't exist") end
-		for _, tab in ipairs(lib.internalState.Tabs) do
-			tab.frameRef:Hide()
-			deselectTabButton(tab)
-		end
-		local selectedTab = lib:GetButton(tabID)
-		selectTabButton(selectedTab)
-		setHolderTitle(selectedTab.frameRef, selectedTab.tabHeader)
-		syncBlizzardTabCatcher(selectedTab.frameRef, AuctionHouseFrame)
-		selectedTab.frameRef:Show()
-	end
-
 	return lib
 end
 
--- Re-anchors all visible LibAHTab buttons side-by-side so hiding Craftonomics
--- tabs never leaves a gap before or after another addon's tabs.
-local function reflowTabs(lib)
-	local state = lib and lib.internalState
-	if not (state and state.Tabs and state.rootFrame) then return end
-	local prev
-	for _, tab in ipairs(state.Tabs) do
-		if tab:IsShown() then
-			tab:ClearAllPoints()
-			if prev then
-				tab:SetPoint("TOPLEFT", prev, "TOPRIGHT", TAB_OFFSET_X, 0)
-			else
-				tab:SetPoint("TOPLEFT", state.rootFrame, "TOPLEFT", TAB_OFFSET_X, 0)
-			end
-			prev = tab
-		end
+local function sideBar()
+	local bar = _G.AuctionHouseFrameTabSideBar
+	if type(bar) == "table" and type(bar.Tabs) == "table" then
+		return bar, tIndexOf(bar.Tabs, mainButton)
 	end
+end
+
+local function placeSideTab()
+	if not mainButton then return end
+	local ah = Search.GameWindow() or AuctionHouseFrame
+	if not (ah and Search.IsOpen()) then
+		mainButton:Hide()
+		return
+	end
+	local parent, above = ah, nil
+	pcall(function()
+		local bar, mine = sideBar()
+		if not bar then return end
+		if not mine then
+			bar.Tabs[#bar.Tabs + 1] = mainButton
+			mine = #bar.Tabs
+		end
+		parent = bar
+		for i = mine - 1, 1, -1 do
+			local prev = bar.Tabs[i]
+			if prev and (not prev.IsShown or prev:IsShown()) then
+				above = prev
+				break
+			end
+		end
+	end)
+	if mainButton.SetParent then mainButton:SetParent(parent) end
+	mainButton:ClearAllPoints()
+	if above then
+		mainButton:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -SIDE_GAP)
+	else
+		mainButton:SetPoint("TOPLEFT", parent, "TOPRIGHT", SIDE_X, SIDE_Y)
+	end
+	mainButton:Show()
+	lightSideTab(mainButton, mainHolder ~= nil and mainHolder:IsShown())
 end
 
 local function tabTitle(key)
@@ -544,11 +519,26 @@ local function tabTitle(key)
 end
 
 tabEnabled = function(key)
-	if not (ns.db and ns.db.embedAHTabs) then return false end
-	if ns.ShoppingList and ns.ShoppingList.TabShown then
-		return ns.ShoppingList.TabShown(key)
+	return TAB_SPECS[key] ~= nil
+end
+
+local function isShopShown()
+	return activeKey == "shop" and mainHolder ~= nil and mainHolder:IsShown()
+		and modeUI.panes.shop ~= nil and modeUI.panes.shop:IsShown()
+end
+
+local function firstEnabledMode()
+	for _, key in ipairs(TAB_ORDER) do
+		if tabEnabled(key) then return key end
 	end
-	return true
+	return nil
+end
+
+local function preferredMode()
+	if activeKey and TAB_SPECS[activeKey] and tabEnabled(activeKey) then return activeKey end
+	local saved = ns.db and ns.db.auctionTab
+	if saved and TAB_SPECS[saved] and tabEnabled(saved) then return saved end
+	return firstEnabledMode()
 end
 
 ---------------------------------------------------------------------------
@@ -737,6 +727,9 @@ end
 local function openInlineBuy(itemID, qty, itemKey)
 	if not itemID then return end
 	if ns.BuyPane and ns.BuyPane.Open then
+		if ns.BuyPane.Attach and modeUI.panes.shop and shopUI.rightInset and shopUI.buyCallbacks then
+			ns.BuyPane.Attach(modeUI.panes.shop, shopUI.rightInset, shopUI.buyCallbacks)
+		end
 		stopShopSearch()
 		setResultsShown(false)
 		if ns.BuyPane.Open(itemID, qty, itemKey) then return end
@@ -989,9 +982,9 @@ local function buildShoppingPane(parent)
 	shopUI.sortCol, shopUI.sortAsc = "price", true
 	shopUI.results = {}
 
-	-- Top bar (clears AuctionHouseFrame portrait on top-left).
+	-- Top bar inside the Shopping mode pane (below the top mode bar).
 	local searchLabel = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	searchLabel:SetPoint("TOPLEFT", 76, -40)
+	searchLabel:SetPoint("TOPLEFT", 12, -14)
 	searchLabel:SetText("Search:")
 
 	local searchBox = CreateFrame("EditBox", nil, parent, "SearchBoxTemplate")
@@ -1037,7 +1030,7 @@ local function buildShoppingPane(parent)
 	-- Left pane: Craftonomics Shopping Lists.
 	local leftInset = CreateFrame("Frame", nil, parent, "InsetFrameTemplate")
 	ns.StyleInset(leftInset)
-	leftInset:SetPoint("TOPLEFT", 6, -66)
+	leftInset:SetPoint("TOPLEFT", 6, -38)
 	leftInset:SetPoint("BOTTOMLEFT", 6, 30)
 	leftInset:SetWidth(LEFT_WIDTH)
 
@@ -1389,15 +1382,16 @@ local function buildShoppingPane(parent)
 	status:SetJustifyH("LEFT")
 	shopUI.headerBar, shopUI.resultBar, shopUI.rightInset = headerBar, resultBar, rightInset
 	shopUI.resultBox, shopUI.resultEmpty, shopUI.status = resultBox, resultEmpty, status
+	shopUI.buyCallbacks = {
+		onClose = function()
+			setResultsShown(true)
+			syncResultNeeds()
+			drawResults()
+		end,
+		getNeed = needForItem,
+	}
 	if ns.BuyPane and ns.BuyPane.Attach then
-		ns.BuyPane.Attach(parent, rightInset, {
-			onClose = function()
-				setResultsShown(true)
-				syncResultNeeds()
-				drawResults()
-			end,
-			getNeed = needForItem,
-		})
+		ns.BuyPane.Attach(parent, rightInset, shopUI.buyCallbacks)
 	end
 
 	shopUI.drawLists = function()
@@ -1452,7 +1446,7 @@ local function buildShoppingPane(parent)
 			shopUI.listNameTries = (shopUI.listNameTries or 0) + 1
 			C_Timer.After(0.5, function()
 				shopUI.listNameRetryDue = false
-				if holders.shop and holders.shop:IsShown() and shopUI.listHasUnnamed and shopUI.drawLists then
+				if isShopShown() and shopUI.listHasUnnamed and shopUI.drawLists then
 					shopUI.drawLists()
 				end
 			end)
@@ -1495,13 +1489,16 @@ syncResultNeeds = function()
 	return changed
 end
 
-local function attachTabContent(key, holder)
-	local w = holder:GetWidth()
+local function attachTabContent(key, pane)
+	local w = pane:GetWidth()
 	if not w or w < 400 then w = 830 end
-	local h = holder:GetHeight()
-	if not h or h < 300 then h = 511 end
+	local h = pane:GetHeight()
+	if not h or h < 300 then h = 457 end
 	if key == "shop" then
-		buildShoppingPane(holder)
+		buildShoppingPane(pane)
+		if ns.BuyPane and ns.BuyPane.Attach and shopUI.rightInset and shopUI.buyCallbacks then
+			ns.BuyPane.Attach(pane, shopUI.rightInset, shopUI.buyCallbacks)
+		end
 		syncResultNeeds()
 		if shopUI.drawLists then shopUI.drawLists() end
 		if shopUI.results and #shopUI.results > 0 then drawResults() end
@@ -1509,46 +1506,234 @@ local function attachTabContent(key, holder)
 	end
 	local mod = ns[TAB_MODULES[key]]
 	if mod and mod.Attach then
-		local panel = mod.Attach(holder, w, h, true)
+		local panel = mod.Attach(pane, w, h, true)
+		modeUI.panels[key] = panel
 		if panel then panel:Show() end
 	end
 end
 
--- Taint-free selection of a Craftonomics embedded tab: hides any other LibAHTab
--- frames (e.g. Auctionator's) and overlays our holder without ever calling
--- AuctionHouseFrame:SetDisplayMode() or writing displayMode / selectedTab.
+local function styleModeButton(btn, active)
+	if not btn then return end
+	btn.active = active == true
+	if active then
+		btn.bg:SetColorTexture(0.22, 0.17, 0.08, 0.92)
+		btn.borderTop:SetColorTexture(0.82, 0.66, 0.24, 0.90)
+		btn.borderLeft:SetColorTexture(0.82, 0.66, 0.24, 0.90)
+		btn.borderRight:SetColorTexture(0.82, 0.66, 0.24, 0.90)
+		btn.activeBar:Show()
+		btn.text:SetFontObject("GameFontNormal")
+		if btn.text.SetTextColor then btn.text:SetTextColor(1, 0.82, 0) end
+	else
+		btn.bg:SetColorTexture(0.10, 0.10, 0.12, 0.72)
+		btn.borderTop:SetColorTexture(0.36, 0.33, 0.28, 0.50)
+		btn.borderLeft:SetColorTexture(0.36, 0.33, 0.28, 0.50)
+		btn.borderRight:SetColorTexture(0.36, 0.33, 0.28, 0.50)
+		btn.activeBar:Hide()
+		btn.text:SetFontObject("GameFontHighlight")
+		if btn.text.SetTextColor then btn.text:SetTextColor(0.80, 0.80, 0.80) end
+	end
+end
+
+local function syncModeBar()
+	if not modeUI.bar then return end
+	local prev
+	for _, key in ipairs(TAB_ORDER) do
+		local btn = modeUI.buttons[key]
+		if btn then
+			local shown = tabEnabled(key)
+			btn:SetShown(shown)
+			if shown then
+				btn:ClearAllPoints()
+				if prev then
+					btn:SetPoint("LEFT", prev, "RIGHT", MODE_BAR_GAP, 0)
+				else
+					btn:SetPoint("LEFT", modeUI.bar, "LEFT", 0, 0)
+				end
+				prev = btn
+			end
+			styleModeButton(btn, key == activeKey)
+		end
+	end
+end
+
+leaveCurrentMode = function()
+	local prev = modeUI.shown
+	if not prev then return end
+	modeUI.shown = nil
+	if prev == "shop" then
+		closeInlineBuy(true)
+		stopShopSearch()
+	elseif prev == "sniper" then
+		if ns.Sniper and ns.Sniper.Stop then ns.Sniper.Stop() end
+		closeInlineBuy(true)
+	end
+	if modeUI.panels[prev] then modeUI.panels[prev]:Hide() end
+	if modeUI.panes[prev] then modeUI.panes[prev]:Hide() end
+	GameTooltip:Hide()
+end
+
+local function activateMode(key)
+	key = (key and TAB_SPECS[key] and tabEnabled(key)) and key or preferredMode()
+	if not key then
+		if mainHolder then mainHolder:Hide() end
+		return false
+	end
+	if modeUI.shown and modeUI.shown ~= key then
+		leaveCurrentMode()
+	end
+	activeKey = key
+	modeUI.shown = key
+	if key == "shop" then returnToShop = false end
+	if ns.db then ns.db.auctionTab = key end
+	if tabEnabled("sell") and ns.Sell and ns.Sell.Follow then ns.Sell.Follow() end
+	local title = tabTitle(key)
+	if mainButton then mainButton.tabHeader = title end
+	setHolderTitle(mainHolder, title)
+	syncModeBar()
+	local pane = modeUI.panes[key]
+	if pane then
+		pane:Show()
+		attachTabContent(key, pane)
+	end
+	return true
+end
+
+local function buildModeChrome(holder)
+	local rule = holder:CreateTexture(nil, "ARTWORK")
+	rule:SetPoint("TOPLEFT", holder, "TOPLEFT", 62, MODE_BAR_TOP - MODE_BAR_HEIGHT)
+	rule:SetPoint("TOPRIGHT", holder, "TOPRIGHT", -6, MODE_BAR_TOP - MODE_BAR_HEIGHT)
+	rule:SetHeight(1)
+	rule:SetColorTexture(0.66, 0.55, 0.32, 0.55)
+
+	local bar = CreateFrame("Frame", nil, holder)
+	bar:SetPoint("TOPLEFT", holder, "TOPLEFT", MODE_BAR_LEFT, MODE_BAR_TOP)
+	bar:SetPoint("TOPRIGHT", holder, "TOPRIGHT", -8, MODE_BAR_TOP)
+	bar:SetHeight(MODE_BAR_HEIGHT)
+	modeUI.bar = bar
+
+	for _, key in ipairs(TAB_ORDER) do
+		local spec = TAB_SPECS[key]
+		local btn = CreateFrame("Button", nil, bar)
+		btn:SetHeight(MODE_BAR_HEIGHT)
+		btn.modeKey = key
+		btn.bg = btn:CreateTexture(nil, "BACKGROUND")
+		btn.bg:SetAllPoints()
+		btn.borderTop = btn:CreateTexture(nil, "BORDER")
+		btn.borderTop:SetPoint("TOPLEFT", 0, 0)
+		btn.borderTop:SetPoint("TOPRIGHT", 0, 0)
+		btn.borderTop:SetHeight(1)
+		btn.borderLeft = btn:CreateTexture(nil, "BORDER")
+		btn.borderLeft:SetPoint("TOPLEFT", 0, 0)
+		btn.borderLeft:SetPoint("BOTTOMLEFT", 0, 0)
+		btn.borderLeft:SetWidth(1)
+		btn.borderRight = btn:CreateTexture(nil, "BORDER")
+		btn.borderRight:SetPoint("TOPRIGHT", 0, 0)
+		btn.borderRight:SetPoint("BOTTOMRIGHT", 0, 0)
+		btn.borderRight:SetWidth(1)
+		btn.activeBar = btn:CreateTexture(nil, "ARTWORK")
+		btn.activeBar:SetPoint("BOTTOMLEFT", 1, 0)
+		btn.activeBar:SetPoint("BOTTOMRIGHT", -1, 0)
+		btn.activeBar:SetHeight(2)
+		btn.activeBar:SetColorTexture(1.0, 0.82, 0.15, 1)
+		btn.hl = btn:CreateTexture(nil, "HIGHLIGHT")
+		btn.hl:SetAllPoints()
+		btn.hl:SetColorTexture(1, 0.85, 0.35, 0.12)
+		btn.text = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		btn.text:SetPoint("CENTER", 0, 1)
+		btn.text:SetText(spec.label)
+		local textW = (btn.text.GetUnboundedStringWidth and btn.text:GetUnboundedStringWidth())
+			or (btn.text.GetStringWidth and btn.text:GetStringWidth()) or (#spec.label * 7)
+		btn:SetWidth(math.max(88, math.floor(textW + 28)))
+		btn.GetText = function() return spec.label end
+		btn:SetScript("OnClick", function() selectCraftonomicsTab(key) end)
+		styleModeButton(btn, false)
+		modeUI.buttons[key] = btn
+
+		local pane = CreateFrame("Frame", nil, holder)
+		pane:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, MODE_PANE_TOP)
+		pane:SetPoint("BOTTOMRIGHT", holder, "BOTTOMRIGHT", 0, 0)
+		pane:Hide()
+		modeUI.panes[key] = pane
+	end
+
+	holder.modeBar = bar
+	holder.modeButtons = modeUI.buttons
+	holder.panes = modeUI.panes
+end
+
+local function toggleMainTab()
+	if mainHolder and mainHolder:IsShown() then
+		hideCraftonomicsHolders()
+	else
+		selectCraftonomicsTab(preferredMode())
+	end
+end
+
+local function createSideTab(ah, holder)
+	local hasTemplate = C_XMLUtil and C_XMLUtil.GetTemplateInfo
+		and C_XMLUtil.GetTemplateInfo("LargeSideTabButtonTemplate") ~= nil
+	local tab
+	if hasTemplate then
+		tab = CreateFrame("Frame", "CraftonomicsAHSideTab", ah, "LargeSideTabButtonTemplate")
+		tab.tooltipText = "Craftonomics"
+		if tab.SetCustomOnMouseUpHandler then
+			tab:SetCustomOnMouseUpHandler(function(_, button, upInside)
+				if button == "LeftButton" and upInside ~= false then toggleMainTab() end
+			end)
+		end
+	else
+		tab = CreateFrame("Button", "CraftonomicsAHSideTab", ah)
+		tab:SetSize(42, 48)
+		tab.Icon = tab:CreateTexture(nil, "ARTWORK")
+		tab.Icon:SetSize(SIDE_ICON_SIZE, SIDE_ICON_SIZE)
+		tab.Icon:SetPoint("CENTER")
+		tab:SetScript("OnClick", toggleMainTab)
+	end
+	tab:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText("Craftonomics")
+		GameTooltip:AddLine("Shopping, Sell, My auctions, Sniper, and Prices.", 1, 1, 1, true)
+		GameTooltip:AddLine(Color("simulated", "Click to open or close."))
+		GameTooltip:Show()
+	end)
+	tab:SetScript("OnLeave", GameTooltip_Hide)
+	tab.frameRef = holder
+	tab:Hide()
+	lightSideTab(tab, false)
+	return tab
+end
+
+-- Taint-free selection of the single Craftonomics embedded overlay and mode:
+-- hides any external LibAHTab frames (e.g. Auctionator's) and overlays our
+-- holder without ever calling AuctionHouseFrame:SetDisplayMode() or writing
+-- displayMode / selectedTab.
 selectCraftonomicsTab = function(key)
 	if ns.TaintTrace then ns.TaintTrace("ahtab:select:" .. tostring(key)) end
 	local ah = Search.GameWindow() or AuctionHouseFrame
-	local holder = holders[key]
-	local btn = buttons[key]
-	if not (ah and holder and btn) then return false end
+	key = (key and TAB_SPECS[key] and tabEnabled(key)) and key or preferredMode()
+	if not (ah and mainHolder and mainButton and key) then return false end
 	if ns.ShoppingList and ns.ShoppingList.CloseDirectBuy then
 		ns.ShoppingList.CloseDirectBuy()
 	end
-	local lib = getLibAHTab()
+	local lib = getExternalLibAHTab()
 	if lib and lib.internalState and lib.internalState.Tabs then
 		for _, tab in ipairs(lib.internalState.Tabs) do
-			if tab ~= btn then
-				if tab.frameRef and tab.frameRef.Hide then tab.frameRef:Hide() end
-				deselectTabButton(tab)
-			end
+			if tab.frameRef and tab.frameRef.Hide then tab.frameRef:Hide() end
+			deselectTabButton(tab)
 		end
-	end
-	for k, h in pairs(holders) do
-		if k ~= key then h:Hide() end
-	end
-	for k, b in pairs(buttons) do
-		if k ~= key then deselectTabButton(b) end
 	end
 	local title = tabTitle(key)
 	activeKey = key
-	btn.tabHeader = title
-	selectTabButton(btn)
-	setHolderTitle(holder, title)
-	if holder.SetFrameLevel then holder:SetFrameLevel(overlayFrameLevel(ah)) end
-	syncBlizzardTabCatcher(holder, ah)
-	holder:Show()
+	lightSideTab(mainButton, true)
+	setHolderTitle(mainHolder, title)
+	syncOverlayLevels(mainHolder, ah)
+	syncBlizzardTabCatcher(mainHolder, ah)
+	if not mainHolder:IsShown() then
+		mainHolder:Show()
+	end
+	if modeUI.shown ~= key then
+		activateMode(key)
+	end
 	return true
 end
 
@@ -1556,58 +1741,50 @@ local function ensureCreated()
 	if created then return true end
 	local ah = Search.GameWindow()
 	if not ah then return false end
-	local lib = getLibAHTab()
-	if not lib then return false end
 	created = true
 	hookBlizzardTabs(ah)
+	getExternalLibAHTab()
 	if tabEnabled("sell") and ns.Sell and ns.Sell.Follow then ns.Sell.Follow() end
 
-	for _, key in ipairs(TAB_ORDER) do
-		local spec = TAB_SPECS[key]
-		local holder = CreateFrame("Frame", "CraftonomicsAHTab_" .. key, ah)
-		holder:SetPoint("TOP", ah, "TOP", 0, 0)
-		holder:SetPoint("LEFT", ah, "LEFT", 4, 0)
-		holder:SetPoint("BOTTOMRIGHT", ah, "BOTTOMRIGHT", -4, 27)
-		applyOverlayChrome(holder, ah)
-		holder:Hide()
-		holder:SetScript("OnShow", function(self)
-			activeKey = key
-			if key == "shop" then returnToShop = false end
-			if ns.db then ns.db.auctionTab = key end
-			if tabEnabled("sell") and ns.Sell and ns.Sell.Follow then ns.Sell.Follow() end
-			local title = tabTitle(key)
-			if buttons[key] then buttons[key].tabHeader = title end
-			setHolderTitle(self, title)
-			if self.SetFrameLevel then self:SetFrameLevel(overlayFrameLevel(ah)) end
-			syncBlizzardTabCatcher(self, ah)
-			attachTabContent(key, self)
-		end)
-		holder:SetScript("OnHide", function(self)
-			restoreBlizzardTabAlpha(self)
-			if activeKey == key then activeKey = nil end
-			if key == "shop" then
-				closeInlineBuy(true)
-				stopShopSearch()
-			end
-			GameTooltip:Hide()
-		end)
-		if not lib:DoesIDExist(spec.id) then
-			lib:CreateTab(spec.id, holder, spec.label, spec.title)
+	local holder = CreateFrame("Frame", "CraftonomicsAHTab_main", ah)
+	holder:SetPoint("TOP", ah, "TOP", 0, 0)
+	holder:SetPoint("LEFT", ah, "LEFT", 4, 0)
+	holder:SetPoint("BOTTOMRIGHT", ah, "BOTTOMRIGHT", -4, 27)
+	applyOverlayChrome(holder, ah)
+	buildModeChrome(holder)
+	holder:Hide()
+	holder:SetScript("OnShow", function(self)
+		local key = preferredMode()
+		if not key then
+			self:Hide()
+			return
 		end
-		holders[key] = holder
-		local btn = lib:GetButton(spec.id)
-		buttons[key] = btn
-		-- Always route Craftonomics tab clicks through our taint-free overlay
-		-- selector (never an external LibAHTab's SetDisplayMode({})).
-		if btn and btn.SetScript then
-			btn:SetScript("OnClick", function() selectCraftonomicsTab(key) end)
-		end
-	end
+		lightSideTab(mainButton, true)
+		syncOverlayLevels(self, ah)
+		syncBlizzardTabCatcher(self, ah)
+		activateMode(key)
+	end)
+	holder:SetScript("OnHide", function(self)
+		restoreBlizzardTabAlpha(self)
+		leaveCurrentMode()
+		activeKey = nil
+		lightSideTab(mainButton, false)
+	end)
+	mainHolder = holder
+	mainButton = createSideTab(ah, holder)
 	return true
 end
 
 function AHTabs.IsActive()
-	return ns.db ~= nil and ns.db.embedAHTabs == true and Search.IsOpen() and Search.GameWindow() ~= nil
+	return Search.IsOpen() and Search.GameWindow() ~= nil
+end
+
+function AHTabs.ActiveMode()
+	return (mainHolder and mainHolder:IsShown()) and activeKey or nil
+end
+
+function AHTabs.SideTab()
+	return mainButton
 end
 
 function AHTabs.HideActive()
@@ -1616,65 +1793,44 @@ end
 
 function AHTabs.Sync()
 	if not Search.IsOpen() then return end
-	if not (ns.db and ns.db.embedAHTabs) then
-		if not created then return end
-		local lib = getLibAHTab()
-		for _, key in ipairs(TAB_ORDER) do
-			if buttons[key] then buttons[key]:Hide() end
-			if holders[key] then holders[key]:Hide() end
-		end
-		activeKey = nil
-		reflowTabs(lib)
-		return
-	end
-
 	if not ensureCreated() then return end
-	local lib = getLibAHTab()
-	local activeHidden = false
-	for _, key in ipairs(TAB_ORDER) do
-		local shown = tabEnabled(key)
-		local btn = buttons[key]
-		if btn then
-			btn.tabHeader = tabTitle(key)
-			btn:SetShown(shown)
-		end
-		if not shown and holders[key] and holders[key]:IsShown() then
-			holders[key]:Hide()
-			activeHidden = true
-		end
+	getExternalLibAHTab()
+	placeSideTab()
+	if not recheckDue and C_Timer and C_Timer.After then
+		recheckDue = true
+		C_Timer.After(SIDE_RECHECK, function()
+			recheckDue = false
+			placeSideTab()
+		end)
 	end
-	reflowTabs(lib)
-	if activeHidden then
-		activeKey = nil
+	syncModeBar()
+	if mainHolder and mainHolder:IsShown() then
+		if not (activeKey and tabEnabled(activeKey)) then
+			activateMode(firstEnabledMode())
+		else
+			setHolderTitle(mainHolder, tabTitle(activeKey))
+		end
 	end
 end
 
 function AHTabs.Select(key)
 	if not AHTabs.IsActive() then return false end
 	AHTabs.Sync()
-	key = (TAB_SPECS[key] and tabEnabled(key)) and key or nil
-	if not key then
-		for _, candidate in ipairs(TAB_ORDER) do
-			if tabEnabled(candidate) then
-				key = candidate
-				break
-			end
-		end
-	end
+	key = (TAB_SPECS[key] and tabEnabled(key)) and key or firstEnabledMode()
 	if not key then return false end
 	return selectCraftonomicsTab(key)
 end
 
 function AHTabs.Refresh()
 	local updated = syncResultNeeds()
-	if holders.shop and holders.shop:IsShown() then
+	if isShopShown() then
 		if shopUI.drawLists then shopUI.drawLists() end
 		if updated then drawResults() end
 		if ns.BuyPane and ns.BuyPane.RefreshNeed then ns.BuyPane.RefreshNeed() end
 	end
 end
 
--- Switches to the embedded Shopping tab, selects `listName`, and live-searches
+-- Switches to the embedded Shopping mode, selects `listName`, and live-searches
 -- its auctionable items right inside the two-pane results table.
 function AHTabs.SearchShoppingList(listName)
 	if not AHTabs.IsActive() then return false end
@@ -1702,12 +1858,12 @@ events:SetScript("OnEvent", function(_, event)
 		deactivateToBlizzard()
 		return
 	end
-	if not (holders.shop and holders.shop:IsShown()) then return end
+	if not isShopShown() then return end
 	if not (shopUI.hasUnnamed or shopUI.listHasUnnamed) or shopUI.nameRefreshDue then return end
 	shopUI.nameRefreshDue = true
 	C_Timer.After(0.15, function()
 		shopUI.nameRefreshDue = false
-		if not (holders.shop and holders.shop:IsShown()) then return end
+		if not isShopShown() then return end
 		if shopUI.listHasUnnamed and shopUI.drawLists then
 			shopUI.drawLists()
 		end

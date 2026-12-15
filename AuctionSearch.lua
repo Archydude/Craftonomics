@@ -188,13 +188,13 @@ end
 
 local function send(job)
 	if job.browse == "start" then
-		-- Everything on the auction house (empty search), or a specific text query.
+		-- Everything on the auction house (empty search), or a specific/filtered query.
 		local term = job.searchString or ""
 		C_AuctionHouse.SendBrowseQuery({
 			searchString = term,
-			sorts = term ~= "" and priceSorts() or {},
-			filters = {},
-			itemClassFilters = {},
+			sorts = job.sorts or (term ~= "" and priceSorts() or {}),
+			filters = job.filters or {},
+			itemClassFilters = job.itemClassFilters or {},
 		})
 	elseif job.browse then
 		C_AuctionHouse.RequestMoreBrowseResults()
@@ -288,6 +288,28 @@ function Search.BrowseQuery(owner, searchString, callback)
 	add({ owner = owner, browse = "start", searchString = tostring(searchString or ""), callback = callback })
 end
 
+-- Searches the auction house with custom browse query options (`searchString`,
+-- `sorts`, `filters`, `itemClassFilters`). Returns the first page of browse results.
+function Search.BrowseFiltered(owner, query, callback)
+	query = query or {}
+	add({
+		owner = owner,
+		browse = "start",
+		filtered = true,
+		searchString = tostring(query.searchString or ""),
+		sorts = query.sorts,
+		filters = query.filters,
+		itemClassFilters = query.itemClassFilters,
+		callback = callback,
+	})
+end
+
+-- Requests the next page of browse results, passing the newly added rows array
+-- (from AUCTION_HOUSE_BROWSE_RESULTS_ADDED) directly to `callback`.
+function Search.BrowseMore(owner, callback)
+	add({ owner = owner, browse = "more", wantAdded = true, callback = callback })
+end
+
 -- Forgets the questions `owner` still has waiting.
 function Search.Drop(owner)
 	for index = #queue, 1, -1 do
@@ -363,7 +385,7 @@ events:SetScript("OnEvent", function(_, event, arg)
 		pump()
 	elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
 		if active and active.browse == "start" then
-			if active.searchString and active.searchString ~= "" and Search.onBrowseReplaced then
+			if ((active.searchString and active.searchString ~= "") or active.filtered) and Search.onBrowseReplaced then
 				Search.onBrowseReplaced()
 			end
 			finish(active, C_AuctionHouse.GetBrowseResults())
@@ -372,7 +394,9 @@ events:SetScript("OnEvent", function(_, event, arg)
 		end
 	elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
 		if Search.onBrowseAdded and type(arg) == "table" then Search.onBrowseAdded(arg) end
-		if active and active.browse == "more" then finish(active, true) end
+		if active and active.browse == "more" then
+			finish(active, active.wantAdded and arg or true)
+		end
 	elseif event == "AUCTION_HOUSE_BROWSE_FAILURE" then
 		if active and active.browse then
 			Search.lastProblem = "the auction house couldn't list everything"

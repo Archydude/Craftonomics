@@ -110,7 +110,7 @@ local function applyLayout(width, embedded)
 	local textWidth = embedded and math.min(w - 48, 680) or (w - 2 * PAD)
 	insetFrame:ClearAllPoints()
 	if embedded then
-		insetFrame:SetPoint("TOPLEFT", 8, -66)
+		insetFrame:SetPoint("TOPLEFT", 8, -40)
 		insetFrame:SetPoint("BOTTOMRIGHT", -8, 8)
 	else
 		insetFrame:SetPoint("TOPLEFT", 6, -26)
@@ -118,7 +118,7 @@ local function applyLayout(width, embedded)
 	end
 	if quickBar then quickBar:SetShown(embedded == true) end
 	sourceText:ClearAllPoints()
-	sourceText:SetPoint("TOPLEFT", embedded and 22 or PAD, -(embedded and 82 or TOP))
+	sourceText:SetPoint("TOPLEFT", embedded and 22 or PAD, -(embedded and 56 or TOP))
 	for _, fs in ipairs({ sourceText, lastText, progressText, helpText }) do
 		if fs then fs:SetWidth(textWidth) end
 	end
@@ -140,8 +140,8 @@ function PricesTab.Attach(parent, width, _, embedded)
 		contentFrame:SetFrameLevel(insetFrame:GetFrameLevel() + 1)
 
 		quickBar = CreateFrame("Frame", nil, contentFrame)
-		quickBar:SetPoint("TOPLEFT", 74, -34)
-		quickBar:SetPoint("TOPRIGHT", -8, -34)
+		quickBar:SetPoint("TOPLEFT", 8, -10)
+		quickBar:SetPoint("TOPRIGHT", -8, -10)
 		quickBar:SetHeight(24)
 		local prev
 		for _, spec in ipairs({

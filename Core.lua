@@ -41,9 +41,10 @@ local function loadSettings()
 	-- Up to 4.1 only where missing materials go was a choice. With Craftonomics
 	-- picked for that, it does the rest of the auction house too.
 	if db.ahSell == nil and db.listAddon == "own" then
-		db.ahSell, db.ahCancel, db.ahPrice = "own", "own", "own"
+		db.ahSell, db.ahPrice = "own", "own"
 	end
 	db.ahScan = nil -- a choice of its own before release, now part of ahPrice
+	db.ahCancel = nil -- My auctions is always available on Craftonomics' side tab
 	-- Up to 4.4 "Optimize concentration" was a checkbox, for the least concentration.
 	if db.concentrationStrategy == nil and db.leastConcentration then
 		db.concentrationStrategy = db.concentrationGoal == "gold" and "gold" or "least"
@@ -77,6 +78,7 @@ local function loadSettings()
 	db.seenPatronBags = db.seenPatronBags or {} -- non-sellable item rewards seen on patron orders: itemID -> true
 	db.listRateByProf = db.listRateByProf or {} -- native recipe list Sale Rate filter per profession: baseProfID -> { min, max }
 	db.listReturnByProf = db.listReturnByProf or {} -- native recipe list Return (%) filter per profession: baseProfID -> { min, max }
+	db.listVsMarketByProf = db.listVsMarketByProf or {} -- native recipe list vs Mkt (%) filter per profession: baseProfID -> { min, max }
 	db.listVendorByProf = db.listVendorByProf or {} -- native recipe list Sell to (vendor/ah/disenchant) filter per profession: baseProfID -> "vendor" | "ah" | "disenchant"
 	return db
 end
@@ -309,6 +311,16 @@ SlashCmdList.CRAFTONOMICS = function(msg)
 	if command == "shop" or command == "sell" or command == "auctions" or command == "prices" then
 		-- The auction house window, on its Shopping list, Sell, My auctions or Prices tab.
 		ns.ShoppingList.Toggle(command)
+		return
+	end
+	if command == "sniper" then
+		if ns.AHTabs and ns.AHTabs.IsActive and ns.AHTabs.IsActive() then
+			ns.AHTabs.Select("sniper")
+		elseif ns.AuctionSearch and ns.AuctionSearch.IsOpen and ns.AuctionSearch.IsOpen() then
+			ns.Shopping.Say("Switch to Blizzard's auction house window to use Sniper.")
+		else
+			ns.Shopping.Say("Open the auction house to use Sniper.")
+		end
 		return
 	end
 	if command == "queue" then

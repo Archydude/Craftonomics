@@ -622,6 +622,10 @@ end
 function PriceScan.Start(auto)
 	if state then return false, "A scan is already running." end
 	if not Search.IsOpen() then return false, "Open the auction house to scan." end
+	if ns.Sniper and ns.Sniper.IsScanning and ns.Sniper.IsScanning() then
+		if auto then return false, "Sniper is currently scanning." end
+		ns.Sniper.Stop()
+	end
 	local isNeutral = isNeutralAH()
 	local b = loadBucket(isNeutral)
 	if not b then return false, "The game hasn't said which realm this is yet. Try again in a moment." end

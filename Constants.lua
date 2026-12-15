@@ -122,7 +122,8 @@ ns.Colors = {
 }
 
 function ns.Color(key, text)
-	return "|c" .. ns.Colors[key] .. text .. "|r"
+	local code = ns.Colors[key]
+	return code and ("|c" .. code .. text .. "|r") or tostring(text or "")
 end
 
 -- "profit" for zero or more, "loss" below zero.
@@ -195,13 +196,20 @@ ns.DEFAULTS = {
 	listPerProfession = true,  -- and/or for each profession
 	checkOff = true,           -- take materials off the shopping list as you get them
 	checkOffWhen = "buy",      -- when auction purchases come off the list: "buy" (immediately on AH purchase) | "mailbox" (when looted from mailbox)
-	-- Which of the two does the rest of the auction house: "auctionator" | "own" (see ns.UsesOwn)
-	ahSell = "auctionator",    -- selling: "own" shows the Sell tab
-	ahCancel = "auctionator",  -- canceling: "own" shows the My auctions tab
-	ahPrice = "auctionator",   -- prices: whose come first with both (after TSM's); "own" shows the Craftonomics tab and lets the scan start by itself
-	auctionWindow = true,    -- Craftonomics' window opens by itself at the auction house (see ShoppingList.lua)
-	embedAHTabs = false,     -- embed Craftonomics' tabs inside Blizzard's auction house window (like Auctionator) instead of a separate side window
-	auctionTab = "sell",       -- the tab it was last on at the auction house: "shop" | "sell" | "auctions" | "prices"
+	-- Which addon handles each auction house role: "auctionator" | "own" (and "blizzard" for ahSell without Auctionator; see ns.UsesOwn)
+	ahSell = "auctionator",    -- bag right-click selling: "own" opens Craftonomics Sell; "auctionator"/"blizzard" leaves it alone
+	ahPrice = "auctionator",   -- auto price scans: "own" lets Craftonomics' scan start by itself at the auction house
+	auctionWindow = true,    -- jump straight to Craftonomics' AH tab when opening the auction house with items to buy
+	auctionTab = "sell",       -- the mode it was last on at the auction house: "shop" | "sell" | "auctions" | "sniper" | "prices"
+	sniperCategory = "all",    -- Sniper scan category ("all" | "tradegoods" | "consumable" | "recipe" | ...)
+	sniperCurrentExp = ns.QUALITY_CRAFTING == true, -- Retail Sniper: filter to Current Expansion only by default
+	sniperMaxVsMarket = -30,   -- Sniper: maximum vs Mkt % to show (e.g. -30 = at least 30% below market)
+	sniperMinProfit = ns.QUALITY_CRAFTING and 500000 or 1000, -- Sniper: minimum net flip profit per unit in copper (50g Retail / 10s Forever)
+	sniperMinSaleRate = 0,     -- Sniper: minimum sale rate (0..1; 0 = any)
+	sniperMinQuality = 1,      -- Sniper: minimum item quality (1 = Common+, skips grey vendor trash)
+	sniperContinuous = false,  -- Sniper: automatically repeat scanning after a short pause
+	sniperSound = true,        -- Sniper: play an alert sound when new deals appear
+	sniperSkipGear = false,    -- Sniper: skip gear items with item levels
 	sellDuration = 0,          -- how long auctions posted from the Sell tab last, by the game's number for it (0: not chosen yet, so the game's own choice)
 	sellDefault = "last",      -- what a newly picked item starts on: "last" | "1" | "2" | "3" (see ns.SELL_DEFAULT_CHOICES)
 	sellSort = "name",         -- the column the Sell tab's list is sorted by: "name" | "price" | "rate" | "amount"
@@ -465,20 +473,23 @@ function ns.StrategyText(selection)
 end
 
 -- What you use at the auction house, Auctionator or Craftonomics, is one choice
--- for each part of it: these settings, in the options' order. The first (where
--- missing materials go) can also be a TSM search. AH_LABEL is the option that
--- sets them all at once.
+-- for each role where they overlap: shopping lists, bag-click selling, and
+-- automatic price scans. The first can also be a TSM search; without Auctionator,
+-- bag-click selling can also be left to Blizzard's Sell tab. AH_LABEL is the
+-- option that sets them all at once.
 ns.AH_LABEL = "At the auction house, use"
-ns.AH_PARTS = { "listAddon", "ahSell", "ahCancel", "ahPrice" }
+ns.AH_PARTS = { "listAddon", "ahSell", "ahPrice" }
 ns.AH_CHOICES = {
 	{ "auctionator", "Auctionator" },
 	{ "own", "Craftonomics" },
 }
 
 -- Whether Craftonomics does that part of the auction house itself: it's the one
--- picked, or Auctionator isn't installed to do it.
+-- picked, or Auctionator isn't installed to do it (unless left to Blizzard).
 function ns.UsesOwn(part)
-	return ns.db[part] == "own" or not Auctionator
+	local value = ns.db[part]
+	if value == "blizzard" then return false end
+	return value == "own" or not Auctionator
 end
 
 -- Choices for where missing materials go: Auctionator's list, a TSM search, or

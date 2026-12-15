@@ -17,7 +17,7 @@ It was called **Craft Profit** up to version 4.8. On Retail your settings and hi
 
 - **Craft Queue:** a movable, resizable queue (`/crafto queue`, panel **Queue** button, or right-clicking a **Best crafts** row) for planned crafts across professions on Retail and WoW Forever, preserving picked reagent qualities, tracking bag/bank/warband readiness, counting down as you craft, and shopping for missing materials with **Shop for queue**.
 
-- **Profit or crafting cost on the recipe list, Sale Rate & Return filters:** every recipe you know shows what one craft makes, what its materials cost, or (on WoW Forever) its **Net skill-up cost** or **Raw skill-up cost** per skill point — left-click the **List: ...** button at the top left of the profession window to cycle (or right-click to pick directly) — at the right of its row in the profession window's own recipe list, following your crafting strategy. Includes per-profession **TSM Sale Rate** and **Return (%)** Min/Max filter submenus inside Blizzard's native **Filter** dropdown. Grey with a **?** means a material has no price. The numbers take a moment to fill in the first time you open a profession.
+- **Profit or crafting cost on the recipe list, Sale Rate, Return & vs Mkt filters:** every recipe you know shows what one craft makes, what its materials cost, or (on WoW Forever) its **Net skill-up cost** or **Raw skill-up cost** per skill point — left-click the **List: ...** button at the top left of the profession window to cycle (or right-click to pick directly) — at the right of its row in the profession window's own recipe list, following your crafting strategy. Includes per-profession **Sale Rate**, **Return (%)**, and **`vs Mkt (%)`** Min/Max filter submenus inside Blizzard's native **Filter** dropdown. Grey with a **?** means a material has no price. The numbers take a moment to fill in the first time you open a profession.
 
 - **Ledger:** your crafting history in its own window: what you crafted, what sold, your orders and what you bought, and how each item did against its forecast.
 
@@ -25,7 +25,7 @@ It was called **Craft Profit** up to version 4.8. On Retail your settings and hi
 
 - **Shopping list:** adds what you're short of, for one or more crafts or for every patron order at once, to Craftonomics' own shopping list, an Auctionator shopping list, or a TSM search to copy. Craftonomics' list and the Auctionator list check materials off as you get them.
 
-- **Auction house window:** Craftonomics' own window beside the auction house: your shopping list, selling from your bags, your auctions with the undercut ones marked, and a price scan of its own.
+- **Auction house side tab & Sniper:** a Craftonomics logo side tab on Blizzard's auction house window with **Shopping**, **Sell**, **My auctions**, **Sniper**, and **Prices** modes across the top — always available alongside Blizzard's and Auctionator's tabs.
 
 - **Session total:** under Profit/Loss, what all your crafts made since you logged in on this character (a `/reload` keeps it), including orders crafted from the Patron tab, where it also shows under the order list. Crafts whose item has no sale price, like enchants and treatises, count as a loss of what their materials cost, less what resourcefulness gives back. Click it to reset it to zero. Once you've had a proc that counts toward your stats, it also shows your **luck**: how much more (or less) your procs made than expected, like **Luck +14%**.
 
@@ -297,29 +297,25 @@ Every recipe is priced as if you bought all its materials (at a vendor when one 
 - Without TSM, Sold per Day is unavailable (TSM's region data).
 
 ## Auction house window
-Craftonomics has its own window at the auction house. It opens beside the game's auction house window, and a button with Craftonomics' logo on that window's right edge opens and closes it. It has up to four tabs: **Shopping list**, **Sell**, **My auctions** and **Prices**.
+Craftonomics adds a **Craftonomics logo side tab** to the right edge of Blizzard's auction house window (stacking cleanly alongside other side tabs like All The Things). Clicking it opens a full-width overlay with five modes across the top: **Shopping**, **Sell**, **My auctions**, **Sniper**, and **Prices**. The side tab is always available whether Auctionator is installed or not, without interfering with Blizzard's or Auctionator's bottom tabs.
 
-**Auctionator or Craftonomics:** with Auctionator installed, you choose which of the two you use at the auction house. **At the auction house, use** on the options' Auction house page sets it for everything at once, and four choices under it set each part on its own:
+**Auction house roles:** under **Options → Craftonomics → Auction house**, choose which addon handles overlapping automatic actions:
 
-- **Shop with:** where missing materials go: Auctionator's shopping list, Craftonomics' own, or a search to paste into TSM.
-- **Sell with:** Craftonomics shows the Sell tab, and its window opens by itself at the auction house.
-- **Cancel with:** Craftonomics shows the My auctions tab.
-- **Price with:** Craftonomics shows the Prices tab, and its price scan can start by itself (not while your prices come from TSM). It's also whose price is used when both have one. The other prices what the first doesn't, and TSM's prices still come before both.
+- **At the auction house, use** (when Auctionator is installed): sets all three roles below to **Auctionator** or **Craftonomics** at once, or shows **Custom** when they differ.
+- **Shopping list:** where missing materials and **Search AH** go — **Auctionator**, **Craftonomics**, or **TSM search to copy**.
+- **Sell tab:** which sell tab opens when you right-click an item in your bags at the auction house — **Auctionator** or **Craftonomics** (or **Craftonomics** / **Blizzard** when Auctionator isn't installed).
+- **Price scans** (when Auctionator is installed): whether Craftonomics runs automatic price scans when you open the auction house (**Auctionator** or **Craftonomics**).
 
-The window only has the tabs for what Craftonomics does. With Auctionator for everything, the window and its side button are gone. The first choice reads **Custom** while the four aren't all the same. Auctionator's own tabs stay on the auction house whatever you pick. Without Auctionator installed, Craftonomics does all of it and these choices aren't shown; only **Shop with** stays, when TSM is installed.
+When **Open automatically at the auction house** is on and Craftonomics' shopping list has items to buy, opening the auction house jumps straight to Craftonomics' **Shopping** mode. Away from the auction house (and at vendors or banks), `/crafto shop` or the minimap menu opens the standalone resizable Shopping list window.
 
-It opens by itself when **Sell with** is Craftonomics, or when Craftonomics' shopping list has something on it. Turn the opening off with **Open at the auction house** in the options; the side button still opens it. It doesn't open by itself over another addon's auction house window.
+### Shopping mode
+Two-pane shopping view with your lists on the left and a live search bar and sortable results table (**Item | Price | vs Mkt | Need | Avail.**) on the right.
 
-Away from the auction house the window is only the shopping list. Open it from the minimap button's menu, the Shopping list menus, or with `/crafto shop`.
-
-### Shopping list tab
-What's on Craftonomics' own shopping lists: each list under its name, every material with the amount still to buy and what that costs, and the total at the bottom.
-
-- **Click** a material to show it at the auction house. For a stackable material, the amount you still need is filled in.
+- **Click** any material in your list or results to open Craftonomics' built-in inline **Buy** pane right inside **Shopping** — pre-filled with the quantity you need, showing price tiers or individual listings, and updating **Need → Done** as you buy.
 - **Right-click** a material to take it off the list. **Clear** next to a list's name empties that list.
-- Materials come off as you get them, for the lists of the character you're on.
+- Materials check off as you buy, loot, or craft them.
 
-### Sell tab
+### Sell mode
 Everything in your bags that can be auctioned, with what one sells for and how many you have. The price is your price addon's (or Craftonomics' own scan's), and shows **-** when there's none. With TSM or personal auction mail history, a column between them shows the sale rate: the share of the item's auctions that sell.
 
 Picking an item asks the auction house what it's listed for right now. When your prices come from Craftonomics' own scan or from **Freshest prices**, that lowest price becomes the item's price everywhere: this list, the panel, Best crafts and tooltips. So does the price of any item My auctions checks, or the game's own window lists.
@@ -346,15 +342,21 @@ Your auctions, the undercut ones first: each with your price, the lowest price a
 
 Opening the tab switches the game's window to its own Auctions tab.
 
-### Prices tab
+### Sniper mode
+Scans live auction house listings against 14-day Market Value (from TSM, Auctionator history, or Craftonomics' scan history) to surface underpriced deals in a sortable table (**Item | Buyout | Market | vs Mkt | Profit | Sale rate | Avail.**).
+
+- **Filters:** pick a **Category**, set **`vs Mkt <=`** percentage and **`Min profit`** (gold and silver on Retail; gold, silver, and copper on WoW Forever), and open the **Filter** menu for **Repeat scan continuously** (off by default), **Alert sound on new deals**, **Current expansion only** (Retail), **Hide gear**, **Min quality**, **Min sale rate**, and **Clear ignored**.
+- **Click** a deal to pause scanning and open Craftonomics' inline **Buy** pane right inside Sniper (with a market comparison badge and live listing refresh); **right-click** a deal to ignore that item for the session.
+
+### Prices mode
 Where your prices come from, when the auction house was last scanned and how many items the scan found.
 
-- **Scan now** reads the lowest price of everything on the auction house and how many are up, and keeps 60 days of daily prices for **Market Value**, **Trend**, **Lowest vs Market**, and the **Heatmap**. It can take a few minutes on a busy auction house. Until it's done the auction house takes no new auctions or cancels, and the Sell and My auctions tabs say **Scan is in progress**, with a **Stop scan** button beside it. **Stop** ends it early and keeps what it read.
+- **Scan now** reads the lowest price of everything on the auction house and how many are up, and keeps 60 days of daily prices for **Market Value**, **Trend**, **Lowest vs Market**, and the **Heatmap**. It can take a few minutes on a busy auction house. Until it's done the auction house takes no new auctions or cancels, and the Sell and My auctions modes say **Scan is in progress**, with a **Stop scan** button beside it. **Stop** ends it early and keeps what it read.
 - Craftonomics prices your materials and crafts with its scan when neither TSM nor Auctionator does, for items those two have no price for, or always when you pick **Craftonomics' scan only** under **Price addon** in the options.
 - With neither TSM nor Auctionator, a scan starts by itself when you open the auction house, at most once an hour. Turn that off with **Scan when I open the auction house**, on the tab or in the options.
 - What vendors sell is learned as you visit them.
 
-At the auction house, `/crafto sell`, `/crafto auctions` and `/crafto prices` open the window on that tab, and `/crafto scan` starts a scan.
+At the auction house, `/crafto shop`, `/crafto sell`, `/crafto auctions`, `/crafto sniper`, and `/crafto prices` open Craftonomics directly on that mode, and `/crafto scan` starts a price scan.
 
 ## Minimap button
 - **Click:** opens (or closes) the standalone Best crafts window for the profession you opened last, without opening the profession window.
@@ -461,12 +463,11 @@ Click the gear on the panel (or Craftonomics options in the gear menu under the 
 
 | Option | What it does |
 |---|---|
-| At the auction house, use | Auctionator (default) or Craftonomics for everything at the auction house. It sets the four choices below, and reads Custom while they differ. Without Auctionator installed, Craftonomics does all of it and these choices aren't shown (see [Auction house window](#auction-house-window)). |
-| Shop with | Auctionator, TSM search to copy, or Craftonomics: where missing materials go. Also at the bottom of the Shopping list menu and in the gear menu under the Patron tab's list. |
-| Sell with | Craftonomics shows the Sell tab and opens the window by itself at the auction house. |
-| Cancel with | Craftonomics shows the My auctions tab. |
-| Price with | Craftonomics shows the Prices tab, and its scan can start by itself. Also whose price is used when both have one, after TSM's. |
-| Open at the auction house | On by default. Craftonomics' window opens by itself beside the auction house when Sell with is Craftonomics, or its shopping list has something on it. |
+| At the auction house, use | When Auctionator is installed: sets Shopping list, Sell tab, and Price scans to **Auctionator** or **Craftonomics** at once, or reads **Custom** while they differ. Craftonomics' logo side tab stays on the auction house window either way. |
+| Shopping list | **Auctionator**, **Craftonomics**, or **TSM search to copy**: where missing materials and **Search AH** go. Also under **Shop with** at the bottom of the Shopping list menus. |
+| Sell tab | Which sell tab opens when you right-click a bag item at the auction house: **Auctionator** / **Craftonomics** (or **Craftonomics** / **Blizzard** without Auctionator). |
+| Price scans | When Auctionator is installed: whether Craftonomics runs automatic price scans when opening the auction house (**Auctionator** or **Craftonomics**). |
+| Open automatically at the auction house | On by default. When you open the auction house with items on Craftonomics' shopping list, jumps straight to Craftonomics' side tab in Shopping mode. |
 | Default posting time | How long an auction lasts when you pick an item on the Sell tab: the last one you used (default), or always the same one. |
 
 **Patron orders** (not on WoW Forever)

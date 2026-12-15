@@ -51,7 +51,6 @@ local KIND_LABELS = {
 }
 
 local KIND_COLORS = {
-	craft = "text",
 	order = "simulated",
 	process = "heading",
 	disenchant = "good",
@@ -115,7 +114,9 @@ local function itemDisplay(entry)
 end
 
 local function kindBadge(kind)
-	return Color(KIND_COLORS[kind] or "muted", KIND_LABELS[kind] or tostring(kind or ""))
+	local label = KIND_LABELS[kind] or tostring(kind or "")
+	local color = KIND_COLORS[kind]
+	return color and Color(color, label) or label
 end
 
 local function summarizeItems(list, maxShown)
