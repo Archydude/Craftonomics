@@ -79,31 +79,51 @@ local saved
 local demo -- made-up records in place of saved, for testing (see Ledger.ToggleDemo)
 local nameIndex = {} -- name -> its place in saved.names
 local craftedNames = {} -- item name -> true for saved.items
+local craftedNameToItems = {} -- item name -> list of itemIDs in saved.items
 local costCache -- itemID -> { list = {}, index = 1 }, invalidated on craft-stock mutations
 local analyzedCache -- cached Ledger.Load() result while clean and fresh
 local ANALYZED_CACHE_TTL = 60
-local ownedCostCache -- { byKey = {}, byItem = {} }, last computed tooltip avg-cost snapshot
-local ownedCostDirty = true
-local ownedCostHasWritten = false
-local ownedCostWantRebuild = false
-local ownedCostTimerGen = 0
-local ownedCostScheduledDelay = nil
+-- In-memory tooltip owned-cost cache (built once in 2ms/frame slices and then
+-- updated incrementally in O(1) on every craft, sale, post, cancel, and gone event).
+local OC = {
+	state = nil,          -- { byKey, byItem, batches, writtenItems, postsByName, postsByItem }
+	dirty = true,
+	wantRebuild = false,
+	job = nil,
+	timerGen = 0,
+	scheduledDelay = nil,
+}
 local scheduleOwnedCostRebuild
 local eventFrame
 local onChange = nop or function() end
 
+local function indexCraftedName(itemID, name)
+	if not (itemID and type(name) == "string" and name ~= "") then return end
+	craftedNames[name] = true
+	local list = craftedNameToItems[name]
+	if not list then
+		craftedNameToItems[name] = { itemID }
+	else
+		for i = 1, #list do
+			if list[i] == itemID then return end
+		end
+		list[#list + 1] = itemID
+	end
+end
+
 local function rebuildCraftedNames(records)
 	wipe(craftedNames)
+	wipe(craftedNameToItems)
 	if not (records and records.items) then return end
-	for _, name in pairs(records.items) do
-		if type(name) == "string" and name ~= "" then craftedNames[name] = true end
+	for itemID, name in pairs(records.items) do
+		indexCraftedName(itemID, name)
 	end
 end
 
 local function rememberCraftedItem(itemID, name)
 	if not (saved and itemID and name and name ~= "") then return end
 	if not saved.items[itemID] then saved.items[itemID] = name end
-	craftedNames[saved.items[itemID]] = true
+	indexCraftedName(itemID, saved.items[itemID])
 end
 
 local function hasWrittenIn(records)
@@ -115,45 +135,26 @@ local function hasWrittenIn(records)
 end
 
 local function cancelOwnedCostTimer()
-	ownedCostTimerGen = ownedCostTimerGen + 1
-	ownedCostScheduledDelay = nil
+	OC.timerGen = OC.timerGen + 1
+	OC.scheduledDelay = nil
+	OC.job = nil
 end
 
 local function markOwnedCostDirty(dropSnapshot)
-	ownedCostDirty = true
-	if dropSnapshot then ownedCostCache = nil end
+	OC.dirty = true
+	if dropSnapshot then
+		cancelOwnedCostTimer()
+		OC.state = nil
+	elseif OC.job then
+		-- An explicit full invalidation cancels any in-flight build so it restarts cleanly.
+		cancelOwnedCostTimer()
+	end
 	if scheduleOwnedCostRebuild then scheduleOwnedCostRebuild(0.5) end
-end
-
-local function addOwnedCostDelta(itemID, rank, cost, qty)
-	if not (ownedCostCache and not ownedCostDirty and itemID and qty and qty > 0) then return false end
-	local c = math.max(cost or 0, 0)
-	rank = rank or 0
-	local key = format("%d:%d", itemID, rank)
-	local bucket = ownedCostCache.byKey[key]
-	if not bucket then
-		bucket = { cost = 0, qty = 0 }
-		ownedCostCache.byKey[key] = bucket
-	end
-	bucket.cost = bucket.cost + c
-	bucket.qty = bucket.qty + qty
-	local agg = ownedCostCache.byItem[itemID]
-	if not agg then
-		agg = { cost = 0, qty = 0 }
-		ownedCostCache.byItem[itemID] = agg
-	end
-	agg.cost = agg.cost + c
-	agg.qty = agg.qty + qty
-	return true
 end
 
 local function invalidateCaches(dropOwned)
 	analyzedCache = nil
 	costCache = nil
-	if dropOwned then
-		cancelOwnedCostTimer()
-		ownedCostHasWritten = hasWrittenIn(demo or saved)
-	end
 	markOwnedCostDirty(dropOwned)
 end
 
@@ -214,11 +215,6 @@ local function appendRaw(list, t, ...)
 	local fields = { t, ... }
 	for i = 1, select("#", ...) + 1 do fields[i] = tostring(fields[i]) end
 	day[list] = (day[list] or "") .. table.concat(fields, SEP) .. "\n"
-end
-
-local function append(list, t, ...)
-	invalidateCaches()
-	appendRaw(list, t, ...)
 end
 
 -- Calls fn with the fields of each line of `text`, reusing one scratch table.
@@ -563,9 +559,11 @@ function Ledger.Analyze(db, skipProcesses)
 		if post.itemID then
 			local list = postsByItem[post.itemID]
 			if not list then
-				list = {}
+				list = { maxHours = MAX_POST_HOURS }
 				postsByItem[post.itemID] = list
 			end
+			local h = post.hours or MAX_POST_HOURS
+			if h > list.maxHours then list.maxHours = h end
 			list[#list + 1] = post
 		end
 		if post.itemID and post.name and (post.rank or 0) == 0 and not nameToID[post.name] then
@@ -588,10 +586,37 @@ function Ledger.Analyze(db, skipProcesses)
 		entry.isPulled = true
 		events[#events + 1] = entry
 	end
-	table.sort(events, function(a, b) return a.t < b.t end)
+	sortByTime(events)
 
 	local other = { qty = 0, money = 0 }
-	local hasWritten, hasWrittenName = {}, {}
+	local writtenByItem, writtenByName, inWrittenItem, inWrittenName = {}, {}, {}, {}
+	local function trackWritten(craft)
+		if craft.itemID and not inWrittenItem[craft] then
+			inWrittenItem[craft] = true
+			local wl = writtenByItem[craft.itemID]
+			if not wl then
+				wl = {}
+				writtenByItem[craft.itemID] = wl
+			end
+			wl[#wl + 1] = craft
+		end
+		local itemName = craft.itemID and db.items[craft.itemID]
+		if itemName and not inWrittenName[craft] then
+			inWrittenName[craft] = true
+			local wn = writtenByName[itemName]
+			if not wn then
+				wn = {}
+				writtenByName[itemName] = wn
+			end
+			wn[#wn + 1] = craft
+		end
+	end
+	local function firstWritten(wlist)
+		local first = wlist.first or 1
+		while wlist[first] and wlist[first].written <= 0 do first = first + 1 end
+		wlist.first = first
+		return first
+	end
 	for _, event in ipairs(events) do
 		if event.isUsed then
 			local usedChar = event.character or (craftCharAt[event.t] or nil)
@@ -605,11 +630,15 @@ function Ledger.Analyze(db, skipProcesses)
 			local qty = event.qty
 			local itemPosts = event.itemID and postsByItem[event.itemID]
 			if itemPosts then
-				for index = #itemPosts, 1, -1 do
+				local seen, n = itemPosts.seen or 0, #itemPosts
+				while seen < n and itemPosts[seen + 1].t <= event.t do seen = seen + 1 end
+				itemPosts.seen = seen
+				local minPostT = event.t - ((itemPosts.maxHours or MAX_POST_HOURS) * 3600 + CRAFT_SLACK)
+				for index = seen, 1, -1 do
 					if qty <= 0 then break end
 					local post = itemPosts[index]
-					if post.t <= event.t
-						and event.t <= post.t + (post.hours or MAX_POST_HOURS) * 3600 + CRAFT_SLACK
+					if post.t < minPostT then break end
+					if event.t <= post.t + (post.hours or MAX_POST_HOURS) * 3600 + CRAFT_SLACK
 						and post.character == event.character
 						and math.abs(post.unit - event.unit) <= PRICE_SLACK and post.left > post.pulled then
 						local amount = math.min(post.left - post.pulled, qty)
@@ -633,18 +662,16 @@ function Ledger.Analyze(db, skipProcesses)
 					craft[bucket] = craft[bucket] + amount
 					if event.reason == "written" then
 						craft.writtenAt = math.max(craft.writtenAt or 0, event.t)
-						if event.itemID then
-							hasWritten[event.itemID] = true
-							local itemName = db.items[event.itemID]
-							if itemName then hasWrittenName[itemName] = true end
-						end
+						trackWritten(craft)
 					end
 				end
 			end, event.character, charOnly)
-			if unplaced > 0 and event.reason == "vendor" and event.character and hasWritten[event.itemID] then
-				for _, craft in ipairs(byItem[event.itemID] or {}) do
-					if unplaced <= 0 or craft.t > event.t + CRAFT_SLACK then break end
-					if craft.written > 0 and craft.character == event.character
+			local wlist = unplaced > 0 and event.reason == "vendor" and event.character and writtenByItem[event.itemID] or nil
+			if wlist then
+				for index = firstWritten(wlist), #wlist do
+					local craft = wlist[index]
+					if unplaced <= 0 then break end
+					if craft.written > 0 and craft.t <= event.t + CRAFT_SLACK and craft.character == event.character
 						and (event.rank == 0 or craft.rank == event.rank)
 						and (not craft.writtenAt or event.t >= craft.writtenAt) then
 						local amount = math.min(craft.written, unplaced)
@@ -700,11 +727,13 @@ function Ledger.Analyze(db, skipProcesses)
 				end
 			end, event.character, false)
 			-- If a previously written-off craft later sells on that character, reclaim it.
-			if unplaced > 0 and list and event.character
-				and (hasWrittenName[event.name] or (post and hasWritten[post.itemID])) then
-				for _, craft in ipairs(list) do
-					if unplaced <= 0 or craft.t > by then break end
-					if craft.written > 0 and craft.character == event.character
+			local wlist = unplaced > 0 and event.character
+				and ((post and writtenByItem[post.itemID]) or writtenByName[event.name]) or nil
+			if wlist then
+				for index = firstWritten(wlist), #wlist do
+					local craft = wlist[index]
+					if unplaced <= 0 then break end
+					if craft.written > 0 and craft.t <= by and craft.character == event.character
 						and (not rank or rank == 0 or craft.rank == rank)
 						and (not craft.writtenAt or event.t >= craft.writtenAt) then
 						local amount = math.min(craft.written, unplaced)
@@ -737,14 +766,16 @@ function Ledger.Analyze(db, skipProcesses)
 	local now = time()
 	local keep = (ns.db and ns.db.ahCut) and (1 - ns.AH_CUT) or 1
 	local boughtFree = {}
-	for _, entry in ipairs(bought) do
-		if entry.left > 0 and entry.character and entry.itemID then
-			local list = boughtFree[entry.itemID]
-			if not list then
-				list = {}
-				boughtFree[entry.itemID] = list
+	if next(writtenByItem) ~= nil then
+		for _, entry in ipairs(bought) do
+			if entry.left > 0 and entry.character and entry.itemID and writtenByItem[entry.itemID] then
+				local list = boughtFree[entry.itemID]
+				if not list then
+					list = {}
+					boughtFree[entry.itemID] = list
+				end
+				list[#list + 1] = { character = entry.character, rank = entry.rank or 0, left = entry.left }
 			end
-			list[#list + 1] = { character = entry.character, rank = entry.rank or 0, left = entry.left }
 		end
 	end
 	local function assignPosted(character, itemID, rank, qty, unit, postAt)
@@ -762,7 +793,8 @@ function Ledger.Analyze(db, skipProcesses)
 				qty = qty - amount
 			end
 		end
-		if qty <= 0 or not hasWritten[itemID] then return end
+		local wlist = qty > 0 and writtenByItem[itemID] or nil
+		if not wlist then return end
 		-- Don't reclaim written-off crafts when unsold purchased items cover the post.
 		for _, entry in ipairs(boughtFree[itemID] or {}) do
 			if qty <= 0 then break end
@@ -774,8 +806,9 @@ function Ledger.Analyze(db, skipProcesses)
 		end
 		if qty <= 0 then return end
 		-- A live auction posted at or after a write-off proves those crafted items still exist.
-		for _, craft in ipairs(list) do
+		for index = firstWritten(wlist), #wlist do
 			if qty <= 0 then break end
+			local craft = wlist[index]
 			if craft.written > 0 and craft.character == character and (rank == 0 or craft.rank == rank)
 				and (not postAt or not craft.writtenAt or postAt >= craft.writtenAt) then
 				local amount = math.min(craft.written, qty)
@@ -1739,6 +1772,273 @@ local function kindStarted(started)
 	return kindOf({ kind = "order", orderType = order and order.orderType })
 end
 
+---------------------------------------------------------------------------
+-- O(1) incremental owned-cost state helpers (avoids full Ledger rebuilds)
+---------------------------------------------------------------------------
+
+local function ocAdjustTotals(state, itemID, rank, dCost, dQty)
+	if not (state and itemID and dQty ~= 0) then return end
+	rank = rank or 0
+	local key = format("%d:%d", itemID, rank)
+	local bucket = state.byKey[key]
+	if not bucket and dQty > 0 then
+		bucket = { cost = 0, qty = 0 }
+		state.byKey[key] = bucket
+	end
+	if bucket then
+		bucket.qty = bucket.qty + dQty
+		bucket.cost = bucket.cost + dCost
+		if bucket.qty <= 0 then
+			state.byKey[key] = nil
+		elseif bucket.cost < 0 then
+			bucket.cost = 0
+		end
+	end
+	local agg = state.byItem[itemID]
+	if not agg and dQty > 0 then
+		agg = { cost = 0, qty = 0 }
+		state.byItem[itemID] = agg
+	end
+	if agg then
+		agg.qty = agg.qty + dQty
+		agg.cost = agg.cost + dCost
+		if agg.qty <= 0 then
+			state.byItem[itemID] = nil
+		elseif agg.cost < 0 then
+			agg.cost = 0
+		end
+	end
+end
+
+local function ocFirstBatch(list)
+	local first = list.first or 1
+	while list[first] and list[first].left <= 0 and list[first].written <= 0 do
+		first = first + 1
+	end
+	list.first = first
+	return first
+end
+
+function OC.addBatch(state, itemID, t, character, rank, qty, cost, noCost)
+	if not (state and itemID and (qty or 0) > 0) then return end
+	rank = rank or 0
+	local c = noCost and 0 or math.max(cost or 0, 0)
+	local list = state.batches[itemID]
+	if not list then
+		list = { first = 1 }
+		state.batches[itemID] = list
+	end
+	list[#list + 1] = {
+		t = t or 0,
+		character = character,
+		itemID = itemID,
+		rank = rank,
+		qty = qty,
+		left = qty,
+		written = 0,
+		unitCost = noCost and 0 or (c / qty),
+		noCost = noCost or nil,
+	}
+	if not noCost then ocAdjustTotals(state, itemID, rank, c, qty) end
+end
+
+local function ocTakePass(state, list, start, t, rank, qty, character, toWritten)
+	local r = rank or 0
+	for i = start, #list do
+		if qty <= 0 then break end
+		local b = list[i]
+		if b.t > t then break end
+		if b.left > 0 and (r == 0 or b.rank == r) and (not character or b.character == character) then
+			local amount = math.min(b.left, qty)
+			b.left = b.left - amount
+			qty = qty - amount
+			if not b.noCost then ocAdjustTotals(state, b.itemID, b.rank, -(b.unitCost * amount), -amount) end
+			if toWritten then
+				if b.written == 0 then
+					state.writtenItems[b.itemID] = (state.writtenItems[b.itemID] or 0) + 1
+				end
+				b.written = b.written + amount
+				b.writtenAt = math.max(b.writtenAt or 0, t)
+			end
+		end
+	end
+	return qty
+end
+
+local function ocConsumeList(state, list, t, rank, qty, character, charOnly, toWritten, allowReclaim, reclaimCutoff)
+	if not (state and list and (qty or 0) > 0) then return qty or 0 end
+	local start = ocFirstBatch(list)
+	if character then
+		qty = ocTakePass(state, list, start, t, rank, qty, character, toWritten)
+	end
+	if not charOnly and qty > 0 then
+		qty = ocTakePass(state, list, start, t, rank, qty, nil, toWritten)
+	end
+	if allowReclaim and qty > 0 and character then
+		local r = rank or 0
+		local checkAt = reclaimCutoff or t
+		for i = start, #list do
+			if qty <= 0 then break end
+			local b = list[i]
+			if b.t > t then break end
+			if b.written > 0 and b.character == character and (r == 0 or b.rank == r)
+				and (not b.writtenAt or checkAt >= b.writtenAt) then
+				local amount = math.min(b.written, qty)
+				b.written = b.written - amount
+				if b.written == 0 then
+					local rem = (state.writtenItems[b.itemID] or 1) - 1
+					state.writtenItems[b.itemID] = rem > 0 and rem or nil
+				end
+				qty = qty - amount
+			end
+		end
+	end
+	ocFirstBatch(list)
+	return qty
+end
+
+function OC.consume(state, itemID, t, rank, qty, character, charOnly, toWritten, allowReclaim, reclaimCutoff)
+	if not (state and itemID) then return qty or 0 end
+	local list = state.batches[itemID]
+	if not list then return qty or 0 end
+	return ocConsumeList(state, list, t, rank, qty, character, charOnly, toWritten, allowReclaim, reclaimCutoff)
+end
+
+function OC.trackPost(state, post)
+	if not (state and post and post.itemID) then return end
+	if post.name then
+		local list = state.postsByName[post.name]
+		if not list then
+			list = {}
+			state.postsByName[post.name] = list
+		end
+		list[#list + 1] = post
+	end
+	local byItem = state.postsByItem[post.itemID]
+	if not byItem then
+		byItem = { maxHours = MAX_POST_HOURS }
+		state.postsByItem[post.itemID] = byItem
+	end
+	local h = post.hours or MAX_POST_HOURS
+	if h > byItem.maxHours then byItem.maxHours = h end
+	byItem[#byItem + 1] = post
+end
+
+function OC.pullPost(state, itemID, t, character, qty, unit)
+	if not (state and itemID and (qty or 0) > 0) then return end
+	local itemPosts = state.postsByItem[itemID]
+	if not itemPosts then return end
+	local minPostT = t - ((itemPosts.maxHours or MAX_POST_HOURS) * 3600 + CRAFT_SLACK)
+	for i = #itemPosts, 1, -1 do
+		if qty <= 0 then break end
+		local post = itemPosts[i]
+		if post.t < minPostT then break end
+		if post.t <= t and t <= post.t + (post.hours or MAX_POST_HOURS) * 3600 + CRAFT_SLACK
+			and post.character == character and math.abs(post.unit - unit) <= PRICE_SLACK
+			and post.left > post.pulled then
+			local amount = math.min(post.left - post.pulled, qty)
+			post.pulled = post.pulled + amount
+			qty = qty - amount
+		end
+	end
+end
+
+function OC.reclaimPosted(state, character, itemID, rank, liveQty, postAt)
+	if not (state and character and itemID and (liveQty or 0) > 0) then return end
+	if not state.writtenItems[itemID] then return end
+	local list = state.batches[itemID]
+	if not list then return end
+	local r = rank or 0
+	local start = ocFirstBatch(list)
+	local avail = 0
+	for i = start, #list do
+		local b = list[i]
+		if b.left > 0 and b.character == character and (r == 0 or b.rank == r) then
+			avail = avail + b.left
+		end
+	end
+	local excess = liveQty - avail
+	if excess <= 0 then return end
+	for i = start, #list do
+		if excess <= 0 then break end
+		local b = list[i]
+		if b.written > 0 and b.character == character and (r == 0 or b.rank == r)
+			and (not postAt or not b.writtenAt or postAt >= b.writtenAt) then
+			local amount = math.min(b.written, excess)
+			b.written = b.written - amount
+			if b.written == 0 then
+				local rem = (state.writtenItems[b.itemID] or 1) - 1
+				state.writtenItems[b.itemID] = rem > 0 and rem or nil
+			end
+			b.left = b.left + amount
+			if not b.noCost then ocAdjustTotals(state, b.itemID, b.rank, b.unitCost * amount, amount) end
+			excess = excess - amount
+		end
+	end
+end
+
+function OC.consumeSale(state, saleT, character, saleName, qty, unit)
+	if not (state and saleName and (qty or 0) > 0) then return end
+	local post = findPost(state.postsByName, { t = saleT, character = character, name = saleName, unit = unit })
+	local itemID, rank
+	if post then
+		post.left = math.max(post.left - qty, post.pulled)
+		itemID, rank = post.itemID, post.rank
+	end
+	local by = saleT + CRAFT_SLACK
+	if itemID then
+		OC.consume(state, itemID, by, rank, qty, character, false, false, state.writtenItems[itemID] ~= nil, saleT)
+		return
+	end
+	local ids = craftedNameToItems[saleName]
+	if not ids or #ids == 0 then return end
+	if #ids == 1 then
+		local id = ids[1]
+		OC.consume(state, id, by, rank, qty, character, false, false, state.writtenItems[id] ~= nil, saleT)
+		return
+	end
+	local merged, anyWritten = {}, false
+	for _, id in ipairs(ids) do
+		local list = state.batches[id]
+		if list then
+			if state.writtenItems[id] then anyWritten = true end
+			for i = ocFirstBatch(list), #list do
+				local b = list[i]
+				if b.left > 0 or b.written > 0 then merged[#merged + 1] = b end
+			end
+		end
+	end
+	if #merged > 0 then
+		sortByTime(merged)
+		ocConsumeList(state, merged, by, rank, qty, character, false, false, anyWritten, saleT)
+		for _, id in ipairs(ids) do
+			if state.batches[id] then ocFirstBatch(state.batches[id]) end
+		end
+	end
+end
+
+function OC.peekCost(itemID)
+	local state = not OC.dirty and OC.state or nil
+	local list = state and itemID and state.batches[itemID]
+	if not list then return nil end
+	for i = ocFirstBatch(list), #list do
+		local b = list[i]
+		if b.left > 0 then
+			return b.unitCost, b.noCost or false
+		end
+	end
+end
+
+-- Applies an O(1) mutation to OC.state if warm, or queues it onto an in-flight
+-- background build if that day was already snapshotted. Never triggers a rebuild.
+function OC.mutate(recDay, fn)
+	if OC.state and not OC.dirty then
+		fn(OC.state)
+	elseif OC.job and (not OC.job.hasDay[recDay] or recDay <= OC.job.lastUnpackedDay) then
+		OC.job.deferredOps[#OC.job.deferredOps + 1] = fn
+	end
+end
+
 -- A craft that just finished: the game's result, the model on screen and what
 -- Results worked out. With the panel hidden or on another recipe there's no model:
 -- no forecast and no materials cost, and `started` says what's known of the craft.
@@ -1774,11 +2074,14 @@ function Ledger.RecordCraft(data, model, result, started)
 	end
 
 	local rank = rankOf(link, data.craftingQuality)
-	local meIdx = indexOf(me())
+	local meKey = me()
+	local meIdx = indexOf(meKey)
+	local costWhole = whole(cost)
+	local noCost = model == nil
 	appendRaw("crafts", t, meIdx, indexOf(profession and profession.professionName), recipeID, itemID or 0,
-		rank, qty, kind, whole(unit), whole(cost),
+		rank, qty, kind, whole(unit), costWhole,
 		whole(model and ns.Model.Shown(model)), whole(actual), whole(model and model.total), whole(result and result.bonus),
-		model and 0 or 1)
+		noCost and 1 or 0)
 
 	-- Your own crafts used as materials aren't waiting to sell. Fall back to the
 	-- recipe schematic when crafted with the panel closed so intermediate mats
@@ -1801,7 +2104,7 @@ function Ledger.RecordCraft(data, model, result, started)
 			end
 		end
 	end
-	local usedAny = false
+	local spentList
 	for _, material in ipairs(usedMats or {}) do
 		if saved.items[material.itemID] then
 			local spent = material.qty - (returned[material.itemID] or 0)
@@ -1810,17 +2113,24 @@ function Ledger.RecordCraft(data, model, result, started)
 			local atCost = ns.Chains and ns.Chains.Cost and ns.Chains.Cost(material.itemID) ~= nil
 			if spent > 0 then
 				appendRaw("used", t, material.itemID, spent, atCost and 1 or 0, meIdx)
-				usedAny = true
+				spentList = spentList or {}
+				spentList[#spentList + 1] = { itemID = material.itemID, qty = spent }
 			end
 		end
 	end
 	costCache = nil
-	if usedAny then
-		markOwnedCostDirty(false)
-	elseif itemID and isSellableKind(kind) and model and qty > 0 then
-		if not addOwnedCostDelta(itemID, rank, whole(cost), qty) then
-			markOwnedCostDirty(false)
-		end
+	local sellable = itemID and isSellableKind(kind) and qty > 0
+	if spentList or sellable then
+		OC.mutate(dayOf(t), function(state)
+			if spentList then
+				for _, entry in ipairs(spentList) do
+					OC.consume(state, entry.itemID, t, nil, entry.qty, meKey, false, false, false)
+				end
+			end
+			if sellable then
+				OC.addBatch(state, itemID, t, meKey, rank, qty, costWhole, noCost)
+			end
+		end)
 	end
 	onChange()
 end
@@ -1835,11 +2145,15 @@ function Ledger.RecordSale(sale)
 		if id then Ledger.RememberSaleItem(sale.name, id) end
 	end
 	local keep = ns.db.ahCut and (1 - ns.AH_CUT) or 1
-	appendRaw("sales", sale.t, indexOf(me()), sale.name, sale.qty, whole(sale.net or sale.money * keep),
-		whole(sale.money / sale.qty))
-	if (sale.name and craftedNames[sale.name]) or ownedCostHasWritten then
+	local meKey = me()
+	local unitWhole = whole(sale.money / sale.qty)
+	appendRaw("sales", sale.t, indexOf(meKey), sale.name, sale.qty, whole(sale.net or sale.money * keep), unitWhole)
+	if sale.name and craftedNames[sale.name] then
 		costCache = nil
-		markOwnedCostDirty(false)
+		local saleT, saleName, saleQty = sale.t, sale.name, sale.qty
+		OC.mutate(dayOf(saleT), function(state)
+			OC.consumeSale(state, saleT, meKey, saleName, saleQty, unitWhole)
+		end)
 	end
 	onChange()
 end
@@ -1849,8 +2163,17 @@ end
 -- "given" or "written". `rank` when it's known which.
 function Ledger.RecordGone(itemID, qty, reason, money, rank)
 	if not (saved and saved.items[itemID]) or (qty or 0) <= 0 then return end
-	if reason == "written" then ownedCostHasWritten = true end
-	append("gone", time(), indexOf(me()), itemID, qty, reason, whole(money), rank or 0)
+	local t = time()
+	local meKey = me()
+	local r = rank or 0
+	appendRaw("gone", t, indexOf(meKey), itemID, qty, reason, whole(money), r)
+	costCache = nil
+	OC.mutate(dayOf(t), function(state)
+		local isWritten = reason == "written"
+		local isVendor = reason == "vendor"
+		OC.consume(state, itemID, t + CRAFT_SLACK, r, qty, meKey, isWritten, isWritten,
+			isVendor and state.writtenItems[itemID] ~= nil, t)
+	end)
 	onChange()
 end
 
@@ -1942,36 +2265,47 @@ function Ledger.RecordProcess(op)
 		table.concat(inParts, ","), table.concat(outParts, ","), op.primaryInputID or 0)
 
 	-- Mark any consumed inputs that were previously crafted as used up.
-	local usedAny = false
+	local meKey = me()
+	local spentInputs
 	for _, inp in ipairs(op.inputs or {}) do
 		if inp.itemID and saved.items[inp.itemID] and (inp.qty or 0) > 0 then
 			appendRaw("used", t, inp.itemID, inp.qty, 0, meIdx)
-			usedAny = true
+			spentInputs = spentInputs or {}
+			spentInputs[#spentInputs + 1] = { itemID = inp.itemID, qty = inp.qty }
 		end
 	end
 
 	-- Record each output stack in `day.crafts` with proportional cost allocation
 	-- so downstream auction sales and craft consumption reconcile cleanly.
 	local totalCost = op.cost or 0
-	local canIncremental = not usedAny and ownedCostCache ~= nil and not ownedCostDirty
-	local addedAny = false
+	local addedOutputs
 	for _, out in ipairs(op.outputs or {}) do
 		if out.itemID and out.itemID > 0 and (out.qty or 0) > 0 then
 			local outVal = out.value or ((out.unit or 0) * out.qty)
 			local share = worth > 0 and (outVal / worth) or (count > 0 and (out.qty / count) or 0)
 			local allocCost = totalCost * share
 			local allocWhole = whole(allocCost)
-			appendRaw("crafts", t, meIdx, profIdx, op.recipeID or 0, out.itemID, out.rank or 0, out.qty, "process",
+			local rank = out.rank or 0
+			appendRaw("crafts", t, meIdx, profIdx, op.recipeID or 0, out.itemID, rank, out.qty, "process",
 				whole(out.unit or 0), allocWhole, 0, whole(outVal - allocCost), "", "", 0)
-			addedAny = true
-			if canIncremental then
-				addOwnedCostDelta(out.itemID, out.rank or 0, allocWhole, out.qty)
-			end
+			addedOutputs = addedOutputs or {}
+			addedOutputs[#addedOutputs + 1] = { itemID = out.itemID, rank = rank, qty = out.qty, cost = allocWhole }
 		end
 	end
 	costCache = nil
-	if usedAny or (addedAny and not canIncremental) then
-		markOwnedCostDirty(false)
+	if spentInputs or addedOutputs then
+		OC.mutate(dayOf(t), function(state)
+			if spentInputs then
+				for _, inp in ipairs(spentInputs) do
+					OC.consume(state, inp.itemID, t, nil, inp.qty, meKey, false, false, false)
+				end
+			end
+			if addedOutputs then
+				for _, out in ipairs(addedOutputs) do
+					OC.addBatch(state, out.itemID, t, meKey, out.rank, out.qty, out.cost, false)
+				end
+			end
+		end)
 	end
 	onChange()
 end
@@ -1984,10 +2318,16 @@ end
 function Ledger.RecordDisenchant(sourceID, loot)
 	if not saved or #loot == 0 then return end
 	local t = time()
-	local character, profession = indexOf(me()), indexOf(enchantingName())
+	local meKey = me()
+	local character, profession = indexOf(meKey), indexOf(enchantingName())
 	local cost, unknown, usedOwn = 0, false, false
 	if sourceID and saved.items[sourceID] then
-		local each, noCost = costToMake(sourceID)
+		local each, noCost
+		if OC.state and not OC.dirty then
+			each, noCost = OC.peekCost(sourceID)
+		else
+			each, noCost = costToMake(sourceID)
+		end
 		if each then
 			cost, unknown, usedOwn = each, noCost, true
 			-- Counted at what it cost to make: the profit is all in what it gave.
@@ -2002,8 +2342,7 @@ function Ledger.RecordDisenchant(sourceID, loot)
 		worth = worth + item.unit * item.qty
 		count = count + item.qty
 	end
-	local canIncremental = not usedOwn and ownedCostCache ~= nil and not ownedCostDirty
-	local addedCosted = false
+	local addedLoot
 	for _, item in ipairs(loot) do
 		local share = worth > 0 and item.unit * item.qty / worth or item.qty / count
 		local itemCost = cost * share
@@ -2013,9 +2352,9 @@ function Ledger.RecordDisenchant(sourceID, loot)
 		-- No forecasts: the panel had nothing to say about it.
 		appendRaw("crafts", t, character, profession, Ledger.DISENCHANT, item.itemID, rank, item.qty, "craft",
 			whole(item.unit), itemCostWhole, 0, whole(item.unit * item.qty - itemCost), "", "", unknown and 1 or 0)
-		if not unknown and (item.qty or 0) > 0 then
-			addedCosted = true
-			if canIncremental then addOwnedCostDelta(item.itemID, rank, itemCostWhole, item.qty) end
+		if (item.qty or 0) > 0 then
+			addedLoot = addedLoot or {}
+			addedLoot[#addedLoot + 1] = { itemID = item.itemID, rank = rank, qty = item.qty, cost = itemCostWhole }
 		end
 		if costCache and item.qty > 0 then
 			local bucket = costCache[item.itemID]
@@ -2029,8 +2368,17 @@ function Ledger.RecordDisenchant(sourceID, loot)
 			}
 		end
 	end
-	if usedOwn or (addedCosted and not canIncremental) then
-		markOwnedCostDirty(false)
+	if usedOwn or addedLoot then
+		OC.mutate(dayOf(t), function(state)
+			if usedOwn then
+				OC.consume(state, sourceID, t, nil, 1, meKey, false, false, false)
+			end
+			if addedLoot then
+				for _, out in ipairs(addedLoot) do
+					OC.addBatch(state, out.itemID, t, meKey, out.rank, out.qty, out.cost, unknown)
+				end
+			end
+		end)
 	end
 	if ns.SessionLog and ns.SessionLog.Record then
 		local srcName = sourceID and (Ledger.ItemName(sourceID) or ("Item #" .. tostring(sourceID))) or nil
@@ -2076,76 +2424,78 @@ function Ledger.CraftedItems()
 	return saved and saved.items or {}
 end
 
-local OWNED_CHUNK_DAYS = 15
+local OWNED_BUDGET_MS = 2.0
+local OWNED_FALLBACK_UNITS = 400
 
-local function buildOwnedCostFromCrafts(crafts)
-	local byKey, byItem = {}, {}
+local function ocNowMs()
+	return debugprofilestop and debugprofilestop() or nil
+end
+
+local function ocOverBudget(deadline, units)
+	if deadline then return ocNowMs() >= deadline end
+	return units >= OWNED_FALLBACK_UNITS
+end
+
+local function ocNewEmptyState()
+	return { byKey = {}, byItem = {}, batches = {}, writtenItems = {}, postsByName = {}, postsByItem = {} }
+end
+
+local function ocCopyRecentPosts(state, posts, now)
+	if not posts then return end
+	for _, post in ipairs(posts) do
+		if post.left > post.pulled and now < post.t + (post.hours or MAX_POST_HOURS) * 3600 + 2 * CRAFT_SLACK then
+			OC.trackPost(state, {
+				t = post.t, character = post.character, itemID = post.itemID, rank = post.rank or 0,
+				qty = post.qty, left = post.left, pulled = post.pulled,
+				unit = post.unit, name = post.name, hours = post.hours,
+			})
+		end
+	end
+end
+
+local function buildOwnedCostState(crafts, posts)
+	local state = ocNewEmptyState()
 	for _, craft in ipairs(crafts or {}) do
-		if craft.itemID and isSellableKind(craft.kind) and not craft.noCost
-			and (craft.left or 0) > 0 and (craft.qty or 0) > 0 then
-			local remainCost = math.max(craft.cost or 0, 0) / craft.qty * craft.left
-			local key = format("%d:%d", craft.itemID, craft.rank or 0)
-			local bucket = byKey[key]
-			if not bucket then
-				bucket = { cost = 0, qty = 0 }
-				byKey[key] = bucket
+		local left = craft.left or 0
+		local written = craft.written or 0
+		if craft.itemID and isSellableKind(craft.kind) and (craft.qty or 0) > 0 and (left > 0 or written > 0) then
+			local rank = craft.rank or 0
+			local unitCost = craft.noCost and 0 or (math.max(craft.cost or 0, 0) / craft.qty)
+			local list = state.batches[craft.itemID]
+			if not list then
+				list = { first = 1 }
+				state.batches[craft.itemID] = list
 			end
-			bucket.cost = bucket.cost + remainCost
-			bucket.qty = bucket.qty + craft.left
-			local agg = byItem[craft.itemID]
-			if not agg then
-				agg = { cost = 0, qty = 0 }
-				byItem[craft.itemID] = agg
+			list[#list + 1] = {
+				t = craft.t or 0, character = craft.character, itemID = craft.itemID, rank = rank,
+				qty = craft.qty, left = left, written = written, writtenAt = craft.writtenAt,
+				unitCost = unitCost, noCost = craft.noCost or nil,
+			}
+			if written > 0 then
+				state.writtenItems[craft.itemID] = (state.writtenItems[craft.itemID] or 0) + 1
 			end
-			agg.cost = agg.cost + remainCost
-			agg.qty = agg.qty + craft.left
+			if left > 0 and not craft.noCost then
+				ocAdjustTotals(state, craft.itemID, rank, unitCost * left, left)
+			end
 		end
 	end
-	ownedCostCache = { byKey = byKey, byItem = byItem }
-	ownedCostDirty = false
-	ownedCostWantRebuild = false
-	return ownedCostCache
+	ocCopyRecentPosts(state, posts, time())
+	OC.state = state
+	OC.dirty = false
+	OC.wantRebuild = false
+	OC.job = nil
+	return state
 end
 
--- Lightweight state for computing still-owned crafted batch averages when no
--- write-offs exist: skips bought, processes, db.live, assignPosted, non-crafted
--- sales/posts, and profit/forecast math.
-local function newOwnedCostJob(records)
-	local items = records.items or {}
-	local nameMap, dupName = {}, false
-	for _, n in pairs(items) do
-		if type(n) == "string" and n ~= "" then
-			if nameMap[n] then dupName = true else nameMap[n] = true end
-		end
-	end
-	return {
-		records = records,
-		names = records.names or {},
-		items = items,
-		nameMap = nameMap,
-		needPosts = ns.QUALITY_CRAFTING == true or dupName,
-		keys = sortedDayKeys(records.days),
-		dayIdx = 1,
-		crafts = {},
-		sales = {},
-		posts = {},
-		used = {},
-		gone = {},
-		pulled = {},
-		craftCharAt = {},
-	}
-end
-
-local function unpackOwnedCostDay(job, day)
-	local names, items, nameMap = job.names, job.items, job.nameMap
-	local crafts, craftCharAt = job.crafts, job.craftCharAt
-	eachLine(day.crafts, function(fields)
+-- Per-field line parsers for the time-sliced owned-cost builder.
+local OC_PARSERS = {
+	crafts = function(job, fields)
 		local t = tonumber(fields[1])
-		local character = names[tonumber(fields[2])]
+		local character = job.names[tonumber(fields[2])]
 		if character then
-			local prev = craftCharAt[t]
-			if prev == nil then craftCharAt[t] = character
-			elseif prev ~= character then craftCharAt[t] = false end
+			local prev = job.craftCharAt[t]
+			if prev == nil then job.craftCharAt[t] = character
+			elseif prev ~= character then job.craftCharAt[t] = false end
 		end
 		local kind = fields[8]
 		local itemID = tonumber(fields[5]) or 0
@@ -2154,179 +2504,613 @@ local function unpackOwnedCostDay(job, day)
 			local cost = tonumber(fields[10]) or 0
 			local noCost = fields[15] == "1" or (fields[15] == nil and recipeID == 0 and cost == 0)
 			local qty = tonumber(fields[7]) or 0
-			crafts[#crafts + 1] = {
+			job.crafts[#job.crafts + 1] = {
 				t = t, character = character, itemID = itemID,
 				rank = tonumber(fields[6]) or 0, qty = qty, left = qty,
+				written = 0, posted = 0,
 				kind = kind, cost = math.max(cost, 0), noCost = noCost or nil,
 			}
 		end
-	end)
-	local sales = job.sales
-	eachLine(day.sales, function(fields)
+	end,
+	sales = function(job, fields)
 		local name = fields[3]
-		if name and nameMap[name] then
-			sales[#sales + 1] = {
-				t = tonumber(fields[1]), character = names[tonumber(fields[2])],
+		if name and job.nameMap[name] then
+			job.sales[#job.sales + 1] = {
+				t = tonumber(fields[1]), character = job.names[tonumber(fields[2])],
 				name = name, qty = tonumber(fields[4]), unit = tonumber(fields[6]),
 			}
 		end
-	end)
-	local used = job.used
-	eachLine(day.used, function(fields)
+	end,
+	used = function(job, fields)
 		local itemID = tonumber(fields[2])
-		if itemID and items[itemID] then
-			used[#used + 1] = {
+		if itemID and job.items[itemID] then
+			job.used[#job.used + 1] = {
 				t = tonumber(fields[1]), itemID = itemID, qty = tonumber(fields[3]),
-				character = fields[5] and names[tonumber(fields[5])] or nil, isUsed = true,
+				character = fields[5] and job.names[tonumber(fields[5])] or nil, isUsed = true,
 			}
 		end
-	end)
-	local gone = job.gone
-	eachLine(day.gone, function(fields)
+	end,
+	gone = function(job, fields)
 		local itemID = tonumber(fields[3])
-		if itemID and items[itemID] then
-			gone[#gone + 1] = {
-				t = tonumber(fields[1]), character = names[tonumber(fields[2])],
+		if itemID and job.items[itemID] then
+			job.gone[#job.gone + 1] = {
+				t = tonumber(fields[1]), character = job.names[tonumber(fields[2])],
 				itemID = itemID, qty = tonumber(fields[4]),
 				reason = fields[5], rank = tonumber(fields[7]) or 0, isGone = true,
 			}
 		end
-	end)
-	if job.needPosts then
-		local posts, pulled = job.posts, job.pulled
-		eachLine(day.posts, function(fields)
-			local itemID = tonumber(fields[3])
-			if itemID and items[itemID] then
-				posts[#posts + 1] = {
-					t = tonumber(fields[1]), character = names[tonumber(fields[2])],
-					itemID = itemID, rank = tonumber(fields[4]) or 0,
-					qty = tonumber(fields[5]), left = tonumber(fields[5]), pulled = 0,
-					unit = tonumber(fields[6]), name = fields[7], hours = tonumber(fields[8]),
-				}
-			end
-		end)
-		eachLine(day.pulled, function(fields)
-			local itemID = tonumber(fields[3])
-			if itemID and items[itemID] then
-				pulled[#pulled + 1] = {
-					t = tonumber(fields[1]), character = names[tonumber(fields[2])],
-					itemID = itemID, qty = tonumber(fields[4]),
-					unit = tonumber(fields[5]) or 0, isPulled = true,
-				}
-			end
-		end)
+	end,
+	posts = function(job, fields)
+		local itemID = tonumber(fields[3])
+		if itemID and job.items[itemID] then
+			job.posts[#job.posts + 1] = {
+				t = tonumber(fields[1]), character = job.names[tonumber(fields[2])],
+				itemID = itemID, rank = tonumber(fields[4]) or 0,
+				qty = tonumber(fields[5]), left = tonumber(fields[5]), pulled = 0, up = 0,
+				unit = tonumber(fields[6]), name = fields[7], hours = tonumber(fields[8]),
+			}
+		end
+	end,
+	pulled = function(job, fields)
+		local itemID = tonumber(fields[3])
+		if itemID and job.items[itemID] then
+			job.pulled[#job.pulled + 1] = {
+				t = tonumber(fields[1]), character = job.names[tonumber(fields[2])],
+				itemID = itemID, qty = tonumber(fields[4]),
+				unit = tonumber(fields[5]) or 0, isPulled = true,
+			}
+		end
+	end,
+	bought = function(job, fields)
+		local itemID = tonumber(fields[3])
+		local name = fields[9]
+		if (itemID and job.items[itemID]) or (name and job.nameMap[name]) then
+			local qty = tonumber(fields[5]) or 0
+			job.bought[#job.bought + 1] = {
+				t = tonumber(fields[1]), character = job.names[tonumber(fields[2])],
+				itemID = itemID, rank = tonumber(fields[4]) or 0,
+				qty = qty, left = qty, name = name,
+			}
+		end
+	end,
+}
+
+local function newOwnedCostJob(records)
+	local items = records.items or {}
+	local nameMap, dupName = {}, false
+	for _, n in pairs(items) do
+		if type(n) == "string" and n ~= "" then
+			if nameMap[n] then dupName = true else nameMap[n] = true end
+		end
+	end
+	local hasWritten = hasWrittenIn(records)
+	local needPosts = hasWritten or ns.QUALITY_CRAFTING == true or dupName
+	local fieldsToRead = { "crafts", "sales", "used", "gone" }
+	if needPosts then
+		fieldsToRead[#fieldsToRead + 1] = "posts"
+		fieldsToRead[#fieldsToRead + 1] = "pulled"
+	end
+	if hasWritten then
+		fieldsToRead[#fieldsToRead + 1] = "bought"
+	end
+	local keys = sortedDayKeys(records.days)
+	local hasDay = {}
+	for _, k in ipairs(keys) do hasDay[k] = true end
+	return {
+		records = records,
+		names = records.names or {},
+		items = items,
+		nameMap = nameMap,
+		hasWritten = hasWritten,
+		needPosts = needPosts,
+		fieldsToRead = fieldsToRead,
+		keys = keys,
+		hasDay = hasDay,
+		lastUnpackedDay = -1,
+		phase = "unpack",
+		dayIdx = 1,
+		curDay = nil,
+		fieldIdx = 1,
+		strPos = 1,
+		scratchParts = {},
+		scratchPrev = 0,
+		sub = 1,
+		cursor = 1,
+		crafts = {},
+		sales = {},
+		posts = {},
+		used = {},
+		gone = {},
+		pulled = {},
+		bought = {},
+		craftCharAt = {},
+		byItem = {},
+		byName = {},
+		postsByName = {},
+		postsByItem = {},
+		boughtByName = {},
+		events = {},
+		writtenByItem = {},
+		writtenByName = {},
+		inWrittenItem = {},
+		inWrittenName = {},
+		deferredOps = {},
+		outState = nil,
+	}
+end
+
+local function jobTrackWritten(job, craft)
+	if craft.itemID and not job.inWrittenItem[craft] then
+		job.inWrittenItem[craft] = true
+		local wl = job.writtenByItem[craft.itemID]
+		if not wl then
+			wl = {}
+			job.writtenByItem[craft.itemID] = wl
+		end
+		wl[#wl + 1] = craft
+	end
+	local itemName = craft.itemID and job.items[craft.itemID]
+	if itemName and not job.inWrittenName[craft] then
+		job.inWrittenName[craft] = true
+		local wn = job.writtenByName[itemName]
+		if not wn then
+			wn = {}
+			job.writtenByName[itemName] = wn
+		end
+		wn[#wn + 1] = craft
 	end
 end
 
-local function finishOwnedCostJob(job)
-	local crafts, sales, used, gone = job.crafts, job.sales, job.used, job.gone
-	local posts, pulled = job.posts, job.pulled
-	sortByTime(crafts)
-	sortByTime(sales)
-	sortByTime(used)
-	sortByTime(gone)
-	local items = job.items
-	local byItem, byName = {}, {}
-	for _, craft in ipairs(crafts) do
-		local list = byItem[craft.itemID]
-		if not list then
-			list = {}
-			byItem[craft.itemID] = list
-		end
-		list[#list + 1] = craft
-		local name = items[craft.itemID]
-		if name then
-			local named = byName[name]
-			if not named then
-				named = {}
-				byName[name] = named
-			end
-			named[#named + 1] = craft
-		end
-	end
-	local postsByName, postsByItem = {}, {}
-	if job.needPosts then
-		sortByTime(posts)
-		sortByTime(pulled)
-		for _, post in ipairs(posts) do
-			if post.name then
-				local list = postsByName[post.name]
-				if not list then
-					list = {}
-					postsByName[post.name] = list
+local function jobFirstWritten(wlist)
+	local first = wlist.first or 1
+	while wlist[first] and wlist[first].written <= 0 do first = first + 1 end
+	wlist.first = first
+	return first
+end
+
+-- Advances `job` by up to one frame budget (2ms when debugprofilestop exists, or
+-- OWNED_FALLBACK_UNITS in headless tests). Returns true when complete.
+local function stepOwnedCostJob(job, useBudget)
+	local startMs = useBudget and ocNowMs() or nil
+	local deadline = startMs and (startMs + OWNED_BUDGET_MS) or nil
+	local units = 0
+
+	while true do
+		local phase = job.phase
+		if phase == "unpack" then
+			while job.dayIdx <= #job.keys do
+				if job.curDay == nil then
+					local dayKey = job.keys[job.dayIdx]
+					job.lastUnpackedDay = dayKey
+					local raw = job.records.days[dayKey]
+					job.curDay = raw and {
+						crafts = raw.crafts, sales = raw.sales, used = raw.used, gone = raw.gone,
+						posts = raw.posts, pulled = raw.pulled, bought = raw.bought,
+					} or false
+					job.fieldIdx = 1
+					job.strPos = 1
 				end
-				list[#list + 1] = post
+				if job.curDay then
+					while job.fieldIdx <= #job.fieldsToRead do
+						local fname = job.fieldsToRead[job.fieldIdx]
+						local text = job.curDay[fname]
+						if text then
+							local len = #text
+							local pos = job.strPos
+							local parts, prev = job.scratchParts, job.scratchPrev
+							local parser = OC_PARSERS[fname]
+							while pos <= len do
+								local nl = text:find("\n", pos, true)
+								local lineEnd = nl and (nl - 1) or len
+								if lineEnd >= pos then
+									prev = splitInto(text:sub(pos, lineEnd), parts, prev)
+									parser(job, parts)
+									units = units + 1
+									if useBudget and units % 128 == 0 and ocOverBudget(deadline, units) then
+										job.strPos = nl and (nl + 1) or (len + 1)
+										job.scratchPrev = prev
+										return false
+									end
+								end
+								pos = nl and (nl + 1) or (len + 1)
+							end
+							job.scratchPrev = prev
+						end
+						job.fieldIdx = job.fieldIdx + 1
+						job.strPos = 1
+					end
+				end
+				job.curDay = nil
+				job.dayIdx = job.dayIdx + 1
+				if useBudget and ocOverBudget(deadline, units) then return false end
 			end
-			local list = postsByItem[post.itemID]
-			if not list then
-				list = {}
-				postsByItem[post.itemID] = list
+			job.phase, job.sub, job.cursor = "index", 1, 1
+
+		elseif phase == "index" then
+			if job.sub == 1 then
+				sortByTime(job.crafts)
+				sortByTime(job.sales)
+				sortByTime(job.used)
+				sortByTime(job.gone)
+				if job.needPosts then
+					sortByTime(job.posts)
+					sortByTime(job.pulled)
+				end
+				if job.hasWritten then sortByTime(job.bought) end
+				job.sub, job.cursor = 2, 1
+				units = units + 100
+				if useBudget and ocOverBudget(deadline, units) then return false end
+			elseif job.sub == 2 then
+				local crafts, items, byItem, byName = job.crafts, job.items, job.byItem, job.byName
+				local n = #crafts
+				while job.cursor <= n do
+					local craft = crafts[job.cursor]
+					local list = byItem[craft.itemID]
+					if not list then
+						list = {}
+						byItem[craft.itemID] = list
+					end
+					list[#list + 1] = craft
+					local name = items[craft.itemID]
+					if name then
+						local named = byName[name]
+						if not named then
+							named = {}
+							byName[name] = named
+						end
+						named[#named + 1] = craft
+					end
+					job.cursor = job.cursor + 1
+					units = units + 1
+					if useBudget and units % 256 == 0 and ocOverBudget(deadline, units) then return false end
+				end
+				job.sub, job.cursor = 3, 1
+			elseif job.sub == 3 then
+				if job.needPosts then
+					local posts, postsByName, postsByItem = job.posts, job.postsByName, job.postsByItem
+					local n = #posts
+					while job.cursor <= n do
+						local post = posts[job.cursor]
+						if post.name then
+							local list = postsByName[post.name]
+							if not list then
+								list = {}
+								postsByName[post.name] = list
+							end
+							list[#list + 1] = post
+						end
+						local list = postsByItem[post.itemID]
+						if not list then
+							list = { maxHours = MAX_POST_HOURS }
+							postsByItem[post.itemID] = list
+						end
+						local h = post.hours or MAX_POST_HOURS
+						if h > list.maxHours then list.maxHours = h end
+						list[#list + 1] = post
+						job.cursor = job.cursor + 1
+						units = units + 1
+						if useBudget and units % 256 == 0 and ocOverBudget(deadline, units) then return false end
+					end
+				end
+				job.sub, job.cursor = 4, 1
+			elseif job.sub == 4 then
+				if job.hasWritten then
+					local bought, boughtByName = job.bought, job.boughtByName
+					local n = #bought
+					while job.cursor <= n do
+						local entry = bought[job.cursor]
+						if entry.name then
+							local list = boughtByName[entry.name]
+							if not list then
+								list = {}
+								boughtByName[entry.name] = list
+							end
+							list[#list + 1] = entry
+						end
+						job.cursor = job.cursor + 1
+						units = units + 1
+						if useBudget and units % 256 == 0 and ocOverBudget(deadline, units) then return false end
+					end
+				end
+				job.sub, job.cursor = 5, 1
+			else
+				local events = job.events
+				for _, e in ipairs(job.sales) do events[#events + 1] = e end
+				for _, e in ipairs(job.used) do events[#events + 1] = e end
+				for _, e in ipairs(job.gone) do events[#events + 1] = e end
+				if job.needPosts then
+					for _, e in ipairs(job.pulled) do events[#events + 1] = e end
+				end
+				sortByTime(events)
+				job.phase, job.cursor = "match", 1
+				units = units + 100
+				if useBudget and ocOverBudget(deadline, units) then return false end
 			end
-			list[#list + 1] = post
-		end
-	end
-	local events = {}
-	for _, e in ipairs(sales) do events[#events + 1] = e end
-	for _, e in ipairs(used) do events[#events + 1] = e end
-	for _, e in ipairs(gone) do events[#events + 1] = e end
-	if job.needPosts then
-		for _, e in ipairs(pulled) do events[#events + 1] = e end
-	end
-	sortByTime(events)
-	local craftCharAt = job.craftCharAt
-	for _, event in ipairs(events) do
-		if event.isUsed then
-			local usedChar = event.character or (craftCharAt[event.t] or nil)
-			fromOldest(byItem[event.itemID], event.t, nil, event.qty, nil, usedChar, false)
-		elseif event.isPulled then
-			local qty = event.qty
-			local itemPosts = postsByItem[event.itemID]
-			if itemPosts then
-				for index = #itemPosts, 1, -1 do
+
+		elseif phase == "match" then
+			local events, n = job.events, #job.events
+			local byItem, byName = job.byItem, job.byName
+			local postsByName, postsByItem = job.postsByName, job.postsByItem
+			local boughtByName, craftCharAt = job.boughtByName, job.craftCharAt
+			local writtenByItem, writtenByName = job.writtenByItem, job.writtenByName
+			while job.cursor <= n do
+				local event = events[job.cursor]
+				if event.isUsed then
+					local usedChar = event.character or (craftCharAt[event.t] or nil)
+					fromOldest(byItem[event.itemID], event.t, nil, event.qty, nil, usedChar, false)
+				elseif event.isPulled then
+					local qty = event.qty
+					local itemPosts = postsByItem[event.itemID]
+					if itemPosts then
+						local seen, pn = itemPosts.seen or 0, #itemPosts
+						while seen < pn and itemPosts[seen + 1].t <= event.t do seen = seen + 1 end
+						itemPosts.seen = seen
+						local minPostT = event.t - ((itemPosts.maxHours or MAX_POST_HOURS) * 3600 + CRAFT_SLACK)
+						for index = seen, 1, -1 do
+							if qty <= 0 then break end
+							local post = itemPosts[index]
+							if post.t < minPostT then break end
+							if event.t <= post.t + (post.hours or MAX_POST_HOURS) * 3600 + CRAFT_SLACK
+								and post.character == event.character
+								and math.abs(post.unit - event.unit) <= PRICE_SLACK and post.left > post.pulled then
+								local amount = math.min(post.left - post.pulled, qty)
+								post.pulled = post.pulled + amount
+								qty = qty - amount
+							end
+						end
+					end
+				elseif event.isGone then
+					local isWritten = event.reason == "written"
+					local charOnly = isWritten and event.character ~= nil
+					local takeFn = isWritten and function(craft, amount)
+						craft.written = craft.written + amount
+						craft.writtenAt = math.max(craft.writtenAt or 0, event.t)
+						jobTrackWritten(job, craft)
+					end or nil
+					local unplaced = fromOldest(byItem[event.itemID], event.t + CRAFT_SLACK, event.rank, event.qty, takeFn, event.character, charOnly)
+					local wlist = unplaced > 0 and event.reason == "vendor" and event.character and writtenByItem[event.itemID] or nil
+					if wlist then
+						for index = jobFirstWritten(wlist), #wlist do
+							if unplaced <= 0 then break end
+							local craft = wlist[index]
+							if craft.written > 0 and craft.t <= event.t + CRAFT_SLACK and craft.character == event.character
+								and (event.rank == 0 or craft.rank == event.rank)
+								and (not craft.writtenAt or event.t >= craft.writtenAt) then
+								local amount = math.min(craft.written, unplaced)
+								craft.written = craft.written - amount
+								unplaced = unplaced - amount
+							end
+						end
+					end
+				else
+					local list, rank = byName[event.name], nil
+					local post
+					if job.needPosts then
+						post = findPost(postsByName, event)
+						if post then
+							post.left = math.max(post.left - event.qty, post.pulled)
+							list, rank = byItem[post.itemID] or list, post.rank
+						end
+					end
+					local by = event.t + CRAFT_SLACK
+					local unplaced = fromOldest(list, by, rank, event.qty, nil, event.character, false)
+					if unplaced > 0 and job.hasWritten then
+						unplaced = fromOldest(boughtByName[event.name], by, rank, unplaced, nil, event.character, false)
+					end
+					local wlist = unplaced > 0 and event.character
+						and ((post and writtenByItem[post.itemID]) or writtenByName[event.name]) or nil
+					if wlist then
+						for index = jobFirstWritten(wlist), #wlist do
+							if unplaced <= 0 then break end
+							local craft = wlist[index]
+							if craft.written > 0 and craft.t <= by and craft.character == event.character
+								and (not rank or rank == 0 or craft.rank == rank)
+								and (not craft.writtenAt or event.t >= craft.writtenAt) then
+								local amount = math.min(craft.written, unplaced)
+								craft.written = craft.written - amount
+								unplaced = unplaced - amount
+							end
+						end
+					end
+				end
+				job.cursor = job.cursor + 1
+				units = units + 1
+				if useBudget and units % 128 == 0 and ocOverBudget(deadline, units) then return false end
+			end
+			if next(writtenByItem) ~= nil then
+				job.phase, job.sub, job.cursor = "reclaim", 1, 1
+			else
+				job.phase, job.cursor = "finalize", 1
+				job.outState = ocNewEmptyState()
+			end
+
+		elseif phase == "reclaim" then
+			local now = time()
+			local byItem, writtenByItem = job.byItem, job.writtenByItem
+			if not job.boughtFree then
+				local boughtFree = {}
+				for _, entry in ipairs(job.bought) do
+					if entry.left > 0 and entry.character and entry.itemID and writtenByItem[entry.itemID] then
+						local list = boughtFree[entry.itemID]
+						if not list then
+							list = {}
+							boughtFree[entry.itemID] = list
+						end
+						list[#list + 1] = { character = entry.character, rank = entry.rank or 0, left = entry.left }
+					end
+				end
+				job.boughtFree = boughtFree
+			end
+			local function reclaimAssign(character, itemID, rank, qty, postAt)
+				if qty <= 0 or not writtenByItem[itemID] then return end
+				local list = byItem[itemID]
+				if not list then return end
+				for index = firstLeft(list), #list do
 					if qty <= 0 then break end
-					local post = itemPosts[index]
-					if post.t <= event.t
-						and event.t <= post.t + (post.hours or MAX_POST_HOURS) * 3600 + CRAFT_SLACK
-						and post.character == event.character
-						and math.abs(post.unit - event.unit) <= PRICE_SLACK and post.left > post.pulled then
-						local amount = math.min(post.left - post.pulled, qty)
-						post.pulled = post.pulled + amount
+					local craft = list[index]
+					local free = craft.left - craft.posted
+					if free > 0 and craft.character == character and (rank == 0 or craft.rank == rank) then
+						local amount = math.min(free, qty)
+						craft.posted = craft.posted + amount
+						qty = qty - amount
+					end
+				end
+				if qty <= 0 then return end
+				for _, entry in ipairs(job.boughtFree[itemID] or {}) do
+					if qty <= 0 then break end
+					if entry.left > 0 and entry.character == character and (rank == 0 or entry.rank == rank) then
+						local take = math.min(entry.left, qty)
+						entry.left = entry.left - take
+						qty = qty - take
+					end
+				end
+				if qty <= 0 then return end
+				local wlist = writtenByItem[itemID]
+				for index = jobFirstWritten(wlist), #wlist do
+					if qty <= 0 then break end
+					local craft = wlist[index]
+					if craft.written > 0 and craft.character == character and (rank == 0 or craft.rank == rank)
+						and (not postAt or not craft.writtenAt or postAt >= craft.writtenAt) then
+						local amount = math.min(craft.written, qty)
+						craft.written = craft.written - amount
+						craft.left = craft.left + amount
+						craft.posted = craft.posted + amount
 						qty = qty - amount
 					end
 				end
 			end
-		elseif event.isGone then
-			fromOldest(byItem[event.itemID], event.t + CRAFT_SLACK, event.rank, event.qty, nil, event.character, false)
-		else
-			local list, rank = byName[event.name], nil
-			if job.needPosts then
-				local post = findPost(postsByName, event)
-				if post then
-					post.left = math.max(post.left - event.qty, post.pulled)
-					list, rank = byItem[post.itemID] or list, post.rank
+			if job.sub == 1 then
+				local posts, liveSnaps = job.posts, job.records.live
+				local n = #posts
+				while job.cursor <= n do
+					local post = posts[job.cursor]
+					if now < post.t + (post.hours or MAX_POST_HOURS) * 3600 then
+						local up = math.max(post.left - post.pulled, 0)
+						if up > 0 and writtenByItem[post.itemID] then
+							local snap = liveSnaps and liveSnaps[post.character]
+							if not snap or post.t > snap.at then
+								reclaimAssign(post.character, post.itemID, post.rank, up, post.t)
+							end
+						end
+					end
+					job.cursor = job.cursor + 1
+					units = units + 1
+					if useBudget and units % 256 == 0 and ocOverBudget(deadline, units) then return false end
+				end
+				job.sub = 2
+			end
+			local numSales = #job.sales
+			for character, snap in pairs(job.records.live or {}) do
+				local live, liveByName = {}, {}
+				for _, entry in ipairs(snap.list or {}) do
+					if (entry.qty or 0) > 0 and writtenByItem[entry.itemID]
+						and (not entry.expiresAt or now < entry.expiresAt) then
+						local copy = {
+							itemID = entry.itemID, rank = entry.rank or 0,
+							qty = entry.qty, unit = entry.unit or 0, sold = entry.sold,
+						}
+						live[#live + 1] = copy
+						local itemName = job.items[entry.itemID]
+						if itemName then
+							local bucket = liveByName[itemName]
+							if not bucket then
+								bucket = {}
+								liveByName[itemName] = bucket
+							end
+							bucket[#bucket + 1] = copy
+						end
+					end
+				end
+				if #live > 0 and numSales > 0 then
+					local snapAt = snap.at or 0
+					local minCutoff = snapAt - 300
+					local startSale = numSales + 1
+					for i = numSales, 1, -1 do
+						if job.sales[i].t < minCutoff then break end
+						startSale = i
+					end
+					for i = startSale, numSales do
+						local sale = job.sales[i]
+						if sale.character == character then
+							local entries = sale.name and liveByName[sale.name]
+							if entries then
+								local rem = sale.qty
+								for _, entry in ipairs(entries) do
+									if rem <= 0 then break end
+									local cutoff = entry.sold and minCutoff or (snapAt + 300)
+									local priceMatch = entry.sold or math.abs(entry.unit - sale.unit) <= PRICE_SLACK
+									if entry.qty > 0 and sale.t >= cutoff and priceMatch then
+										local take = math.min(entry.qty, rem)
+										entry.qty = entry.qty - take
+										rem = rem - take
+									end
+								end
+							end
+						end
+					end
+				end
+				for _, entry in ipairs(live) do
+					if entry.qty > 0 then
+						reclaimAssign(character, entry.itemID, entry.rank, entry.qty, snap.at)
+					end
 				end
 			end
-			fromOldest(list, event.t + CRAFT_SLACK, rank, event.qty, nil, event.character, false)
+			job.phase, job.cursor = "finalize", 1
+			job.outState = ocNewEmptyState()
+			if useBudget and ocOverBudget(deadline, units) then return false end
+
+		else -- "finalize"
+			local state = job.outState or ocNewEmptyState()
+			job.outState = state
+			local crafts, n = job.crafts, #job.crafts
+			while job.cursor <= n do
+				local craft = crafts[job.cursor]
+				local left = craft.left or 0
+				local written = craft.written or 0
+				if (craft.qty or 0) > 0 and (left > 0 or written > 0) then
+					local rank = craft.rank or 0
+					local unitCost = craft.noCost and 0 or (math.max(craft.cost or 0, 0) / craft.qty)
+					local list = state.batches[craft.itemID]
+					if not list then
+						list = { first = 1 }
+						state.batches[craft.itemID] = list
+					end
+					list[#list + 1] = {
+						t = craft.t or 0, character = craft.character, itemID = craft.itemID, rank = rank,
+						qty = craft.qty, left = left, written = written, writtenAt = craft.writtenAt,
+						unitCost = unitCost, noCost = craft.noCost or nil,
+					}
+					if written > 0 then
+						state.writtenItems[craft.itemID] = (state.writtenItems[craft.itemID] or 0) + 1
+					end
+					if left > 0 and not craft.noCost then
+						ocAdjustTotals(state, craft.itemID, rank, unitCost * left, left)
+					end
+				end
+				job.cursor = job.cursor + 1
+				units = units + 1
+				if useBudget and units % 256 == 0 and ocOverBudget(deadline, units) then return false end
+			end
+			ocCopyRecentPosts(state, job.posts, time())
+			OC.state = state
+			OC.dirty = false
+			OC.wantRebuild = false
+			OC.job = nil
+			for _, fn in ipairs(job.deferredOps) do fn(state) end
+			return true
 		end
 	end
-	return buildOwnedCostFromCrafts(crafts)
 end
 
-local function ensureOwnedCostCache()
-	if not ownedCostDirty and ownedCostCache then return ownedCostCache end
+local function ensureOwnedCostState()
+	if not OC.dirty and OC.state then return OC.state end
 	local records = demo or saved
 	if not (records and records.days and next(records.days) ~= nil) then
-		return buildOwnedCostFromCrafts(nil)
-	end
-	ownedCostHasWritten = hasWrittenIn(records)
-	if ownedCostHasWritten then
-		return buildOwnedCostFromCrafts(Ledger.Analyze(records, true))
+		return buildOwnedCostState(nil, nil)
 	end
 	local job = newOwnedCostJob(records)
-	for _, dayKey in ipairs(job.keys) do
-		unpackOwnedCostDay(job, records.days[dayKey])
-	end
-	return finishOwnedCostJob(job)
+	stepOwnedCostJob(job, false)
+	return OC.state
 end
 
 scheduleOwnedCostRebuild = function(delay)
@@ -2335,56 +3119,40 @@ scheduleOwnedCostRebuild = function(delay)
 	if not (records and records.days and next(records.days) ~= nil) then return end
 	if not demo and ns.db and ns.db.tipOwnedCraftCost == false then return end
 	if InCombatLockdown and InCombatLockdown() then
-		ownedCostWantRebuild = true
+		OC.wantRebuild = true
 		return
 	end
+	-- Never interrupt an in-progress time-sliced build.
+	if OC.job then return end
 	delay = delay or 0.5
-	if ownedCostScheduledDelay ~= nil and ownedCostScheduledDelay <= delay then return end
-	ownedCostScheduledDelay = delay
-	ownedCostTimerGen = ownedCostTimerGen + 1
-	local gen = ownedCostTimerGen
+	if OC.scheduledDelay ~= nil and OC.scheduledDelay <= delay then return end
+	OC.scheduledDelay = delay
+	OC.timerGen = OC.timerGen + 1
+	local gen = OC.timerGen
 	C_Timer.After(delay, function()
-		if gen ~= ownedCostTimerGen then return end
-		ownedCostScheduledDelay = nil
-		if not ownedCostDirty then return end
+		if gen ~= OC.timerGen then return end
+		OC.scheduledDelay = nil
+		if not OC.dirty then return end
 		if InCombatLockdown and InCombatLockdown() then
-			ownedCostWantRebuild = true
+			OC.wantRebuild = true
 			return
 		end
 		local active = demo or saved
 		if not (active and active.days and next(active.days) ~= nil) then
-			buildOwnedCostFromCrafts(nil)
-			return
-		end
-		ownedCostHasWritten = hasWrittenIn(active)
-		if ownedCostHasWritten then
-			buildOwnedCostFromCrafts(Ledger.Analyze(active, true))
+			buildOwnedCostState(nil, nil)
 			return
 		end
 		local job = newOwnedCostJob(active)
-		if #job.keys <= OWNED_CHUNK_DAYS then
-			for _, dayKey in ipairs(job.keys) do
-				unpackOwnedCostDay(job, active.days[dayKey])
-			end
-			finishOwnedCostJob(job)
-			return
-		end
+		OC.job = job
 		local function step()
-			if gen ~= ownedCostTimerGen or not ownedCostDirty then return end
+			if gen ~= OC.timerGen or not OC.dirty or OC.job ~= job then return end
 			if InCombatLockdown and InCombatLockdown() then
-				ownedCostWantRebuild = true
+				OC.job = nil
+				OC.wantRebuild = true
 				return
 			end
-			local stop = math.min(job.dayIdx + OWNED_CHUNK_DAYS - 1, #job.keys)
-			for i = job.dayIdx, stop do
-				local day = active.days[job.keys[i]]
-				if day then unpackOwnedCostDay(job, day) end
-			end
-			job.dayIdx = stop + 1
-			if job.dayIdx <= #job.keys then
+			if not stepOwnedCostJob(job, true) then
 				C_Timer.After(0, step)
-			else
-				finishOwnedCostJob(job)
 			end
 		end
 		step()
@@ -2402,21 +3170,23 @@ function Ledger.OwnedUnitCost(itemID, linkOrRank, deferBuild)
 	if not (records and records.items and records.items[itemID]) then return nil end
 	local rank = type(linkOrRank) == "number" and linkOrRank
 		or (type(linkOrRank) == "string" and rankOf(linkOrRank, 0) or 0)
-	local cache
-	if not ownedCostDirty and ownedCostCache then
-		cache = ownedCostCache
+	local state
+	if not OC.dirty and OC.state then
+		state = OC.state
 	elseif InCombatLockdown and InCombatLockdown() then
-		ownedCostWantRebuild = true
-		cache = ownedCostCache
+		OC.wantRebuild = true
+		state = OC.state
 	elseif deferBuild and C_Timer and C_Timer.After then
-		scheduleOwnedCostRebuild(0)
-		cache = ownedCostCache
+		if not OC.job and OC.scheduledDelay == nil then
+			scheduleOwnedCostRebuild(0)
+		end
+		state = OC.state
 	else
-		cache = ensureOwnedCostCache()
+		state = ensureOwnedCostState()
 	end
-	if not cache then return nil end
-	local entry = cache.byKey[format("%d:%d", itemID, rank)]
-	if not entry and rank == 0 then entry = cache.byItem[itemID] end
+	if not state then return nil end
+	local entry = state.byKey[format("%d:%d", itemID, rank)]
+	if not entry and rank == 0 then entry = state.byItem[itemID] end
 	if not (entry and entry.qty > 0) then return nil end
 	return entry.cost / entry.qty, entry.qty
 end
@@ -2520,7 +3290,6 @@ function Ledger.RestoreWritten(list, defaultCharacter)
 		end
 	end
 	if changed then
-		ownedCostHasWritten = hasWrittenIn(demo or saved)
 		invalidateCaches(false)
 		onChange()
 	end
@@ -2532,15 +3301,24 @@ function Ledger.WriteOff(list, defaultCharacter)
 	if demo or not saved then return end
 	local t = time()
 	local fallback = defaultCharacter or me()
-	local wrote = false
+	local writtenOps
 	for _, entry in ipairs(list) do
 		if entry.qty > 0 and saved.items[entry.itemID] then
-			ownedCostHasWritten = true
-			appendRaw("gone", t, indexOf(entry.character or fallback), entry.itemID, entry.qty, "written", 0, entry.rank or 0)
-			wrote = true
+			local who = entry.character or fallback
+			local r = entry.rank or 0
+			appendRaw("gone", t, indexOf(who), entry.itemID, entry.qty, "written", 0, r)
+			writtenOps = writtenOps or {}
+			writtenOps[#writtenOps + 1] = { itemID = entry.itemID, qty = entry.qty, rank = r, character = who }
 		end
 	end
-	if wrote then invalidateCaches(false) end
+	if writtenOps then
+		costCache = nil
+		OC.mutate(dayOf(t), function(state)
+			for _, op in ipairs(writtenOps) do
+				OC.consume(state, op.itemID, t + CRAFT_SLACK, op.rank, op.qty, op.character, true, true, false)
+			end
+		end)
+	end
 	onChange()
 end
 
@@ -2563,7 +3341,6 @@ function Ledger.TakeBack(itemID, rank, character)
 			day.gone = #kept > 0 and table.concat(kept) or nil
 		end
 	end
-	ownedCostHasWritten = hasWrittenIn(demo or saved)
 	invalidateCaches(false)
 	onChange()
 end
@@ -2720,16 +3497,42 @@ local function readOwnAuctions()
 			if info.auctionID and not saved.seenAuctions[info.auctionID] then
 				saved.seenAuctions[info.auctionID] = expiresAt
 				local hours = math.max(math.ceil(secs / 3600), 1)
-				appendRaw("posts", math.max(now - 60, 0), indexOf(meKey), itemID, rank, qty, unit,
-					nameIn(info.itemLink) or saved.items[itemID], hours)
+				local postT = math.max(now - 60, 0)
+				local postName = nameIn(info.itemLink) or saved.items[itemID]
+				appendRaw("posts", postT, indexOf(meKey), itemID, rank, qty, unit, postName, hours)
+				OC.mutate(dayOf(postT), function(state)
+					OC.trackPost(state, {
+						t = postT, character = meKey, itemID = itemID, rank = rank,
+						qty = qty, left = qty, pulled = 0, unit = unit, name = postName, hours = hours,
+					})
+				end)
 			end
 		end
 	end
 	saved.live[meKey] = { at = now, list = liveList }
 	analyzedCache = nil
-	if ownedCostHasWritten then
-		costCache = nil
-		markOwnedCostDirty(false)
+	if #liveList > 0 then
+		OC.mutate(dayOf(now), function(state)
+			if next(state.writtenItems) == nil then return end
+			local byItemRank
+			for _, entry in ipairs(liveList) do
+				if not entry.sold and state.writtenItems[entry.itemID] and (entry.qty or 0) > 0 then
+					byItemRank = byItemRank or {}
+					local k = format("%d:%d", entry.itemID, entry.rank or 0)
+					local acc = byItemRank[k]
+					if not acc then
+						acc = { itemID = entry.itemID, rank = entry.rank or 0, qty = 0 }
+						byItemRank[k] = acc
+					end
+					acc.qty = acc.qty + entry.qty
+				end
+			end
+			if byItemRank then
+				for _, acc in pairs(byItemRank) do
+					OC.reclaimPosted(state, meKey, acc.itemID, acc.rank, acc.qty, now)
+				end
+			end
+		end)
 	end
 	onChange()
 end
@@ -2770,10 +3573,16 @@ local function onAuctionCreated(auctionID)
 					expiresAt = expiresAt,
 				}
 			end
-			if ownedCostHasWritten then
-				costCache = nil
-				markOwnedCostDirty(false)
-			end
+			local pItemID, pRank, pUnit, pName, pHours = p.itemID, p.rank, p.unit, p.name, p.hours
+			OC.mutate(dayOf(now), function(state)
+				OC.trackPost(state, {
+					t = now, character = meKey, itemID = pItemID, rank = pRank,
+					qty = qty, left = qty, pulled = 0, unit = pUnit, name = pName, hours = pHours,
+				})
+				if state.writtenItems[pItemID] then
+					OC.reclaimPosted(state, meKey, pItemID, pRank, qty, now)
+				end
+			end)
 			onChange()
 		end
 	end
@@ -2807,11 +3616,13 @@ local function recordCancel(auctionID)
 	end
 	if not (saved and auction) then return end
 	ownAuctions[auctionID] = nil
-	appendRaw("pulled", time(), indexOf(me()), auction.itemID, auction.qty, whole(auction.unit))
-	if ownedCostHasWritten then
-		costCache = nil
-		markOwnedCostDirty(false)
-	end
+	local now = time()
+	local meKey = me()
+	local unitWhole = whole(auction.unit)
+	appendRaw("pulled", now, indexOf(meKey), auction.itemID, auction.qty, unitWhole)
+	OC.mutate(dayOf(now), function(state)
+		OC.pullPost(state, auction.itemID, now, meKey, auction.qty, unitWhole)
+	end)
 	onChange()
 end
 
@@ -2820,10 +3631,6 @@ local function recordBought(itemID, link, qty, spent, source)
 	if not (saved and itemID and spent and spent > 0 and (qty or 0) > 0) then return end
 	appendRaw("bought", time(), indexOf(me()), itemID, rankOf(link or itemID), qty, whole(spent),
 		whole(ns.Prices.Buy(itemID)), source, nameIn(link) or C_Item.GetItemNameByID(itemID) or "?")
-	if ownedCostHasWritten and saved.items[itemID] then
-		costCache = nil
-		markOwnedCostDirty(false)
-	end
 	onChange()
 end
 
@@ -3029,6 +3836,7 @@ function Ledger.Clear()
 	saved.names, saved.items, saved.procItems, saved.saleItems, saved.days, saved.months, saved.live, saved.seenAuctions = {}, {}, {}, {}, {}, {}, {}, {}
 	wipe(nameIndex)
 	wipe(craftedNames)
+	wipe(craftedNameToItems)
 	wipe(ownAuctions)
 	invalidateCaches(true)
 	onChange()
@@ -3054,7 +3862,7 @@ function Ledger.Load()
 			analyzedCache.posts, analyzedCache.sales, analyzedCache.processes
 	end
 	local crafts, other, bought, posts, sales, processes = Ledger.Analyze(records)
-	buildOwnedCostFromCrafts(crafts)
+	buildOwnedCostState(crafts, posts)
 	analyzedCache = {
 		records = records, ahCut = ahCut, at = now,
 		crafts = crafts, other = other, bought = bought,
@@ -3128,7 +3936,12 @@ function Ledger.Init()
 	wipe(nameIndex)
 	for index, name in ipairs(saved.names) do nameIndex[name] = index end
 	rebuildCraftedNames(saved)
-	invalidateCaches(true)
+	analyzedCache = nil
+	costCache = nil
+	cancelOwnedCostTimer()
+	OC.state = nil
+	OC.dirty = true
+	OC.wantRebuild = false
 	watchPosts()
 	eventFrame = CreateFrame("Frame")
 	watchPurchases(eventFrame)
@@ -3168,7 +3981,7 @@ function Ledger.Init()
 			end)
 			return
 		elseif event == "PLAYER_REGEN_ENABLED" then
-			if ownedCostWantRebuild and ownedCostDirty then scheduleOwnedCostRebuild(0.5) end
+			if OC.wantRebuild and OC.dirty then scheduleOwnedCostRebuild(0.5) end
 			return
 		elseif event == "AUCTION_HOUSE_CLOSED" then
 			wipe(pendingPosts)

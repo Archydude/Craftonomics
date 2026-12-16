@@ -168,6 +168,7 @@ local function loadBucket(isNeutral)
 		days = days,
 		history = history,
 		checkedAt = b and b.checkedAt or {},
+		scannedAt = b and b.scannedAt or {},
 		unsaved = false,
 	}
 	buckets[kind] = b
@@ -253,6 +254,7 @@ local function redraw()
 	if ns.AllRecipesWindow and ns.AllRecipesWindow.RefreshPrices then ns.AllRecipesWindow.RefreshPrices() end
 	if ns.RecipeProfit then ns.RecipeProfit.Refresh() end
 	ns.ShoppingList.Refresh()
+	if ns.Sell and ns.Sell.Redraw then ns.Sell.Redraw() end
 	if ns.API and ns.API.NotifyPricesChanged then ns.API.NotifyPricesChanged() end
 end
 
@@ -276,6 +278,10 @@ end
 -- itemID when gear item level isn't cached yet or on WoW Forever where browse
 -- results can carry itemLevel 0 for non-scaled gear.
 local function saleLookupKey(b, link, itemID)
+	if type(link) == "string" then
+		local species = tonumber(link:match("battlepet:(%d+)"))
+		if species and b.prices["p" .. species] ~= nil then return "p" .. species end
+	end
 	local key = ns.SavedPrices.SaleKey(link, itemID)
 	if key and b.prices[key] ~= nil then return key end
 	local id = itemID or (type(link) == "string" and tonumber(link:match("item:(%d+)")))
@@ -291,6 +297,18 @@ function PriceScan.Sale(link, itemID)
 	if not b then return end
 	local key = saleLookupKey(b, link, itemID)
 	return key and b.prices[key] or nil
+end
+
+-- Live lowest price observed during this session (from a Craftonomics AH scan or
+-- single-item lookup) on the currently open AH (faction or neutral), and when it
+-- was observed (unix timestamp). Nil when not seen this session.
+function PriceScan.SessionSale(link, itemID)
+	local b = loadBucket(isNeutralAH())
+	if not b then return end
+	local key = saleLookupKey(b, link, itemID)
+	local at = key and b.scannedAt and b.scannedAt[key]
+	local price = at and b.prices[key]
+	if price then return price, at end
 end
 
 -- What a vendor sells one for, in copper, from the vendors you've visited.
@@ -444,6 +462,7 @@ local function note(key, price, listed)
 		if not key:find("@", 1, true) then state.items = state.items + 1 end
 		b.prices[key], b.counts[key], b.days[key] = price, listed, state.today
 	end
+	b.scannedAt[key] = time()
 end
 
 -- Reads one page of the auction house's list, from its line `from` on.
@@ -494,7 +513,7 @@ local function finish(problem)
 		for key, day in pairs(b.days) do
 			if not done.seen[key] then
 				if done.today - day > KEEP_DAYS then
-					b.prices[key], b.counts[key], b.days[key] = nil, nil, nil
+					b.prices[key], b.counts[key], b.days[key], b.scannedAt[key], b.checkedAt[key] = nil, nil, nil, nil, nil
 				else
 					b.counts[key] = 0
 				end
@@ -504,7 +523,11 @@ local function finish(problem)
 		b.save.time, b.save.count = time(), done.items
 	end
 	if done.items > 0 or (not problem and done.neutral) then
-		for key in pairs(done.seen) do recordHistory(b, key, done.today, b.prices[key]) end
+		local finishedAt = time()
+		for key in pairs(done.seen) do
+			b.scannedAt[key] = finishedAt
+			recordHistory(b, key, done.today, b.prices[key])
+		end
 		packBucket(b)
 	end
 	if done.neutral then
@@ -514,6 +537,7 @@ local function finish(problem)
 			ns.Shopping.Say(problem and ns.Color("warning", "Neutral AH price scan: " .. problem)
 				or format("Neutral AH price scan done: %s items (saved separately).", BreakUpLargeNumbers(done.items)))
 		end
+		if ns.Sell and ns.Sell.Redraw then ns.Sell.Redraw() end
 	else
 		lastMessage = problem or format("Scan done: %s items.", BreakUpLargeNumbers(done.items))
 		if done.auto or not problem then
@@ -537,8 +561,8 @@ local function learned(itemKey, rows, allLevels)
 	if not b then return end
 	local now, day, changed = time(), today(), false
 	local function set(key, price, listed)
-		if b.prices[key] ~= price then changed = true end
-		b.prices[key], b.days[key], b.checkedAt[key] = price, day, now
+		if b.prices[key] ~= price or not b.scannedAt[key] then changed = true end
+		b.prices[key], b.days[key], b.checkedAt[key], b.scannedAt[key] = price, day, now, now
 		-- Only the cheapest listings were read, so a higher count from a scan stays.
 		b.counts[key] = math.max(b.counts[key] or 0, listed, 1)
 		recordHistory(b, key, day, price)
@@ -583,7 +607,6 @@ local function learned(itemKey, rows, allLevels)
 	C_Timer.After(CHECKED_WAIT, function()
 		redrawDue = false
 		redraw()
-		if ns.Sell and ns.Sell.Redraw then ns.Sell.Redraw() end
 	end)
 end
 Search.onListings = learned

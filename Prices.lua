@@ -177,6 +177,7 @@ local function refreshFromAuctionator()
 	if ns.AllRecipesWindow and ns.AllRecipesWindow.RefreshPrices then ns.AllRecipesWindow.RefreshPrices() end
 	if ns.RecipeProfit and ns.RecipeProfit.Refresh then ns.RecipeProfit.Refresh() end
 	if ns.ShoppingList and ns.ShoppingList.Refresh then ns.ShoppingList.Refresh() end
+	if ns.Sell and ns.Sell.Redraw then ns.Sell.Redraw() end
 	if ns.API and ns.API.NotifyPricesChanged then ns.API.NotifyPricesChanged() end
 end
 
@@ -582,6 +583,39 @@ end
 -- What a crafted item sells for, in copper (see Prices.SaleFrom).
 function Prices.Sale(link, itemID)
 	return (Prices.SaleFrom(link, itemID))
+end
+
+-- Price shown for each item in Craftonomics' Sell tab. Prefers a live price
+-- seen on the auction house during this session (from Craftonomics' scan or a
+-- live item lookup, or a newer Auctionator scan/lookup at a faction AH) so
+-- running a Craftonomics AH scan immediately updates every row on the Sell tab;
+-- falls back to Prices.Sale otherwise.
+function Prices.SellTabPrice(link, itemID)
+	local isNeutral = ns.AuctionSearch and ns.AuctionSearch.IsNeutral and ns.AuctionSearch.IsNeutral() or false
+	local ownPrice, ownAt
+	if ns.PriceScan and ns.PriceScan.SessionSale then
+		ownPrice, ownAt = ns.PriceScan.SessionSale(link, itemID)
+	end
+	if isNeutral then
+		if ownPrice then return ownPrice end
+		return Prices.Sale(link, itemID)
+	end
+	if ownAt then
+		local api = Auctionator and Auctionator.API and Auctionator.API.v1
+		if api then
+			local id = itemID or (type(link) == "string" and tonumber(link:match("item:(%d+)")))
+			local seenAt = id and auctionatorSeenAt[tostring(id)] or nil
+			local scanAt = auctionatorScanned()
+			local auctAt = (seenAt and scanAt) and math.max(seenAt, scanAt) or (seenAt or scanAt)
+			if auctAt and auctAt > ownAt then
+				local value = auctionatorValue(api.GetAuctionPriceByItemLink, link)
+					or (id and auctionatorValue(api.GetAuctionPriceByItemID, id))
+				if value then return value end
+			end
+		end
+	end
+	if ownPrice then return ownPrice end
+	return Prices.Sale(link, itemID)
 end
 
 -- What disenchanting an item gives on average, in copper, and whose number it

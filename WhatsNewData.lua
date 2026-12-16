@@ -2,10 +2,14 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "6.0.2",
+	version = "6.0.3",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "6.0.3",
+			"|cffffd100Fixed freezes while listing, selling, or crafting with |cffffd100Your Craft Cost|r tooltips enabled:|r your owned average craft cost now updates live as you craft, process, disenchant, post, cancel, or sell items without rebuilding your Ledger history — even if you have written off old stock — and initial loading at login is spread across tiny frame slices so gameplay stays smooth. Opening the Ledger window is also faster for large histories with many cancellations or write-offs.",
+			"|cffffd100Sell tab refreshes automatically after a Craftonomics AH scan:|r completing a Craftonomics scan (faction or Neutral AH) now immediately updates every item's price in the |cffffd100Sell|r tab list and Price sort instead of waiting until you click each item individually.",
+		},
 		{ "6.0.2",
 			"|cffffd100Much faster Ledger opening & zero-lag |cffffd100Your Craft Cost|r tooltips:|r",
 			"\t|cffffd100Your Craft Cost tooltip:|r buying materials, posting or cancelling auctions, and selling non-crafted items no longer trigger background refreshes; crafting updates your owned average cost immediately without rebuilding history; and when a full refresh is needed, it skips unrelated history and spreads large Ledgers cleanly across frames so tooltips stay smooth even for heavy crafters.",
@@ -53,9 +57,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		{ "5.45.0",
 			"|cffffd100Opt-in Disenchant profit & recommendations (|cffffd100Use disenchant value as sale price|r, off by default):|r disenchanting is now opt-in under |cffffd100Options → Craftonomics → Prices|r and directly inside the profession window's |cffffd100Filter|r menu and |cffffd100My crafts → Filter|r menu (so players without an enchanter aren't shown Disenchant recommendations by default). When opted in and disenchanting pays more on average than the auction house (after fees) or a vendor, Craftonomics now uses the real |cffffd100Disenchant profit|r (with no AH fees or deposits) everywhere it shows the purple Disenchant icon — on the crafting panel (|cffffd100Sale proceeds (disenchant)|r), profession recipe list, |cffffd100My crafts|r, |cffffd100All recipes|r, and tooltips. When off, Disenchant value stays informational under |cffffd100Market details|r only.",
 			"|cffffd100Multi-select |cffffd100Sell to|r checkboxes:|r converted the |cffffd100Sell to|r filter to checkboxes (|cffffd100Auction House|r, |cffffd100Vendor|r, and |cffffd100Disenchant|r when opted in) across Blizzard's profession window |cffffd100Filter|r menu, |cffffd100My crafts → Filter|r, and |cffffd100All recipes → Filters|r (inline checkboxes) so you can combine any disposal methods at once; |cffffd100Disenchant|r stays hidden while opted out and auto-clears if disabled.",
-		},
-		{ "5.44.1",
-			"|cffffd100Fixed |cffffd100Format.lua:16|r nil arithmetic Lua error in Best crafts, All recipes, and crafting panel tooltips:|r hovering a vendor-priced craft with no auction house price (or a Bind on Pickup item) no longer passes a |cffffd100nil|r |cffffd100ahNet|r value into |cffffd100Format.Money|r — tooltips now omit |cffffd100AH after fees|r when unpriced and note |cffffd100Bind on Pickup (not auctionable)|r for BoP crafts.",
 		},
 	},
 })

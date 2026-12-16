@@ -567,10 +567,15 @@ local function hasRates()
 	return ns.Prices.HasSaleRate()
 end
 
+local function sellPriceOf(entry)
+	if ns.Prices.SellTabPrice then return ns.Prices.SellTabPrice(entry.link, entry.itemID) end
+	return ns.Prices.Sale(entry.link, entry.itemID)
+end
+
 -- What a line is sorted by, for each column but the name. Your price addon may
 -- have no price or no sale rate for an item (nil).
 C.SORT_VALUES = {
-	price = function(entry) return ns.Prices.Sale(entry.link, entry.itemID) end,
+	price = sellPriceOf,
 	rate = function(entry) return ns.Prices.SaleRate(entry.link) end,
 	amount = function(entry) return entry.count end,
 }
@@ -858,8 +863,8 @@ local function drawBag(row, data)
 		row.icon:SetDesaturated(data.hidden == true)
 		row.icon:SetAlpha(data.hidden and 0.6 or 1)
 		local count = BreakUpLargeNumbers(entry.count)
-		-- What one sells for, from your price addon: the same price the picked item shows below.
-		local price = ns.Prices.Sale(entry.link, entry.itemID)
+		-- What one sells for right now (prefers this session's AH scan/lookup, else your price addon).
+		local price = sellPriceOf(entry)
 		if data.hidden then
 			row.text:SetText(Color("muted", bagName(entry, true)))
 			row.count:SetText(Color("muted", count))
