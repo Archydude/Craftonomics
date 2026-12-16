@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "6.0.6",
+	version = "6.0.7",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "6.0.7",
+			"|cffffd100Fixed multi-item crafts double-counting when crossing a bag stack cap:|r when a single craft produces multiple items (such as 2–4x bombs, bars, or Retail Multicraft procs) and splits across two bag slots, Craftonomics now merges the split results into one craft instead of counting two separate casts, charging material costs twice, or decrementing the Craft Queue twice.",
+		},
 		{ "6.0.6",
 			"|cffffd100Fixed Craft Queue live price scans with |cffffd100Cheapest way|r / |cffffd100Craft myself|r chains (WoW Forever):|r |cffffd100Scan prices|r now scans and prices the underlying raw materials you actually buy for crafted intermediates instead of comparing the auction buyout price of finished intermediates against your crafted baseline cost, keeping live queue profit and |cffffd100Shop for queue|r buy costs accurate.",
 			"|cffffd100Clearer live price tooltips in Craft Queue:|r both the top |cffffd100Live:|r summary tooltip and per-recipe row tooltips now list a |cffffd100Live material impact|r breakdown whenever scanned material prices differ from baseline, showing exactly which materials moved or crossed price tiers.",
@@ -56,10 +59,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 			"\t|cffffd100Bait-listing & supply-shortage visibility:|r the top-right summary switches to |cffffd100Live:|r (or |cffffd100Live (!):|r when the auction house doesn't have enough units listed) with a hover tooltip comparing live vs. baseline cost and profit; per-recipe tooltips and the |cffffd100Shop for queue|r tooltip highlight affected materials and actual missing buy cost.",
 			"\t|cffffd100Persists until logout:|r scanned queue prices stay active after you leave the auction house so you can check them at the crafting table, and can be refreshed anytime at the AH (|cffffd100Rescan|r) or cleared by right-clicking the |cffffd100Live|r summary.",
 			"|cffffd100Cleaner Craft Queue rows:|r removed the inline |cffffd100Track|r button from each row to give recipe names more room (|cffffd100Track recipe|r remains available in the row's right-click menu).",
-		},
-		{ "5.45.3",
-			"|cffffd100Fixed embedded Auction House tab polish:|r kept the Auction House NPC portrait and frame border cleanly above Craftonomics' embedded tabs, and made Blizzard's underlying selected tab fade cleanly behind a height-matched unselected tab so only the active Craftonomics tab appears highlighted.",
-			"|cffffd100Behind-the-scenes cleanup:|r consolidated shared window, scroll list, sort arrow, money formatting, icon, and bag helpers and removed unused code with no changes to your settings or behavior.",
 		},
 	},
 })

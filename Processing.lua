@@ -382,6 +382,36 @@ local function finalizeProcessOperation(cast, packets)
 	if ns.Patron and ns.Patron.QueueRedraw then ns.Patron.QueueRedraw(true) end
 end
 
+-- Combines multiple packets from the same operationID that represent the same
+-- crafted item/rank split across bag stack boundaries (e.g., 1 topping off a
+-- stack + 1 starting a new stack) into one regular craft payload.
+local function mergeRegularPackets(packets)
+	local base
+	local qty, multicraft = 0, 0
+	local returned
+	for _, p in ipairs(packets or {}) do
+		if not p.firstCraftReward then
+			if not base then
+				base = {}
+				for k, v in pairs(p) do base[k] = v end
+			end
+			qty = qty + (p.quantity or 0)
+			multicraft = multicraft + (p.multicraft or 0)
+			if p.resourcesReturned and #p.resourcesReturned > 0 then
+				returned = returned or {}
+				for _, r in ipairs(p.resourcesReturned) do
+					returned[#returned + 1] = r
+				end
+			end
+		end
+	end
+	if not base then return packets and packets[1] or nil end
+	base.quantity = qty
+	base.multicraft = multicraft
+	if returned then base.resourcesReturned = returned end
+	return base
+end
+
 local function flushOp(opKey)
 	local bucket = pendingOps[opKey]
 	if not bucket or bucket.flushed then return end
@@ -390,12 +420,9 @@ local function flushOp(opKey)
 
 	local packets = bucket.packets
 	local cast = bucket.cast
-	local nonFirstCount, distinctOutputs = 0, {}
-	local primaryPacket
+	local distinctOutputs = {}
 	for _, p in ipairs(packets) do
 		if not p.firstCraftReward then
-			nonFirstCount = nonFirstCount + 1
-			if not primaryPacket then primaryPacket = p end
 			if p.itemID and p.itemID > 0 then
 				local r = rankOf(p.hyperlink, p.craftingQuality)
 				distinctOutputs[p.itemID .. ":" .. r] = true
@@ -405,24 +432,22 @@ local function flushOp(opKey)
 	local uniqueCount = 0
 	for _ in pairs(distinctOutputs) do uniqueCount = uniqueCount + 1 end
 
-	local isMultiOutput = (uniqueCount > 1) or (nonFirstCount > 1)
+	local isMultiOutput = uniqueCount > 1
 	if isMultiOutput and cast and cast.recipeID and cast.recipeID > 0 then
 		multiOutputRecipes[cast.recipeID] = true
 	end
 
 	-- Route as processing when this is a Salvage/processing recipe (and not a
 	-- crafting order), OR when a single operationID emitted multiple distinct
-	-- output stacks (e.g. Thaumaturgy or multi-rank Shattering).
+	-- output items/ranks (e.g. Thaumaturgy or multi-rank Shattering).
 	local asProcess = ns.QUALITY_CRAFTING and cast and not cast.orderID
 		and (cast.isProcessing or isMultiOutput)
 
 	if asProcess then
 		finalizeProcessOperation(cast, packets)
 	elseif onRegularCraft then
-		-- Standard single-output craft or crafting order: forward primary packet
-		-- (merging any resourcesReturned from sibling packets if needed).
-		local target = primaryPacket or packets[1]
-		if target then onRegularCraft(target, cast) end
+		local merged = mergeRegularPackets(packets)
+		if merged then onRegularCraft(merged, cast) end
 	end
 end
 

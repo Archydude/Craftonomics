@@ -67,17 +67,20 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-6.0.6.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-6.0.7.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 6.0.6
+Craftonomics 6.0.7
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+6.0.7
+- **Fixed multi-item crafts double-counting when crossing a bag stack cap:** when a single craft produces multiple items (such as 2–4x bombs, bars, or Retail Multicraft procs) and splits across two bag slots, Craftonomics now merges the split results into one craft instead of counting two separate casts, charging material costs twice, or decrementing the Craft Queue twice.
+
 6.0.6
 - **Fixed Craft Queue live price scans with `Cheapest way` / `Craft myself` chains (WoW Forever):** **Scan prices** now scans and prices the underlying raw materials you actually buy for crafted intermediates instead of comparing the auction buyout price of finished intermediates against your crafted baseline cost, keeping live queue profit and **Shop for queue** buy costs accurate.
 - **Clearer live price tooltips in Craft Queue:** both the top `Live:` summary tooltip and per-recipe row tooltips now list a **Live material impact** breakdown whenever scanned material prices differ from baseline, showing exactly which materials moved or crossed price tiers.

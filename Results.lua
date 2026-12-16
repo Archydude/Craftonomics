@@ -343,8 +343,20 @@ end
 -- known (a recraft names no recipe).
 local started
 local initialized = false
+-- Buffers a single craft's split-stack TRADE_SKILL_ITEM_CRAFTED_RESULT burst
+-- (e.g. when crafting 2-4x Big Bronze Bomb tops off a bag stack and starts a new
+-- stack, causing WoW to emit two back-to-back result events for one cast).
+local SPLIT_FLUSH_DELAY = 0.05
+local SPLIT_MERGE_WINDOW = 0.10
+local SUCCEEDED_FRESH = 0.25
+local pendingSplit
+local lastSucceeded
+local flushPendingSplit
 
 local function noteStart(recipeID, repeatCount, orderID, kind, itemTarget, craftingReagents)
+	if pendingSplit and pendingSplit.recipeID and pendingSplit.recipeID ~= recipeID then
+		flushPendingSplit()
+	end
 	local current = ns.Panel and ns.Panel.current
 	local snap = current and current.recipeID == recipeID and (not orderID or current.key == orderID) and current or nil
 	local total = math.max(math.floor(tonumber(repeatCount) or 1), 1)
@@ -373,11 +385,13 @@ local function watchStarts()
 		noteStart(recipeID, numCasts, nil, "salvage", itemTarget, craftingReagents)
 	end)
 	watch("RecraftRecipe", function()
+		flushPendingSplit()
 		started = nil
 		if ns.Processing and ns.Processing.ClearActive then ns.Processing.ClearActive() end
 		if ns.Panel and ns.Panel.CraftStopped then ns.Panel.CraftStopped() end
 	end)
 	watch("RecraftRecipeForOrder", function()
+		flushPendingSplit()
 		started = nil
 		if ns.Processing and ns.Processing.ClearActive then ns.Processing.ClearActive() end
 		if ns.Panel and ns.Panel.CraftStopped then ns.Panel.CraftStopped() end
@@ -520,11 +534,122 @@ local function handleRegularCraft(data, cast)
 	celebrate(result)
 end
 
+local function copyCraftData(data)
+	local copy = {}
+	for k, v in pairs(data) do copy[k] = v end
+	if data.resourcesReturned then
+		local list = {}
+		for i, r in ipairs(data.resourcesReturned) do list[i] = r end
+		copy.resourcesReturned = list
+	end
+	return copy
+end
+
+local function recipeYieldsMultiple(recipeID)
+	if not (recipeID and recipeID > 0 and C_TradeSkillUI and C_TradeSkillUI.GetRecipeSchematic) then
+		return false
+	end
+	local ok, schem = pcall(C_TradeSkillUI.GetRecipeSchematic, recipeID, false)
+	return ok and schem ~= nil and (schem.quantityMax or schem.quantityMin or 1) > 1
+end
+
+local function packetItemID(data)
+	if data.itemID and data.itemID > 0 then return data.itemID end
+	if data.hyperlink and data.hyperlink ~= "" and C_Item and C_Item.GetItemInfoInstant then
+		return C_Item.GetItemInfoInstant(data.hyperlink)
+	end
+end
+
+local function shouldCoalesce(data, recipeID, now)
+	if data.isEnchant or data.firstCraftReward then return false end
+	if started and started.orderID then return false end
+	if not packetItemID(data) then return false end
+	if type(data.operationID) == "number" and data.operationID > 0 then return true end
+	if (data.multicraft or 0) > 0 or data.bonusCraft then return true end
+	if recipeYieldsMultiple(recipeID) then return true end
+	if lastSucceeded and (now - lastSucceeded.at) <= SUCCEEDED_FRESH
+		and (not recipeID or not lastSucceeded.spellID or lastSucceeded.spellID == recipeID) then
+		return true
+	end
+	return false
+end
+
+local function canMergeSplit(bucket, data, itemID, recipeID, now)
+	if data.isEnchant or data.firstCraftReward then return false end
+	if not (itemID and itemID == bucket.itemID) then return false end
+	if (data.craftingQuality or 0) ~= bucket.rank then return false end
+	if recipeID and bucket.recipeID and recipeID ~= bucket.recipeID then return false end
+	local opID = type(data.operationID) == "number" and data.operationID > 0 and data.operationID or nil
+	if opID and bucket.opID and opID == bucket.opID then return true end
+	if (now - bucket.lastAt) > SPLIT_MERGE_WINDOW then return false end
+	if bucket.hadCast and lastSucceeded and lastSucceeded.guid ~= bucket.castGUID then return false end
+	return true
+end
+
+flushPendingSplit = function()
+	local bucket = pendingSplit
+	if not bucket then return end
+	pendingSplit = nil
+	handleRegularCraft(bucket.data, nil)
+end
+
 local function onCraftResult(data)
 	if not data then return end
 	if ns.Processing and ns.Processing.OnCraftResult and ns.Processing.OnCraftResult(data) then
 		return
 	end
+	local now = GetTime and GetTime() or 0
+	local itemID = packetItemID(data)
+	local recipeID = data.recipeID or (started and started.recipeID) or nil
+
+	if pendingSplit then
+		if canMergeSplit(pendingSplit, data, itemID, recipeID, now) then
+			local dst = pendingSplit.data
+			dst.quantity = (dst.quantity or 0) + (data.quantity or 0)
+			dst.multicraft = (dst.multicraft or 0) + (data.multicraft or 0)
+			if data.resourcesReturned and #data.resourcesReturned > 0 then
+				dst.resourcesReturned = dst.resourcesReturned or {}
+				for _, r in ipairs(data.resourcesReturned) do
+					dst.resourcesReturned[#dst.resourcesReturned + 1] = r
+				end
+			end
+			pendingSplit.lastAt = now
+			local token = pendingSplit.token + 1
+			pendingSplit.token = token
+			local bucket = pendingSplit
+			C_Timer.After(SPLIT_FLUSH_DELAY, function()
+				if pendingSplit == bucket and bucket.token == token then
+					flushPendingSplit()
+				end
+			end)
+			return
+		end
+		flushPendingSplit()
+	end
+
+	if shouldCoalesce(data, recipeID, now) then
+		local freshCast = lastSucceeded and (now - lastSucceeded.at) <= SUCCEEDED_FRESH
+			and (not recipeID or not lastSucceeded.spellID or lastSucceeded.spellID == recipeID)
+		local bucket = {
+			data = copyCraftData(data),
+			itemID = itemID,
+			rank = data.craftingQuality or 0,
+			recipeID = recipeID,
+			opID = type(data.operationID) == "number" and data.operationID > 0 and data.operationID or nil,
+			castGUID = freshCast and lastSucceeded.guid or nil,
+			hadCast = freshCast and true or false,
+			lastAt = now,
+			token = 1,
+		}
+		pendingSplit = bucket
+		C_Timer.After(SPLIT_FLUSH_DELAY, function()
+			if pendingSplit == bucket and bucket.token == 1 then
+				flushPendingSplit()
+			end
+		end)
+		return
+	end
+
 	handleRegularCraft(data, nil)
 end
 
@@ -555,17 +680,42 @@ function Results.Init()
 	watchStarts()
 	local events = CreateFrame("Frame")
 	events:RegisterEvent("TRADE_SKILL_ITEM_CRAFTED_RESULT")
+	events:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
 	events:RegisterEvent("UNIT_SPELLCAST_INTERRUPTED")
 	events:RegisterEvent("UNIT_SPELLCAST_FAILED")
+	events:RegisterEvent("PLAYER_LOGOUT")
 	events:SetScript("OnEvent", function(_, event, ...)
 		if event == "TRADE_SKILL_ITEM_CRAFTED_RESULT" then
 			onCraftResult(...)
 			return
 		end
-		local unit, _, spellID = ...
-		if unit == "player" and started and started.remaining and started.remaining > 0
+		if event == "PLAYER_LOGOUT" then
+			flushPendingSplit()
+			if ns.Processing and ns.Processing.FlushAll then ns.Processing.FlushAll() end
+			return
+		end
+		local unit, castGUID, spellID = ...
+		if issecretvalue and (issecretvalue(unit) or issecretvalue(castGUID) or issecretvalue(spellID)) then
+			return
+		end
+		if unit ~= "player" then return end
+		if event == "UNIT_SPELLCAST_SUCCEEDED" then
+			local now = GetTime and GetTime() or 0
+			lastSucceeded = { spellID = spellID, guid = castGUID, at = now }
+			if pendingSplit and (not pendingSplit.recipeID or not spellID or pendingSplit.recipeID == spellID) then
+				if pendingSplit.hadCast and castGUID ~= pendingSplit.castGUID then
+					flushPendingSplit()
+				elseif not pendingSplit.hadCast then
+					pendingSplit.castGUID = castGUID
+					pendingSplit.hadCast = true
+				end
+			end
+			return
+		end
+		if started and started.remaining and started.remaining > 0
 			and (not spellID or spellID == started.recipeID) then
 			started.remaining = 0
+			flushPendingSplit()
 			if ns.Processing and ns.Processing.FlushAll then ns.Processing.FlushAll() end
 			if ns.Panel and ns.Panel.CraftStopped then ns.Panel.CraftStopped(started.recipeID) end
 		end
