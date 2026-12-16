@@ -62,20 +62,24 @@ local function rankOf(link, craftingQuality)
 end
 
 local function netSaleUnit(link, itemID)
-	if not (itemID and ns.Prices) then return 0, false end
-	local gross = ns.Prices.Sale and ns.Prices.Sale(link or ("item:" .. itemID), itemID) or nil
+	if not (itemID and ns.Prices) then return 0, false, nil end
+	local resolved = link or ("item:" .. itemID)
+	local gross = ns.Prices.Sale and ns.Prices.Sale(resolved, itemID) or nil
 	if ns.Prices.NetProceeds then
-		local net = ns.Prices.NetProceeds(link or ("item:" .. itemID), itemID, gross, 1)
-		if net and net > 0 then return net, true end
+		local net, info = ns.Prices.NetProceeds(resolved, itemID, gross, 1)
+		if net and net > 0 then
+			local sellTo = info and (info.soldToDisenchant and "disenchant" or (info.soldToVendor and "vendor" or "ah")) or "ah"
+			return net, true, sellTo
+		end
 	elseif gross and gross > 0 then
 		local keep = (ns.db and ns.db.ahCut) and (1 - (ns.AH_CUT or 0.05)) or 1
-		return gross * keep, true
+		return gross * keep, true, "ah"
 	end
 	if ns.Prices.VendorSell then
-		local v = ns.Prices.VendorSell(link or ("item:" .. itemID), itemID)
-		if v and v > 0 then return v, true end
+		local v = ns.Prices.VendorSell(resolved, itemID)
+		if v and v > 0 then return v, true, "vendor" end
 	end
-	return 0, false
+	return 0, false, nil
 end
 
 -- Resolves the Salvage target item (itemID, link) from an ItemLocationMixin
@@ -267,7 +271,7 @@ local function finalizeProcessOperation(cast, packets)
 				local key = id .. ":" .. rank
 				local entry = outByKey[key]
 				if not entry then
-					local unit, priced = netSaleUnit(link, id)
+					local unit, priced, sellTo = netSaleUnit(link, id)
 					entry = {
 						itemID = id,
 						link = link or ("item:" .. id),
@@ -276,6 +280,7 @@ local function finalizeProcessOperation(cast, packets)
 						qty = 0,
 						unit = unit,
 						priced = priced,
+						sellTo = sellTo,
 						value = 0,
 						multicraft = 0,
 						bonusCraft = data.bonusCraft or nil,

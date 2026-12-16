@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "6.0.4",
+	version = "6.0.5",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "6.0.5",
+			"|cffffd100Fixed Craft Session Log and session totals pricing Vendor and Disenchant crafts as auctions:|r completed crafts (and disenchant loot) now use the same auction house, vendor sell, disenchant (when opted in), Bind on Pickup, and fee rules as the crafting panel instead of always taking auction price minus 5%. Received items valued at vendor or disenchant show |cffffd100(Vendor)|r / |cffffd100(DE)|r tags and tooltip details, and the Session Log's |cffffd100Output value|r summary reflects the valuation methods in view.",
+		},
 		{ "6.0.4",
 			"|cffffd100Fixed Concentrate material selection under |cffffd100Most gold per point|r:|r when |cffffd100Concentrate|r is checked on the crafting page, Craftonomics now picks the higher-profit concentration material mix over a barely-profitable 0-concentration mix (such as high-rank materials that only turn positive with procs). It also recovers automatically if the game briefly returns no concentration prediction while switching recipes or materials instead of getting stuck on the fallback result.",
 			"|cffffd100More accurate material suggestions and strategy matching:|r",
@@ -56,10 +59,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "5.45.2",
 			"|cffffd100100% Sale rate display & sorting for Vendor and Disenchant crafts:|r recipes recommended for |cffffd100Vendor|r or |cffffd100Disenchant|r now display and sort as |cffffd100100%|r in the |cffffd100Sale rate|r column of |cffffd100My crafts|r and |cffffd100All recipes|r (plus |cffffd100100% (Vendor)|r / |cffffd100100% (Disenchant)|r in |cffffd100All recipes|r tooltips and consistent |cffffd100100%|r matching in the profession recipe list's Sale Rate filter), instead of showing their low auction house sale rate.",
-		},
-		{ "5.45.1",
-			"|cffffd100Fixed remaining |cffffd100ADDON_ACTION_FORBIDDEN|r (|cffffd100UseContainerItem|r) taint from embedded Auction House tabs:|r removed the last remaining mutations on Blizzard's |cffffd100AuctionHouseFrame|r (|cffffd100AuctionHouseFrame:SetTitle()|r, |cffffd100UpdateTitle()|r, and |cffffd100PanelTemplates_SelectTab|r/|cffffd100DeselectTab|r on |cffffd100AuctionHouseFrame.Tabs|r). Embedded Craftonomics tabs now render their own title strip overlay over |cffffd100TitleContainer|r and a matching deselected tab overlay over Blizzard's active tab so only the active Craftonomics tab appears selected while leaving |cffffd100AuctionHouseFrame|r completely untouched and taint-free.",
-			"|cffffd100Fixed Blizzard Sell bleed-through and bag right-click handling on embedded tabs:|r |cffffd100overlayFrameLevel|r now recursively scans all nested children of Blizzard's AH subframes (including |cffffd100CommoditiesSellFrame.ItemDisplay|r and |cffffd100PostButton|r) so Blizzard's Sell widgets never poke through |cffffd100Craftonomics - Sell|r, and right-clicking an item in your bags from any AH tab (including Blizzard's |cffffd100Buy|r / |cffffd100Sell|r / |cffffd100Auctions|r tabs) now opens |cffffd100Craftonomics - Sell|r directly with that item selected.",
 		},
 	},
 })

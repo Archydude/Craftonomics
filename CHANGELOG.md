@@ -1,5 +1,8 @@
 # Changelog
 
+## 6.0.5
+- **Fixed Craft Session Log and session totals pricing Vendor and Disenchant crafts as auctions:** completed crafts (and disenchant loot) now use the same auction house, vendor sell, disenchant (when opted in), Bind on Pickup, and fee rules as the crafting panel instead of always taking auction price minus 5%. Received items valued at vendor or disenchant show `(Vendor)` / `(DE)` tags and tooltip details, and the Session Log's **Output value** summary reflects the valuation methods in view.
+
 ## 6.0.4
 - **Fixed Concentrate material selection under `Most gold per point`:** when **Concentrate** is checked on the crafting page, Craftonomics now picks the higher-profit concentration material mix over a barely-profitable 0-concentration mix (such as high-rank materials that only turn positive with procs). It also recovers automatically if the game briefly returns no concentration prediction while switching recipes or materials instead of getting stuck on the fallback result.
 - **More accurate material suggestions and strategy matching:**

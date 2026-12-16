@@ -2062,7 +2062,12 @@ function Ledger.RecordCraft(data, model, result, started)
 	local unit = result and result.unit
 	if not unit and link and kind == "craft" then
 		local price = ns.Prices.Sale(link, itemID)
-		unit = price and (ns.db.ahCut and price * (1 - ns.AH_CUT) or price)
+		if ns.Prices.NetProceeds then
+			local net = ns.Prices.NetProceeds(link, itemID, price, qty)
+			if net and net > 0 then unit = net / qty end
+		elseif price then
+			unit = ns.db.ahCut and price * (1 - ns.AH_CUT) or price
+		end
 	end
 	local cost = model and (model.realCost or 0) - (result and result.savedValue or 0) or 0
 	local actual = result and result.actual or 0
@@ -2338,7 +2343,16 @@ function Ledger.RecordDisenchant(sourceID, loot)
 	local worth, count = 0, 0
 	for _, item in ipairs(loot) do
 		local price = ns.Prices.Sale(item.link, item.itemID)
-		item.unit = price and price * keep or 0
+		if ns.Prices.NetProceeds then
+			local itemQty = math.max(item.qty or 1, 1)
+			local net, info = ns.Prices.NetProceeds(item.link or ("item:" .. item.itemID), item.itemID, price, itemQty)
+			item.unit = (net and net > 0) and (net / itemQty) or 0
+			item.sellTo = (net and net > 0) and info
+				and (info.soldToDisenchant and "disenchant" or (info.soldToVendor and "vendor" or "ah")) or nil
+		else
+			item.unit = price and price * keep or 0
+			item.sellTo = price and "ah" or nil
+		end
 		worth = worth + item.unit * item.qty
 		count = count + item.qty
 	end
@@ -2399,6 +2413,7 @@ function Ledger.RecordDisenchant(sourceID, loot)
 				qty = item.qty,
 				unit = item.unit,
 				value = item.unit * item.qty,
+				sellTo = item.sellTo,
 			}
 		end
 		ns.SessionLog.Record({

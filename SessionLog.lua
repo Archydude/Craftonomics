@@ -119,6 +119,7 @@ local function copyList(list, isOutput)
 					qty = entry.qty,
 					unit = entry.unit or 0,
 					value = entry.value or ((entry.unit or 0) * entry.qty),
+					sellTo = entry.sellTo,
 					multicraft = entry.multicraft or 0,
 				}
 			else
@@ -223,12 +224,20 @@ function SessionLog.Record(op)
 		mIn.cost = mIn.cost + inp.cost
 	end
 
+	local function mergeSellTo(current, incoming)
+		if not incoming then return current end
+		if not current then return incoming end
+		return current == incoming and current or "mixed"
+	end
+
 	for _, out in ipairs(outputs) do
 		local oKey = format("%d:%d", out.itemID, out.rank or 0)
 		local gOut = group.outputs[oKey]
 		if not gOut then
-			gOut = { itemID = out.itemID, rank = out.rank or 0, name = out.name, qty = 0, value = 0 }
+			gOut = { itemID = out.itemID, rank = out.rank or 0, name = out.name, qty = 0, value = 0, sellTo = out.sellTo }
 			group.outputs[oKey] = gOut
+		else
+			gOut.sellTo = mergeSellTo(gOut.sellTo, out.sellTo)
 		end
 		gOut.qty = gOut.qty + out.qty
 		gOut.value = gOut.value + out.value
@@ -236,8 +245,10 @@ function SessionLog.Record(op)
 
 		local mOut = s.materialsOut[oKey]
 		if not mOut then
-			mOut = { itemID = out.itemID, rank = out.rank or 0, name = out.name, qty = 0, value = 0 }
+			mOut = { itemID = out.itemID, rank = out.rank or 0, name = out.name, qty = 0, value = 0, sellTo = out.sellTo }
 			s.materialsOut[oKey] = mOut
+		else
+			mOut.sellTo = mergeSellTo(mOut.sellTo, out.sellTo)
 		end
 		mOut.qty = mOut.qty + out.qty
 		mOut.value = mOut.value + out.value
@@ -350,6 +361,7 @@ local function sortedOutputs(map, totalValue)
 			name = itemLabel(entry.itemID, entry.name),
 			qty = qty,
 			value = value,
+			sellTo = entry.sellTo,
 			unit = qty > 0 and (value / qty) or 0,
 			share = (totalValue or 0) > 0 and (value / totalValue) or 0,
 		}
@@ -389,10 +401,20 @@ function SessionLog.Summary(kindFilter, search)
 	local s = SessionLog.Ensure()
 	local q = search and search:lower() or ""
 	local list = {}
-	local totals = { casts = 0, ops = 0, cost = 0, value = 0, profit = 0 }
+	local totals = { casts = 0, ops = 0, cost = 0, value = 0, profit = 0, sellTo = {} }
 	if not s then return list, totals end
 	for _, group in pairs(s.byRecipe) do
 		if matchesEntry(group, kindFilter, q) then
+			local outs = sortedOutputs(group.outputs, group.value)
+			for _, out in ipairs(outs) do
+				if out.sellTo == "vendor" or out.sellTo == "disenchant" or out.sellTo == "ah" then
+					totals.sellTo[out.sellTo] = true
+				elseif out.sellTo == "mixed" then
+					totals.sellTo.mixed = true
+				elseif (out.value or 0) > 0 then
+					totals.sellTo.ah = true
+				end
+			end
 			local row = {
 				key = group.key,
 				kind = group.kind,
@@ -409,7 +431,7 @@ function SessionLog.Summary(kindFilter, search)
 				multicraft = group.multicraft or 0,
 				lastAt = group.lastAt or 0,
 				inputs = sortedInputs(group.inputs),
-				outputs = sortedOutputs(group.outputs, group.value),
+				outputs = outs,
 				returned = sortedReturned(group.returned),
 			}
 			list[#list + 1] = row
@@ -458,8 +480,14 @@ function SessionLog.MaterialTotals(kindFilter, search)
 			local oKey = format("%d:%d", out.itemID, out.rank or 0)
 			local acc = outMap[oKey]
 			if not acc then
-				acc = { itemID = out.itemID, rank = out.rank or 0, name = out.name, qty = 0, value = 0 }
+				acc = { itemID = out.itemID, rank = out.rank or 0, name = out.name, qty = 0, value = 0, sellTo = out.sellTo }
 				outMap[oKey] = acc
+			elseif out.sellTo then
+				if not acc.sellTo then
+					acc.sellTo = out.sellTo
+				elseif acc.sellTo ~= out.sellTo then
+					acc.sellTo = "mixed"
+				end
 			end
 			acc.qty = acc.qty + out.qty
 			acc.value = acc.value + out.value

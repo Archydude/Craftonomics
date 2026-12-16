@@ -119,13 +119,49 @@ local function kindBadge(kind)
 	return color and Color(color, label) or label
 end
 
+local function sellToBadge(sellTo)
+	if sellTo == "vendor" then return Color("muted", " (Vendor)") end
+	if sellTo == "disenchant" then return Color("muted", " (DE)") end
+	return ""
+end
+
+local function sellToLabel(sellTo)
+	if sellTo == "vendor" then return "Vendor sell" end
+	if sellTo == "disenchant" then return "Disenchant value" end
+	if sellTo == "mixed" then return "Mixed (AH / Vendor / DE)" end
+	if ns.db and ns.db.ahCut then
+		return ns.db.subtractExpectedDeposit and "Auction House (after fees)" or "Auction House (after 5% cut)"
+	end
+	return "Auction House"
+end
+
+local function outputValueSubtitle(sellTo)
+	local s = sellTo or {}
+	local hasVendor, hasDE, hasAH = s.vendor == true, s.disenchant == true, s.ah == true
+	if s.mixed then return "AH net, vendor & DE" end
+	if hasVendor and not hasAH and not hasDE then return "vendor sell price" end
+	if hasDE and not hasAH and not hasVendor then return "disenchant value" end
+	if hasVendor or hasDE then
+		local parts = {}
+		if hasAH then parts[#parts + 1] = (ns.db and ns.db.ahCut) and "AH net" or "AH" end
+		if hasVendor then parts[#parts + 1] = "vendor" end
+		if hasDE then parts[#parts + 1] = "DE" end
+		if #parts == 2 then return parts[1] .. " & " .. parts[2] end
+		return parts[1] .. ", " .. parts[2] .. " & " .. parts[3]
+	end
+	if ns.db and ns.db.ahCut then
+		return ns.db.subtractExpectedDeposit and "net after AH fees" or "net after 5% AH cut"
+	end
+	return "at market price"
+end
+
 local function summarizeItems(list, maxShown)
 	if not list or #list == 0 then return Color("muted", "-") end
 	local parts = {}
 	local limit = math.min(#list, maxShown or 2)
 	for i = 1, limit do
 		local entry = list[i]
-		parts[#parts + 1] = format("%sx %s", BreakUpLargeNumbers(entry.qty), itemDisplay(entry))
+		parts[#parts + 1] = format("%sx %s%s", BreakUpLargeNumbers(entry.qty), itemDisplay(entry), sellToBadge(entry.sellTo))
 	end
 	if #list > limit then
 		parts[#parts + 1] = Color("muted", format("+%d more", #list - limit))
@@ -307,7 +343,8 @@ local function addOpTooltip(row, isActivity)
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine("Received", 1, 0.82, 0)
 		for _, out in ipairs(row.outputs) do
-			addPair(format("%sx %s", BreakUpLargeNumbers(out.qty), itemDisplay(out)), Money(out.value or 0))
+			addPair(format("%sx %s%s", BreakUpLargeNumbers(out.qty), itemDisplay(out), sellToBadge(out.sellTo)),
+				Money(out.value or 0))
 		end
 	end
 	if #(row.returned or {}) > 0 then
@@ -345,6 +382,7 @@ local function showRowTooltip(button)
 			addPair("Value saved", Color("simulated", Money(row.value or 0)))
 		else
 			addPair("Total output value", Color("profit", Money(row.value or 0)))
+			if row.sellTo then addPair("Valued at", sellToLabel(row.sellTo)) end
 			if (row.share or 0) > 0 then addPair("Share of value", format("%.0f%%", row.share * 100)) end
 		end
 	elseif tab == "activity" then
@@ -459,9 +497,11 @@ local function drawRow(button, row)
 	elseif row.detail then
 		local tag = row.side == "in" and Color("loss", "Consumed")
 			or (row.side == "ret" and Color("simulated", "Saved") or Color("profit", "Received"))
-		first:SetText(tag .. "   " .. itemDisplay(row))
+		local badge = row.side == "out" and sellToBadge(row.sellTo) or ""
+		first:SetText(tag .. "   " .. itemDisplay(row) .. badge)
 	elseif tab == "materials" then
-		first:SetText(itemDisplay(row))
+		local badge = row.side == "out" and sellToBadge(row.sellTo) or ""
+		first:SetText(itemDisplay(row) .. badge)
 	else
 		first:SetText(row.name or "Operation")
 	end
@@ -549,6 +589,7 @@ local function withExpandedSummary(groups)
 					qty = out.qty,
 					unit = out.unit,
 					value = out.value,
+					sellTo = out.sellTo,
 					share = out.share,
 				}
 			end
@@ -583,7 +624,7 @@ function SessionLogWindow.Render()
 	setTile(2, "Input cost", totals.cost > 0 and Color("loss", Money(totals.cost)) or Color("muted", "-"),
 		"consumed materials")
 	setTile(3, "Output value", totals.value > 0 and Color("profit", Money(totals.value)) or Color("muted", "-"),
-		(ns.db and ns.db.ahCut) and "net after 5% AH cut" or "at market price")
+		outputValueSubtitle(totals.sellTo))
 	setTile(4, "Net profit / loss", totals.casts > 0 and signedMoney(totals.profit) or Color("muted", "-"),
 		totals.roi and format("Return: %+.0f%%", totals.roi * 100) or "output value minus cost")
 
@@ -619,6 +660,7 @@ function SessionLogWindow.Render()
 					qty = out.qty,
 					unit = out.unit,
 					value = out.value,
+					sellTo = out.sellTo,
 					share = out.share,
 				}
 			end

@@ -230,16 +230,45 @@ end
 -- Craft results
 ---------------------------------------------------------------------------
 
+-- Net value of one crafted item (matching the crafting panel's AH/Vendor/DE
+-- recommendation and fee settings), plus its disposal method ("ah", "vendor",
+-- or "disenchant").
+local function outputUnit(link, itemID, qty, isBoP)
+	if not (ns.Prices and (link or itemID)) then return nil, nil end
+	local resolved = link or ("item:" .. itemID)
+	local price = ns.Prices.Sale and ns.Prices.Sale(resolved, itemID) or nil
+	if ns.Prices.NetProceeds then
+		local count = math.max(qty or 1, 1)
+		local net, info = ns.Prices.NetProceeds(resolved, itemID, price, count, isBoP)
+		if net and net > 0 then
+			local sellTo = info and (info.soldToDisenchant and "disenchant" or (info.soldToVendor and "vendor" or "ah")) or "ah"
+			return net / count, sellTo
+		end
+		return nil, nil
+	end
+	if price then
+		return ns.db.ahCut and price * (1 - ns.AH_CUT) or price, "ah"
+	end
+	return nil, nil
+end
+
 -- What one craft really made, from the game's craft result and the model that
 -- was on screen when it happened.
 local function evaluate(data, model)
 	local proc = { kind = model.kind, key = model.key, multicraft = 0, saved = {}, savedValue = 0 }
 
-	-- Net value of one crafted item, at the quality you actually got.
-	local unit
-	if model.kind == "craft" and not data.isEnchant and data.hyperlink and data.hyperlink ~= "" then
-		local price = ns.Prices.Sale(data.hyperlink, data.itemID)
-		if price then unit = ns.db.ahCut and price * (1 - ns.AH_CUT) or price end
+	-- Net value of one crafted item, at the quality you actually got (using the
+	-- same AH / vendor / disenchant proceeds rules as the crafting panel).
+	local unit, sellTo
+	if model.kind == "craft" then
+		local isBoP = model.output and model.output.bop or false
+		if data.isEnchant then
+			if model.output and model.output.link then
+				unit, sellTo = outputUnit(model.output.link, model.output.itemID, data.quantity, isBoP)
+			end
+		elseif (data.hyperlink and data.hyperlink ~= "") or (data.itemID and data.itemID > 0) then
+			unit, sellTo = outputUnit(data.hyperlink ~= "" and data.hyperlink or nil, data.itemID, data.quantity, isBoP)
+		end
 	end
 
 	-- On orders the customer gets the item, so only crafting-page multicraft counts.
@@ -260,6 +289,7 @@ local function evaluate(data, model)
 
 	proc.bonus = (proc.multicraftValue or 0) + proc.savedValue
 	proc.unit = unit
+	proc.sellTo = sellTo
 	if unit and (data.quantity or 0) > 0 then
 		-- quantity includes the multicraft extras.
 		proc.actual = data.quantity * unit - model.realCost + proc.savedValue
@@ -385,6 +415,7 @@ local function recordSessionCraft(data, model, result, cast)
 	local outputs = {}
 	local qty = math.max(data.quantity or 1, 1)
 	local unit = result and result.unit or 0
+	local sellTo = result and result.sellTo or nil
 	if itemID and (not model or model.kind ~= "order") then
 		outputs[1] = {
 			itemID = itemID,
@@ -393,6 +424,7 @@ local function recordSessionCraft(data, model, result, cast)
 			qty = qty,
 			unit = unit,
 			value = unit * qty,
+			sellTo = sellTo,
 			multicraft = result and result.multicraft or 0,
 		}
 	end
