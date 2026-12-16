@@ -67,17 +67,21 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-6.0.5.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-6.0.6.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 6.0.5
+Craftonomics 6.0.6
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+6.0.6
+- **Fixed Craft Queue live price scans with `Cheapest way` / `Craft myself` chains (WoW Forever):** **Scan prices** now scans and prices the underlying raw materials you actually buy for crafted intermediates instead of comparing the auction buyout price of finished intermediates against your crafted baseline cost, keeping live queue profit and **Shop for queue** buy costs accurate.
+- **Clearer live price tooltips in Craft Queue:** both the top `Live:` summary tooltip and per-recipe row tooltips now list a **Live material impact** breakdown whenever scanned material prices differ from baseline, showing exactly which materials moved or crossed price tiers.
+
 6.0.5
 - **Fixed Craft Session Log and session totals pricing Vendor and Disenchant crafts as auctions:** completed crafts (and disenchant loot) now use the same auction house, vendor sell, disenchant (when opted in), Bind on Pickup, and fee rules as the crafting panel instead of always taking auction price minus 5%. Received items valued at vendor or disenchant show `(Vendor)` / `(DE)` tags and tooltip details, and the Session Log's **Output value** summary reflects the valuation methods in view.
 

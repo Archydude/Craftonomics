@@ -614,6 +614,64 @@ local function netProceedsFor(link, itemID, sale, made)
 	return made * sale * (ns.db and ns.db.ahCut and (1 - ns.AH_CUT) or 1)
 end
 
+local MAX_CHAIN_DEPTH = 6
+
+-- Expands a recipe's required materials for `crafts` casts into the leaf
+-- materials that will actually be bought under the active crafting strategy
+-- (following Chains.Crafted on WoW Forever when "Craft myself" or "Cheapest way"
+-- is enabled, matching Prices.Material and Chains.Missing).
+local function expandRecipeMaterials(schematic, picks, crafts)
+	local leaves, byID = {}, {}
+	local useChains = ns.Chains and ns.Chains.Active and ns.Chains.Active()
+		and ns.Chains.Crafted ~= nil
+	local function addLeaf(id, qty)
+		local row = byID[id]
+		if not row then
+			row = { itemID = id, qty = 0 }
+			byID[id] = row
+			leaves[#leaves + 1] = row
+		end
+		row.qty = row.qty + qty
+	end
+	local function visit(id, qty, depth, seen)
+		if useChains and depth < MAX_CHAIN_DEPTH and not seen[id] then
+			local recipe = (not ns.Chains.Cost or ns.Chains.Cost(id)) and ns.Chains.Crafted(id)
+			if recipe and recipe.materials and (recipe.made or 0) > 0 then
+				seen[id] = true
+				local scale = qty / recipe.made
+				for _, mat in ipairs(recipe.materials) do
+					if mat.itemID and (mat.qty or 0) > 0 then
+						visit(mat.itemID, mat.qty * scale, depth + 1, seen)
+					end
+				end
+				seen[id] = nil
+				return
+			end
+		end
+		addLeaf(id, qty)
+	end
+	if schematic and schematic.reagentSlotSchematics then
+		for slotIndex, slot in ipairs(schematic.reagentSlotSchematics) do
+			if slot.required and slot.quantityRequired and slot.quantityRequired > 0 then
+				local id = slotMaterialID(slot, slotIndex, picks)
+				if id then
+					visit(id, slot.quantityRequired * crafts, 0, {})
+				end
+			end
+		end
+	end
+	return leaves
+end
+
+local function leafBaselineUnit(itemID)
+	if not (itemID and ns.Prices) then return nil end
+	if ns.Prices.Buy then
+		local buy = ns.Prices.Buy(itemID)
+		if buy then return buy end
+	end
+	return ns.Prices.Material and ns.Prices.Material(itemID) or nil
+end
+
 -- Aggregates total required quantities of every AH material across all active
 -- queued recipes and computes one shared tier-weighted unit cost per material
 -- so recipes sharing a material never double-count cheap listings.
@@ -623,14 +681,9 @@ function CraftQueue.BuildLiveDemand()
 	for _, entry in ipairs(CraftQueue.Entries()) do
 		if (entry.qty or 0) > 0 then
 			local schematic, _, picks = resolveEntryContext(entry)
-			if schematic and schematic.reagentSlotSchematics then
-				for slotIndex, slot in ipairs(schematic.reagentSlotSchematics) do
-					if slot.required and slot.quantityRequired and slot.quantityRequired > 0 then
-						local id = slotMaterialID(slot, slotIndex, picks)
-						if isAhMaterial(id) then
-							demand[id] = (demand[id] or 0) + slot.quantityRequired * entry.qty
-						end
-					end
+			for _, mat in ipairs(expandRecipeMaterials(schematic, picks, entry.qty)) do
+				if isAhMaterial(mat.itemID) then
+					demand[mat.itemID] = (demand[mat.itemID] or 0) + mat.qty
 				end
 			end
 		end
@@ -638,8 +691,9 @@ function CraftQueue.BuildLiveDemand()
 	local info = {}
 	for itemID, totalQty in pairs(demand) do
 		if liveDepth[itemID] then
-			local fallback = ns.Prices and ns.Prices.Material and ns.Prices.Material(itemID)
-			info[itemID] = tierCostFor(itemID, totalQty, fallback)
+			local buyQty = math.max(math.ceil(totalQty - 1e-9), 1)
+			local fallback = leafBaselineUnit(itemID)
+			info[itemID] = tierCostFor(itemID, buyQty, fallback)
 		end
 	end
 	return next(info) and info or nil
@@ -650,18 +704,16 @@ local function estimateCostAndProfit(entry, schematic, scan, picks, liveRow, dem
 	local matchedLive = liveRow and liveRow.cost and (not entry.picks or picksEqual(picks, liveRow.picks))
 	local made = schematic and (((schematic.quantityMin or 1) + (schematic.quantityMax or schematic.quantityMin or 1)) / 2) or 1
 	local outItemID, outLink = resolveOutput(entry, scan)
+	local leaves = (schematic and schematic.reagentSlotSchematics) and expandRecipeMaterials(schematic, picks, entry.qty) or nil
 	local flatSlotCost, allSlotsFlatPriced = 0, true
 
-	if schematic and schematic.reagentSlotSchematics and ns.Prices then
-		for slotIndex, slot in ipairs(schematic.reagentSlotSchematics) do
-			if slot.required and slot.quantityRequired and slot.quantityRequired > 0 then
-				local id = slotMaterialID(slot, slotIndex, picks)
-				local price = id and ns.Prices.Material(id)
-				if not price then
-					allSlotsFlatPriced = false
-				else
-					flatSlotCost = flatSlotCost + price * slot.quantityRequired * entry.qty
-				end
+	if leaves and #leaves > 0 and ns.Prices then
+		for _, mat in ipairs(leaves) do
+			local price = leafBaselineUnit(mat.itemID)
+			if not price then
+				allSlotsFlatPriced = false
+			else
+				flatSlotCost = flatSlotCost + price * mat.qty
 			end
 		end
 	else
@@ -672,7 +724,7 @@ local function estimateCostAndProfit(entry, schematic, scan, picks, liveRow, dem
 		local unitProfit = (ns.db and ns.db.countProcs) and liveRow.expected or liveRow.profit
 		baseCost = liveRow.cost * entry.qty
 		baseProfit = unitProfit and (unitProfit * entry.qty) or nil
-	elseif allSlotsFlatPriced and schematic and schematic.reagentSlotSchematics then
+	elseif allSlotsFlatPriced and leaves then
 		baseCost = flatSlotCost
 		if outItemID then
 			local sale = ns.Prices.Sale(outLink, outItemID)
@@ -687,39 +739,42 @@ local function estimateCostAndProfit(entry, schematic, scan, picks, liveRow, dem
 	if not next(liveDepth) then return baseCost, baseProfit, nil end
 	local liveSlotCost, allSlotsLivePriced, anyMatLive, anyShort = 0, true, false, false
 	local matDetails, seenDetail = {}, {}
-	if schematic and schematic.reagentSlotSchematics and ns.Prices then
-		for slotIndex, slot in ipairs(schematic.reagentSlotSchematics) do
-			if slot.required and slot.quantityRequired and slot.quantityRequired > 0 then
-				local id = slotMaterialID(slot, slotIndex, picks)
-				local qtyNeeded = slot.quantityRequired * entry.qty
-				local tier = id and demandInfo and demandInfo[id]
-				if tier then
-					anyMatLive = true
-					if tier.short then anyShort = true end
-					if tier.unit then
-						liveSlotCost = liveSlotCost + tier.unit * qtyNeeded
-					else
-						allSlotsLivePriced = false
-					end
-					if not seenDetail[id] and (tier.short or (tier.lowest and tier.unit and tier.unit > tier.lowest * 1.005)) then
-						seenDetail[id] = true
-						matDetails[#matDetails + 1] = {
-							itemID = id,
-							need = qtyNeeded,
-							queueNeed = tier.qty,
-							unit = tier.unit,
-							lowest = tier.lowest,
-							available = tier.available,
-							short = tier.short,
-						}
-					end
+	if leaves and #leaves > 0 and ns.Prices then
+		for _, mat in ipairs(leaves) do
+			local id = mat.itemID
+			local qtyNeeded = mat.qty
+			local flatUnit = leafBaselineUnit(id)
+			local tier = id and demandInfo and demandInfo[id]
+			if tier then
+				anyMatLive = true
+				if tier.short then anyShort = true end
+				if tier.unit then
+					liveSlotCost = liveSlotCost + tier.unit * qtyNeeded
 				else
-					local price = id and ns.Prices.Material(id)
-					if price then
-						liveSlotCost = liveSlotCost + price * qtyNeeded
-					else
-						allSlotsLivePriced = false
-					end
+					allSlotsLivePriced = false
+				end
+				local multiTier = tier.lowest and tier.unit and tier.unit > tier.lowest * 1.005
+				local shifted = flatUnit and tier.unit and math.abs(tier.unit - flatUnit) >= 1
+					and (math.abs(tier.unit - flatUnit) / math.max(flatUnit, 1)) >= 0.005
+				if not seenDetail[id] and (tier.short or multiTier or shifted) then
+					seenDetail[id] = true
+					matDetails[#matDetails + 1] = {
+						itemID = id,
+						need = qtyNeeded,
+						queueNeed = tier.qty,
+						unit = tier.unit,
+						lowest = tier.lowest,
+						baseUnit = flatUnit,
+						available = tier.available,
+						short = tier.short,
+						multiTier = multiTier or false,
+					}
+				end
+			else
+				if flatUnit then
+					liveSlotCost = liveSlotCost + flatUnit * qtyNeeded
+				else
+					allSlotsLivePriced = false
 				end
 			end
 		end
@@ -905,13 +960,8 @@ local function collectQueueScanItems()
 	for _, entry in ipairs(CraftQueue.Entries()) do
 		if (entry.qty or 0) > 0 then
 			local schematic, scan, picks = resolveEntryContext(entry)
-			if schematic and schematic.reagentSlotSchematics then
-				for slotIndex, slot in ipairs(schematic.reagentSlotSchematics) do
-					if slot.required and slot.quantityRequired and slot.quantityRequired > 0 then
-						local id = slotMaterialID(slot, slotIndex, picks)
-						if isAhMaterial(id) then addID(id) end
-					end
-				end
+			for _, mat in ipairs(expandRecipeMaterials(schematic, picks, entry.qty)) do
+				if isAhMaterial(mat.itemID) then addID(mat.itemID) end
 			end
 			local outID = resolveOutput(entry, scan)
 			if outID and not (ns.BOP_RECIPES and ns.BOP_RECIPES[entry.recipeID]) then

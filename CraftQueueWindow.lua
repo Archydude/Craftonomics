@@ -168,17 +168,21 @@ local function rowTooltip(row)
 			end
 			if live and live.details and #live.details > 0 then
 				GameTooltip:AddLine(" ")
-				GameTooltip:AddLine("Quantity price impact:", 1, 0.82, 0)
+				GameTooltip:AddLine("Live material impact:", 1, 0.82, 0)
 				for _, d in ipairs(live.details) do
 					local name = itemLabel(d.itemID)
 					if d.short then
 						local right = d.unit and format("%d/%d on AH · avg %s", d.available, d.queueNeed, Money(d.unit))
 							or format("%d/%d on AH", d.available, d.queueNeed)
 						GameTooltip:AddDoubleLine("  " .. name, Color("missing", right), 1, 1, 1, 1, 1, 1)
-					elseif d.unit and d.lowest then
+					elseif d.multiTier and d.unit and d.lowest then
 						GameTooltip:AddDoubleLine(format("  %s (x%d)", name, d.queueNeed),
 							format("%s avg (min %s)", Money(d.unit), Money(d.lowest)),
 							1, 1, 1, 1, 0.82, 0.4)
+					elseif d.unit and d.baseUnit then
+						GameTooltip:AddDoubleLine(format("  %s (x%d)", name, d.queueNeed),
+							format("%s live (was %s)", Money(d.unit), Money(d.baseUnit)),
+							1, 1, 1, 0.85, 0.85, 0.85)
 					end
 				end
 			end
@@ -416,7 +420,7 @@ local function buildRows()
 	local rows, recipeCount, craftCount = {}, 0, 0
 	local totalProfit, hasProfit, allPriced = 0, false, true
 	local totalCost, baseCost, baseProfit, hasBaseCost, hasBaseProfit = 0, 0, 0, false, false
-	local anyLive, anyShort, shortByID = false, false, {}
+	local anyLive, anyShort, shortByID, detailByID = false, false, {}, {}
 	for _, prof in ipairs(order) do
 		local group = byProf[prof]
 		rows[#rows + 1] = { header = true, name = prof, count = #group }
@@ -444,6 +448,7 @@ local function buildRows()
 				end
 				for _, d in ipairs(eval.live.details or {}) do
 					if d.short and not shortByID[d.itemID] then shortByID[d.itemID] = d end
+					if not d.short and not detailByID[d.itemID] then detailByID[d.itemID] = d end
 				end
 			else
 				if eval.cost then
@@ -458,6 +463,14 @@ local function buildRows()
 			rows[#rows + 1] = { entry = entry, eval = eval, stripe = i % 2 == 0 }
 		end
 	end
+	local changedDetails = {}
+	for _, d in pairs(detailByID) do changedDetails[#changedDetails + 1] = d end
+	table.sort(changedDetails, function(a, b)
+		local da = math.abs(((a.unit or 0) - (a.baseUnit or a.lowest or 0)) * (a.queueNeed or 1))
+		local db = math.abs(((b.unit or 0) - (b.baseUnit or b.lowest or 0)) * (b.queueNeed or 1))
+		if da ~= db then return da > db end
+		return (a.itemID or 0) < (b.itemID or 0)
+	end)
 	local summary = {
 		recipeCount = recipeCount,
 		craftCount = craftCount,
@@ -470,6 +483,7 @@ local function buildRows()
 		anyLive = anyLive,
 		anyShort = anyShort,
 		shortByID = shortByID,
+		changedDetails = changedDetails,
 	}
 	return rows, summary
 end
@@ -573,6 +587,23 @@ local function showSummaryTip(self)
 			for _, d in pairs(lastSummary.shortByID) do
 				GameTooltip:AddDoubleLine("  " .. itemLabel(d.itemID),
 					Color("missing", format("%d / %d listed", d.available, d.queueNeed)), 1, 1, 1, 1, 1, 1)
+			end
+		end
+		if lastSummary.changedDetails and #lastSummary.changedDetails > 0 then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("Live material impact:", 1, 0.82, 0)
+			for i = 1, math.min(#lastSummary.changedDetails, 6) do
+				local d = lastSummary.changedDetails[i]
+				local name = itemLabel(d.itemID)
+				if d.multiTier and d.unit and d.lowest then
+					GameTooltip:AddDoubleLine(format("  %s (x%d)", name, d.queueNeed),
+						format("%s avg (min %s)", Money(d.unit), Money(d.lowest)),
+						1, 1, 1, 1, 0.82, 0.4)
+				elseif d.unit and d.baseUnit then
+					GameTooltip:AddDoubleLine(format("  %s (x%d)", name, d.queueNeed),
+						format("%s live (was %s)", Money(d.unit), Money(d.baseUnit)),
+						1, 1, 1, 0.85, 0.85, 0.85)
+				end
 			end
 		end
 		GameTooltip:AddLine(" ")

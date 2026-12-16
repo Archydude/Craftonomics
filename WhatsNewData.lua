@@ -2,10 +2,14 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "6.0.5",
+	version = "6.0.6",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "6.0.6",
+			"|cffffd100Fixed Craft Queue live price scans with |cffffd100Cheapest way|r / |cffffd100Craft myself|r chains (WoW Forever):|r |cffffd100Scan prices|r now scans and prices the underlying raw materials you actually buy for crafted intermediates instead of comparing the auction buyout price of finished intermediates against your crafted baseline cost, keeping live queue profit and |cffffd100Shop for queue|r buy costs accurate.",
+			"|cffffd100Clearer live price tooltips in Craft Queue:|r both the top |cffffd100Live:|r summary tooltip and per-recipe row tooltips now list a |cffffd100Live material impact|r breakdown whenever scanned material prices differ from baseline, showing exactly which materials moved or crossed price tiers.",
+		},
 		{ "6.0.5",
 			"|cffffd100Fixed Craft Session Log and session totals pricing Vendor and Disenchant crafts as auctions:|r completed crafts (and disenchant loot) now use the same auction house, vendor sell, disenchant (when opted in), Bind on Pickup, and fee rules as the crafting panel instead of always taking auction price minus 5%. Received items valued at vendor or disenchant show |cffffd100(Vendor)|r / |cffffd100(DE)|r tags and tooltip details, and the Session Log's |cffffd100Output value|r summary reflects the valuation methods in view.",
 		},
@@ -56,9 +60,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		{ "5.45.3",
 			"|cffffd100Fixed embedded Auction House tab polish:|r kept the Auction House NPC portrait and frame border cleanly above Craftonomics' embedded tabs, and made Blizzard's underlying selected tab fade cleanly behind a height-matched unselected tab so only the active Craftonomics tab appears highlighted.",
 			"|cffffd100Behind-the-scenes cleanup:|r consolidated shared window, scroll list, sort arrow, money formatting, icon, and bag helpers and removed unused code with no changes to your settings or behavior.",
-		},
-		{ "5.45.2",
-			"|cffffd100100% Sale rate display & sorting for Vendor and Disenchant crafts:|r recipes recommended for |cffffd100Vendor|r or |cffffd100Disenchant|r now display and sort as |cffffd100100%|r in the |cffffd100Sale rate|r column of |cffffd100My crafts|r and |cffffd100All recipes|r (plus |cffffd100100% (Vendor)|r / |cffffd100100% (Disenchant)|r in |cffffd100All recipes|r tooltips and consistent |cffffd100100%|r matching in the profession recipe list's Sale Rate filter), instead of showing their low auction house sale rate.",
 		},
 	},
 })
