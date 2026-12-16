@@ -412,8 +412,15 @@ local function bestCraftMaterials(ctx, model)
 
 	local planned = Model.Craft({ recipeInfo = ctx.recipeInfo, schematic = schematic, transaction = transaction,
 		isRecraft = ctx.isRecraft, overrides = plan.overrides, procs = ns.db.countProcs })
+	local formShown = model.realProfit
+	if ns.db.countProcs and model.procs then
+		local resRate = model.procs.chances and model.procs.savedShare
+			and (model.procs.chances.resourcefulness * model.procs.savedShare) or 0
+		formShown = model.realProfit + model.procs.total + (model.realCost - model.cost) * resRate
+	end
+	local plannedShown = Model.Shown(planned)
 	-- With no sale price, both are a loss of what the materials cost: the gain is what they save.
-	local gain = planned.total - model.realProfit
+	local gain = plannedShown - formShown
 	-- Worth it even when it costs more, if it makes a better rank than the form.
 	local formQuality = plan.quality and ns.Blizzard.PredictQuality(ctx.recipeInfo.recipeID, schematic, transaction, {})
 	local otherRank = formQuality and plan.quality ~= formQuality
@@ -423,7 +430,7 @@ local function bestCraftMaterials(ctx, model)
 	local formConc = ns.Blizzard.IsConcentrating(transaction)
 		and (ns.Blizzard.FormConcentrationCost(ctx.recipeInfo.recipeID, schematic, transaction) or 0) or 0
 	local savesConcentration = ns.db.craftStrategy ~= "cheapest" and ns.OptimizesFor() and formConc > planConc
-		and (planConc > 0 or ns.Model.Shown(planned) > 0 or model.realProfit <= 0)
+		and (planConc > 0 or plannedShown > 0 or formShown <= 0)
 	-- Or, with "Use what I own", whatever it's worth: spending less is the point.
 	local usesOwned = ns.db.craftStrategy == "owned"
 	-- Or, with "Cheapest materials", whenever the planned materials cost less than the form's.

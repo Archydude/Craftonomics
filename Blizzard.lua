@@ -370,13 +370,15 @@ local function operationInfo(recipeID, reagents, transaction)
 	local guid = transaction:GetAllocationItemGUID()
 	local concentrating = transaction.IsApplyingConcentration and transaction:IsApplyingConcentration() or false
 	local info = ask(C_TradeSkillUI.GetCraftingOperationInfo, recipeID, reagents, guid, concentrating)
+	local fellBack = false
 	if not info and concentrating then
 		-- Changed materials can raise the concentration cost past what you have.
 		concentrating = false
+		fellBack = true
 		info = ask(C_TradeSkillUI.GetCraftingOperationInfo, recipeID, reagents, guid, false)
 	end
 	if not info then return nil end
-	return info, concentrating
+	return info, concentrating, fellBack
 end
 
 -- The reagents to predict with. `advice`: for advice on what to buy or use, so
@@ -393,10 +395,10 @@ end
 -- predictionReagents.
 function Blizzard.PredictQuality(recipeID, schematic, transaction, overrides, advice)
 	local reagents = predictionReagents(recipeID, schematic, transaction, overrides, advice)
-	local info, concentrating = operationInfo(recipeID, reagents, transaction)
+	local info, concentrating, fellBack = operationInfo(recipeID, reagents, transaction)
 	if not info then return nil end
 	local cost = concentrating and info.concentrationCost or 0
-	return info.craftingQuality, cost > 0 and cost or nil
+	return info.craftingQuality, cost > 0 and cost or nil, fellBack
 end
 
 -- The game's answer about the recipe on the crafting page ("operation info"), with

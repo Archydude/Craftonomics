@@ -773,6 +773,7 @@ end
 -- concentration, or the one that earns the most gold per point). Nil when none lifts it.
 local function liftedOption(entry, options, quality, liftedPrice)
 	local goal = ns.OptimizesFor()
+	local ownedFirst = ns.db.craftStrategy == "owned"
 	-- What a craft with it makes, as the list counts profit.
 	local function made(candidate)
 		local profit = liftedPrice - candidate.full
@@ -780,6 +781,7 @@ local function liftedOption(entry, options, quality, liftedPrice)
 		return profit + ns.Procs.Expected(entry.professionID, entry.chances, liftedPrice, candidate.basic, entry.character).total
 	end
 	local function beats(candidate, found)
+		if ownedFirst and candidate.buy ~= found.buy then return candidate.buy < found.buy end
 		local points, foundPoints = candidate.option.concentration, found.option.concentration
 		if goal == "gold" then
 			local profit, foundProfit = made(candidate), made(found)

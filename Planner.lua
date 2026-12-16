@@ -88,6 +88,8 @@ local function qualitySlots(schematic, provided)
 					options[#options + 1] = {
 						itemID = reagent.itemID,
 						full = price and price * slot.quantityRequired or UNPRICED,
+						pricedFull = price and price * slot.quantityRequired or 0,
+						unpriced = price == nil,
 						cost = ns.Model.EffectiveCost(reagent.itemID, slot.quantityRequired) or UNPRICED,
 						buy = ns.Model.BuyCost(reagent.itemID, slot.quantityRequired) or UNPRICED,
 						quality = C_TradeSkillUI.GetItemReagentQualityByItemInfo(reagent.itemID) or 0,
@@ -111,23 +113,35 @@ local function mixesOf(slots, maxMixes, byBuy)
 	local count = 1
 	for _, entry in ipairs(slots) do count = count * #entry.options end
 	if count > (maxMixes or MAX_MIXES) then
-		local top = { cost = 0, buy = 0, full = 0 }
+		local top = { cost = 0, buy = 0, full = 0, pricedFull = 0, unpriced = false }
 		for i, entry in ipairs(slots) do
 			local best = 1
 			for o, option in ipairs(entry.options) do
 				if option.quality > entry.options[best].quality then best = o end
 			end
 			top[i] = best
+			local opt = entry.options[best]
+			top.cost = top.cost + opt.cost
+			top.buy = top.buy + opt.buy
+			top.full = top.full + opt.full
+			top.pricedFull = top.pricedFull + (opt.pricedFull or 0)
+			if opt.unpriced then top.unpriced = true end
 		end
 		return { top }
 	end
 
-	local mixes = { { cost = 0, buy = 0, full = 0 } }
+	local mixes = { { cost = 0, buy = 0, full = 0, pricedFull = 0, unpriced = false } }
 	for i, entry in ipairs(slots) do
 		local grown = {}
 		for _, mix in ipairs(mixes) do
 			for o, option in ipairs(entry.options) do
-				local nextMix = { cost = mix.cost + option.cost, buy = mix.buy + option.buy, full = mix.full + option.full }
+				local nextMix = {
+					cost = mix.cost + option.cost,
+					buy = mix.buy + option.buy,
+					full = mix.full + option.full,
+					pricedFull = mix.pricedFull + (option.pricedFull or 0),
+					unpriced = mix.unpriced or option.unpriced or false,
+				}
 				for j = 1, i - 1 do nextMix[j] = mix[j] end
 				nextMix[i] = o
 				grown[#grown + 1] = nextMix
@@ -196,7 +210,11 @@ local function earnings(model, mix)
 	local procs = ns.db.countProcs and model.expected and model.procs
 	local kept = procs and 1 - procs.chances.resourcefulness * procs.savedShare or 1
 	local profit = ns.Model.Shown(model)
-	return function(other) return profit + (mix.full - other.full) * kept end
+	local baseFull = mix.pricedFull or mix.full or 0
+	return function(other)
+		local otherFull = other.pricedFull or other.full or 0
+		return profit + (baseFull - otherFull) * kept
+	end
 end
 
 -- Shares out your concentration among the listed orders that need it to reach
@@ -503,11 +521,21 @@ local function planCraft(ctx, slots, context)
 	end
 	local function beats(mix, quality, concentration, found)
 		if ownedFirst and mix.buy ~= found.mix.buy then return mix.buy < found.mix.buy end
+		if mix.unpriced ~= found.mix.unpriced then return not mix.unpriced end
 		if concentrating and goal and not cheapestOnly then
 			local c, fc = concentration or 0, found.concentration or 0
 			if goal == "gold" then
 				local profitOf = profitFor(quality, found.mix)
 				local profit, foundProfit = profitOf(mix), profitOf(found.mix)
+				if (c > 0) ~= (fc > 0) then
+					-- With Concentrate explicitly checked on the crafting page, prefer a
+					-- profitable concentration mix whenever it earns more gold than 0-conc.
+					if c > 0 then
+						return (profit > 0 and profit > foundProfit) or (foundProfit <= 0 and profit > foundProfit)
+					else
+						return (profit > 0 and profit >= foundProfit) or (foundProfit <= 0 and profit > foundProfit)
+					end
+				end
 				if earnsMore(profit, c, foundProfit, fc) then return true end
 				if earnsMore(foundProfit, fc, profit, c) then return false end
 			elseif goal == "least" and c ~= fc then
@@ -515,6 +543,7 @@ local function planCraft(ctx, slots, context)
 					local profitOf = profitFor(quality, found.mix)
 					local profit, foundProfit = profitOf(mix), profitOf(found.mix)
 					if (profit > 0) ~= (foundProfit > 0) then return profit > 0 end
+					if profit <= 0 and foundProfit <= 0 and profit ~= foundProfit then return profit > foundProfit end
 				end
 				return c < fc
 			end
@@ -526,15 +555,16 @@ local function planCraft(ctx, slots, context)
 	local byQuality = {}
 	local ways = {} -- rank -> how many mixes make it
 	local waysByBuy = {} -- rank -> { buy -> count }, for "owned"
+	local anyFallback = false
 	for _, mix in ipairs(mixesOf(slots)) do
 		local key = mixKey(slots, mix)
 		local predicted = known[key]
 		if predicted == nil then
 			if debugprofilestop() > deadline then return nil, true end
 			local overrides = picksOf(slots, mix)
-			local quality, concentration = ns.Blizzard.PredictQuality(recipeInfo.recipeID, schematic, transaction, overrides)
+			local quality, concentration, fellBack = ns.Blizzard.PredictQuality(recipeInfo.recipeID, schematic, transaction, overrides)
 			predicted = quality and { quality, concentration } or false
-			known[key] = predicted
+			if fellBack then anyFallback = true else known[key] = predicted end
 		end
 		local quality, concentration
 		if predicted then quality, concentration = predicted[1], predicted[2] end
@@ -555,14 +585,14 @@ local function planCraft(ctx, slots, context)
 			end
 		end
 	end
-	if not next(byQuality) then return end
+	if not next(byQuality) then return nil, false, anyFallback end
 
 	-- The rank the crafting strategy picks.
 	local options = {}
 	for _, found in pairs(byQuality) do options[#options + 1] = found end
 	local best = Planner.Choose(options)
 	local rankWays = ownedFirst and waysByBuy[best.quality][best.buy] or ways[best.quality]
-	return planOf(best.mix, best.quality, best.concentration, rankWays)
+	return planOf(best.mix, best.quality, best.concentration, rankWays), false, anyFallback
 end
 
 -- Which qualities the recipe on the crafting page should use, with what's in the
@@ -579,8 +609,9 @@ function Planner.ForCraft(ctx)
 	local context = craftContext(recipeInfo.recipeID, schematic, transaction, slots, ns.Blizzard.IsConcentrating(transaction))
 	local key = format("%s:%s:%s", context, tostring(ns.OptimizesFor()), ns.db.craftStrategy)
 	if key ~= craftPlanKey then
-		local plan, pending = planCraft(ctx, slots, context)
+		local plan, pending, fellBack = planCraft(ctx, slots, context)
 		if pending then return nil, true end
+		if fellBack then return plan end
 		craftPlan, craftPlanKey = plan or false, key
 	end
 	return craftPlan or nil

@@ -1,5 +1,12 @@
 # Changelog
 
+## 6.0.4
+- **Fixed Concentrate material selection under `Most gold per point`:** when **Concentrate** is checked on the crafting page, Craftonomics now picks the higher-profit concentration material mix over a barely-profitable 0-concentration mix (such as high-rank materials that only turn positive with procs). It also recovers automatically if the game briefly returns no concentration prediction while switching recipes or materials instead of getting stuck on the fallback result.
+- **More accurate material suggestions and strategy matching:**
+  - Crafting page material swap gains now match your **Count procs in profits** setting consistently.
+  - Under **Least concentration**, when every mix loses gold, Craftonomics now picks the smaller loss instead of a bigger 0-concentration loss.
+  - Unpriced materials no longer distort profit comparisons between material mixes, and **Best crafts**' **Per point** column now respects **Use what I own** the same way as the crafting page.
+
 ## 6.0.3
 - **Fixed freezes while listing, selling, or crafting with `Your Craft Cost` tooltips enabled:** your owned average craft cost now updates live as you craft, process, disenchant, post, cancel, or sell items without rebuilding your Ledger history — even if you have written off old stock — and initial loading at login is spread across tiny frame slices so gameplay stays smooth. Opening the Ledger window is also faster for large histories with many cancellations or write-offs.
 - **Sell tab refreshes automatically after a Craftonomics AH scan:** completing a Craftonomics scan (faction or Neutral AH) now immediately updates every item's price in the **Sell** tab list and Price sort instead of waiting until you click each item individually.
