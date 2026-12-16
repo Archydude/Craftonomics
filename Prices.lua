@@ -1294,7 +1294,8 @@ end
 
 -- How far an item's lowest auction on your realm is from its market value, in
 -- whole percent (-18 for 18% below it), where the lowest auction came from
--- ("tsm", "own", or "auctionator"), and where the market value came from.
+-- ("tsm", "own", or "auctionator"), where the market value came from, and the
+-- lowest auction & market value copper amounts used.
 function Prices.LowestVsMarket(link, itemID)
 	if metricsWantsTSM() and TSM_API and TSM_API.GetCustomPriceValue then
 		local itemString = tsmItemString(link)
@@ -1303,7 +1304,7 @@ function Prices.LowestVsMarket(link, itemID)
 			local lowest, from = freshSale(link, itemID, LOWEST)
 			if not lowest then lowest, from = tsmValue(LOWEST, itemString), "tsm" end
 			if not lowest then return end
-			return math.floor((lowest - market) * 100 / market + 0.5), from, "tsm"
+			return math.floor((lowest - market) * 100 / market + 0.5), from, "tsm", lowest, market
 		end
 		if not metricsAllowsLocal() then return end
 	end
@@ -1312,7 +1313,7 @@ function Prices.LowestVsMarket(link, itemID)
 	if not market then return end
 	local lowest, lowestFrom = currentLowest(link, itemID)
 	if not lowest then return end
-	return math.floor((lowest - market) * 100 / market + 0.5), lowestFrom, marketFrom
+	return math.floor((lowest - market) * 100 / market + 0.5), lowestFrom, marketFrom, lowest, market
 end
 
 -- How many days ago Auctionator last saw an item on the auction house (0 is

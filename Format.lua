@@ -106,12 +106,12 @@ function Format.LowestVsMarket(percent)
 	return "Even " .. signed
 end
 
--- Compact percentage for table columns ("vs Mkt"): spikes well above market stand
--- out in red/amber so crafters don't get trapped by temporary resets.
+-- Compact percentage for "vs Mkt" (table columns & Market details): light blue
+-- when well above market (matching Format.LowestVsMarket's Expensive), green
+-- when well below market (Cheap), and white in between.
 function Format.VsMarket(percent)
 	local signed = format("%s%.0f%%", percent > 0 and "+" or "", percent)
-	if percent >= 30 then return ns.Color("warning", signed) end
-	if percent >= 10 then return ns.Color("missing", signed) end
+	if percent >= 10 then return ns.Color("expensive", signed) end
 	if percent <= -10 then return ns.Color("cheap", signed) end
 	return signed
 end

@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.1.0
+- **`vs Mkt` in Market details on the crafting panel:** added a **`vs Mkt`** line right under **Trend** in **Market details** showing how far the current lowest auction sits above or below the 14-day market value, with a hover breakdown of the exact lowest auction price, market value, and difference. Above-market `vs Mkt` values (`+10%` and up) are now colored light blue (matching `Expensive` in item tooltips) across Market details, **My crafts**, and **All recipes** instead of red/amber.
+- **Resizable Craft Session Log window:** the **Craft Session Log** can now be resized from its bottom-right grip (from `720×360` up to `1600×1100`), automatically refits its summary tiles, columns, and footer as you drag, remembers its size and position across sessions, and includes a **Reset** button under **Options → Craftonomics**.
+
 ## 6.0.7
 - **Fixed multi-item crafts double-counting when crossing a bag stack cap:** when a single craft produces multiple items (such as 2–4x bombs, bars, or Retail Multicraft procs) and splits across two bag slots, Craftonomics now merges the split results into one craft instead of counting two separate casts, charging material costs twice, or decrementing the Craft Queue twice.
 

@@ -11,7 +11,12 @@ local Color, Money = ns.Color, ns.Format.Money
 local format = string.format
 
 local WIDTH, HEIGHT = 980, 580
+local MIN_WIDTH, MIN_HEIGHT = 720, 360
+local MAX_WIDTH, MAX_HEIGHT = 1600, 1100
 local SIDE = 12
+local RESIZE_UP = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up"
+local RESIZE_HIGHLIGHT = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight"
+local RESIZE_DOWN = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down"
 local FILTERS_TOP = 30
 local TILES_TOP = 62
 local TILE_HEIGHT = 60
@@ -271,14 +276,20 @@ local COLUMNS = {
 }
 
 local function columnPlaces(columns, width)
+	width = math.max(width or 0, 200)
+	local nameX = 4 + (tab == "summary" and (TOGGLE_SIZE + 4) or 0) + ICON_SIZE + 6
+	local minFirst = 140
+	local fixed = 0
+	for i = 2, #columns do fixed = fixed + columns[i].width + CELL_GAP end
+	local availForFixed = math.max(width - 4 - nameX - minFirst, 120)
+	local scale = fixed > availForFixed and (availForFixed / fixed) or 1
 	local places, right = {}, width - 4
 	for i = #columns, 2, -1 do
-		local column = columns[i]
-		places[i] = { x = right - column.width, width = column.width }
-		right = right - column.width - CELL_GAP
+		local w = math.max(36, math.floor(columns[i].width * scale + 0.5))
+		places[i] = { x = right - w, width = w }
+		right = right - w - CELL_GAP
 	end
-	local nameX = 4 + (tab == "summary" and (TOGGLE_SIZE + 4) or 0) + ICON_SIZE + 6
-	places[1] = { x = nameX, width = right - nameX }
+	places[1] = { x = nameX, width = math.max(40, right - nameX) }
 	return places
 end
 
@@ -724,8 +735,63 @@ local function kindMenu(_, root)
 	end
 end
 
+local function clampSize(w, h)
+	w = math.max(MIN_WIDTH, math.min(MAX_WIDTH, math.floor((tonumber(w) or WIDTH) + 0.5)))
+	h = math.max(MIN_HEIGHT, math.min(MAX_HEIGHT, math.floor((tonumber(h) or HEIGHT) + 0.5)))
+	return w, h
+end
+
+local function saveLayout()
+	if not (frame and ns.db) then return end
+	local w, h = clampSize(frame:GetWidth(), frame:GetHeight())
+	local point, _, relPoint, x, y = frame:GetPoint(1)
+	ns.db.sessionLogWindow = {
+		w = w,
+		h = h,
+		point = type(point) == "string" and point or "CENTER",
+		rel = type(relPoint) == "string" and relPoint or "CENTER",
+		x = type(x) == "number" and x or 0,
+		y = type(y) == "number" and y or 0,
+	}
+end
+
+local function layoutTiles()
+	if not frame then return end
+	local w = frame:GetWidth() or WIDTH
+	local tileWidth = math.max(60, (w - 2 * SIDE - 3 * TILE_GAP) / 4)
+	for index = 1, 4 do
+		local tile = tiles[index]
+		if tile then
+			tile:ClearAllPoints()
+			tile:SetSize(tileWidth, TILE_HEIGHT)
+			tile:SetPoint("TOPLEFT", SIDE + (index - 1) * (tileWidth + TILE_GAP), -TILES_TOP)
+		end
+	end
+end
+
+local function applyLayout()
+	if not frame then return end
+	local saved = ns.db and ns.db.sessionLogWindow
+	local w, h = clampSize(saved and saved.w, saved and saved.h)
+	frame:SetSize(w, h)
+	frame:ClearAllPoints()
+	if saved and type(saved.point) == "string" and type(saved.x) == "number" and type(saved.y) == "number" then
+		frame:SetPoint(saved.point, UIParent, saved.rel or saved.point, saved.x, saved.y)
+	else
+		frame:SetPoint("CENTER")
+	end
+	layoutTiles()
+	if empty then empty:SetWidth(math.max(200, w - 160)) end
+end
+
 local function create()
-	frame = ns.UI.CreateWindow("CraftonomicsSessionLog", "Craft Session Log", WIDTH, HEIGHT)
+	frame = ns.UI.CreateWindow("CraftonomicsSessionLog", "Craft Session Log", WIDTH, HEIGHT, {
+		minWidth = MIN_WIDTH, minHeight = MIN_HEIGHT, maxWidth = MAX_WIDTH, maxHeight = MAX_HEIGHT,
+		onDragStop = function(self)
+			self:StopMovingOrSizing()
+			saveLayout()
+		end,
+	})
 	frame.Inset:ClearAllPoints()
 	frame.Inset:SetPoint("TOPLEFT", SIDE - 4, -INSET_TOP)
 	frame.Inset:SetPoint("BOTTOMRIGHT", -(SIDE - 4), 32)
@@ -745,11 +811,8 @@ local function create()
 	kindDropdown:SetupMenu(kindMenu)
 
 	-- Summary tiles (4 across the full width).
-	local tileWidth = (WIDTH - 2 * SIDE - 3 * TILE_GAP) / 4
 	for index = 1, 4 do
 		local tile = CreateFrame("Frame", nil, frame)
-		tile:SetSize(tileWidth, TILE_HEIGHT)
-		tile:SetPoint("TOPLEFT", SIDE + (index - 1) * (tileWidth + TILE_GAP), -TILES_TOP)
 		addBox(tile)
 		tile.name = tile:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 		tile.name:SetPoint("TOPLEFT", 10, -6)
@@ -766,6 +829,7 @@ local function create()
 		tile.sub:SetWordWrap(false)
 		tiles[index] = tile
 	end
+	layoutTiles()
 
 	-- Bottom view tabs.
 	for index, label in ipairs(TAB_LABELS) do
@@ -801,7 +865,7 @@ local function create()
 	local resetBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
 	resetBtn:SetText("Reset session")
 	resetBtn:SetSize(resetBtn:GetFontString():GetUnboundedStringWidth() + 24, 22)
-	resetBtn:SetPoint("BOTTOMRIGHT", -SIDE + 4, 6)
+	resetBtn:SetPoint("BOTTOMRIGHT", -22, 6)
 	resetBtn:SetScript("OnClick", function()
 		if ns.Results and ns.Results.ConfirmResetSession then
 			ns.Results.ConfirmResetSession()
@@ -820,7 +884,35 @@ local function create()
 
 	footer = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	footer:SetPoint("BOTTOMLEFT", SIDE + 4, 10)
+	footer:SetPoint("RIGHT", ledgerBtn, "LEFT", -8, 0)
+	footer:SetJustifyH("LEFT")
+	footer:SetWordWrap(false)
 
+	local grip = CreateFrame("Button", nil, frame)
+	grip:SetSize(16, 16)
+	grip:SetPoint("BOTTOMRIGHT", -3, 3)
+	grip:SetNormalTexture(RESIZE_UP)
+	grip:SetHighlightTexture(RESIZE_HIGHLIGHT)
+	grip:SetPushedTexture(RESIZE_DOWN)
+	grip:SetScript("OnMouseDown", function() frame:StartSizing("BOTTOMRIGHT") end)
+	grip:SetScript("OnMouseUp", function()
+		frame:StopMovingOrSizing()
+		saveLayout()
+		SessionLogWindow.Render()
+	end)
+
+	frame:SetScript("OnSizeChanged", function(self)
+		layoutTiles()
+		if empty then empty:SetWidth(math.max(200, (self:GetWidth() or WIDTH) - 160)) end
+		if frame:IsShown() then
+			drawHeaders()
+			if scrollBox and scrollBox.ForEachFrame then
+				scrollBox:ForEachFrame(function(btn)
+					if btn.row then drawRow(btn, btn.row) end
+				end)
+			end
+		end
+	end)
 	frame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 	frame:SetScript("OnEvent", refresh)
 	frame:SetScript("OnHide", function() GameTooltip:Hide() end)
@@ -832,11 +924,20 @@ end
 
 function SessionLogWindow.Show(filter)
 	if not frame then create() end
+	applyLayout()
 	if filter ~= nil then
 		kindFilter = filter ~= "all" and filter or nil
 	end
 	frame:Show()
 	SessionLogWindow.Render()
+end
+
+function SessionLogWindow.ResetLayout()
+	if ns.db then ns.db.sessionLogWindow = nil end
+	if frame then
+		applyLayout()
+		if frame:IsShown() then SessionLogWindow.Render() end
+	end
 end
 
 function SessionLogWindow.Toggle()

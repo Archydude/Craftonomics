@@ -2,10 +2,14 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\Icons\\INV_Hammer_20",
-	version = "6.0.7",
+	version = "6.1.0",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "6.1.0",
+			"|cffffd100|cffffd100vs Mkt|r in Market details on the crafting panel:|r added a |cffffd100|cffffd100vs Mkt|r|r line right under |cffffd100Trend|r in |cffffd100Market details|r showing how far the current lowest auction sits above or below the 14-day market value, with a hover breakdown of the exact lowest auction price, market value, and difference. Above-market |cffffd100vs Mkt|r values (|cffffd100+10%|r and up) are now colored light blue (matching |cffffd100Expensive|r in item tooltips) across Market details, |cffffd100My crafts|r, and |cffffd100All recipes|r instead of red/amber.",
+			"|cffffd100Resizable Craft Session Log window:|r the |cffffd100Craft Session Log|r can now be resized from its bottom-right grip (from |cffffd100720×360|r up to |cffffd1001600×1100|r), automatically refits its summary tiles, columns, and footer as you drag, remembers its size and position across sessions, and includes a |cffffd100Reset|r button under |cffffd100Options → Craftonomics|r.",
+		},
 		{ "6.0.7",
 			"|cffffd100Fixed multi-item crafts double-counting when crossing a bag stack cap:|r when a single craft produces multiple items (such as 2–4x bombs, bars, or Retail Multicraft procs) and splits across two bag slots, Craftonomics now merges the split results into one craft instead of counting two separate casts, charging material costs twice, or decrementing the Craft Queue twice.",
 		},
@@ -53,12 +57,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 			"|cffffd100Average materials cost per still-owned item in Ledger & item tooltips:|r",
 			"\t|cffffd100Ledger (Crafting tab):|r added a sortable |cffffd100Cost each|r column showing the average materials cost per item across the batches you still own (and per-batch cost on expanded rows), plus still-owned and overall |cffffd100Cost each|r lines in tooltips.",
 			"\t|cffffd100Item tooltips (|cffffd100Your Craft Cost|r):|r hovering any crafted item you still have left in your Ledger shows your average materials cost per item alongside how many are left (hold |cffffd100Shift|r on a bag stack for stack cost); toggleable under |cffffd100Options → Craftonomics → Tooltips → Show your average craft cost|r.",
-		},
-		{ "5.46.0",
-			"|cffffd100Quantity-aware live AH pricing in Craft Queue (|cffffd100Scan prices|r):|r added a |cffffd100Scan prices|r button in the Craft Queue footer while at the auction house. It scans live auction house listings for every material and crafted output in your queue (reusing recent lookups, skipping vendor/bound materials and your own non-commodity auctions), pools shared material demand across all queued recipes so cheap listings are never double-counted, and recalculates costs and estimated profit using actual available quantities across price tiers.",
-			"\t|cffffd100Bait-listing & supply-shortage visibility:|r the top-right summary switches to |cffffd100Live:|r (or |cffffd100Live (!):|r when the auction house doesn't have enough units listed) with a hover tooltip comparing live vs. baseline cost and profit; per-recipe tooltips and the |cffffd100Shop for queue|r tooltip highlight affected materials and actual missing buy cost.",
-			"\t|cffffd100Persists until logout:|r scanned queue prices stay active after you leave the auction house so you can check them at the crafting table, and can be refreshed anytime at the AH (|cffffd100Rescan|r) or cleared by right-clicking the |cffffd100Live|r summary.",
-			"|cffffd100Cleaner Craft Queue rows:|r removed the inline |cffffd100Track|r button from each row to give recipe names more room (|cffffd100Track recipe|r remains available in the row's right-click menu).",
 		},
 	},
 })

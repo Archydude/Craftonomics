@@ -419,6 +419,9 @@ function Options.Create()
 			if ns.CraftQueueWindow and ns.CraftQueueWindow.ResetLayout then ns.CraftQueueWindow.ResetLayout() end
 		end, "Reset the Craft Queue window back to its default size and centered position.")
 	end
+	button("Craft Session Log window", "Reset", function()
+		if ns.SessionLogWindow and ns.SessionLogWindow.ResetLayout then ns.SessionLogWindow.ResetLayout() end
+	end, "Reset the Craft Session Log window back to its default size and centered position.")
 
 	if quality then
 		header("Procs and session total")

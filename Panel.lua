@@ -1587,6 +1587,37 @@ local function drawDemand(output, marketRow)
 		local trend, trendFrom = ns.Prices.Trend(output.link, output.itemID)
 		local label = (trendFrom or ns.Prices.TrendSource()) == "tsm" and ("Trend " .. Color("muted", "(TSM)")) or "Trend"
 		marketRow(label, trend and ns.Format.Trend(trend) or Color("muted", "-"))
+		if ns.Prices.LowestVsMarket and ns.Format and ns.Format.VsMarket then
+			local vsMkt, lowestFrom, marketFrom, lowest, market = ns.Prices.LowestVsMarket(output.link, output.itemID)
+			local vsLabel = (marketFrom or ns.Prices.TrendSource()) == "tsm"
+				and ("vs Mkt " .. Color("muted", "(TSM)")) or "vs Mkt"
+			local vsValue = vsMkt and ns.Format.VsMarket(vsMkt) or Color("muted", "-")
+			local tipFn = vsMkt and function(tip)
+				tip:SetText("Lowest vs Market")
+				tip:AddLine("How far the current lowest auction sits from the 14-day Market Value.", 1, 1, 1, true)
+				if lowest or market then tip:AddLine(" ") end
+				if lowest then
+					local fromName = lowestFrom == "tsm" and "TSM"
+						or (lowestFrom and ns.Prices.SourceName and ns.Prices.SourceName(lowestFrom, false))
+					tip:AddDoubleLine("Lowest auction" .. (fromName and (" " .. Color("muted", "(" .. fromName .. ")")) or ""),
+						Money(lowest), 1, 1, 1, 1, 1, 1)
+				end
+				if market then
+					local mName = marketFrom == "tsm" and "TSM"
+						or (marketFrom and ns.Prices.SourceName and ns.Prices.SourceName(marketFrom, false))
+					tip:AddDoubleLine("Market value" .. (mName and (" " .. Color("muted", "(" .. mName .. ")")) or ""),
+						Money(market), 1, 1, 1, 1, 1, 1)
+				end
+				if ns.Format.LowestVsMarket then
+					tip:AddDoubleLine("Difference", ns.Format.LowestVsMarket(vsMkt), 1, 1, 1, 1, 1, 1)
+				end
+				if vsMkt >= 30 then
+					tip:AddLine(" ")
+					tip:AddLine("Well above market value — could be a good selling opportunity or a temporary reset.", 0.4, 0.8, 1, true)
+				end
+			end or nil
+			marketRow(vsLabel, vsValue, nil, tipFn and nop or nil, tipFn)
+		end
 	end
 end
 
