@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.3.0
+- **Live Postings ladder in My auctions (Yours vs. Other):** added a full-width **Postings** pane beneath your auctions list in **My auctions**. Clicking any of your auctions (auto-selecting your top undercut or active listing on open) displays every live posting for that item at each price point in exact auction house order — showing **Unit Price**, **Qty**, **Owner** (**Yours** highlighted in gold vs. **Other**), and **Units ahead** — so you can inspect full price ladders and exact queue positions at a glance. Cancelling an auction automatically refreshes that item's postings.
+- **Fixed Sell tab & auction lookups failing on certain non-equipment items:** fixed an issue where non-stackable, non-equipment items (such as Gnomeregan access cards, keys, tools, crates, and recipes) could stall on *"Checking current auctions..."* or fail to return live listings even when auctions were up, and improved handling of uncached items and incomplete search responses.
+
 ## 6.2.0
 - **Auto-concentration driven by Concentration strategy (Retail):**
   - Added **`Don't concentrate (default)`** to **Concentration strategy** and kept the dropdown always active on quality recipes so you can switch concentration behavior straight from the crafting panel.

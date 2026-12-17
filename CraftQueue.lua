@@ -1054,7 +1054,7 @@ function CraftQueue.ScanLivePrices()
 	end
 	notify()
 	for _, job in ipairs(pending) do
-		Search.Request(SCAN_OWNER, job.itemKey, job.commodity ~= true, function(results)
+		Search.Request(SCAN_OWNER, job.itemKey, "auto", function(results)
 			if scanState ~= cur then return end
 			cur.done = cur.done + 1
 			if results and storeDepth(job.id, results) then

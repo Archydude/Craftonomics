@@ -286,12 +286,41 @@ local function guarded(step, ...)
 	if not ok then nativeProblem = tostring(problem) end
 end
 
--- Testing: why following the game's sell page failed or Post was refused.
+-- Testing: why following the game's sell page failed, Post was refused, or
+-- why the currently picked item didn't find auction listings.
 function Sell.Explain()
-	ns.Shopping.Say(nativeProblem and ("Testing: following the game's sell page failed: " .. nativeProblem)
+	local say = ns.Shopping.Say
+	say(nativeProblem and ("Testing: following the game's sell page failed: " .. nativeProblem)
 		or "Testing: following the game's sell page hasn't failed.")
-	ns.Shopping.Say(lastRefusal and ("Testing: the game refused the last Post click (" .. lastRefusal .. ").")
+	say(lastRefusal and ("Testing: the game refused the last Post click (" .. lastRefusal .. ").")
 		or "Testing: the game hasn't refused a Post click.")
+	if selected then
+		local loc = locationOf(selected)
+		local raw = C_AuctionHouse and C_AuctionHouse.GetItemKeyFromItem and C_AuctionHouse.GetItemKeyFromItem(loc)
+		local rawStr = raw and format("%s:%s:%s:%s", tostring(raw.itemID), tostring(raw.itemLevel),
+			tostring(raw.itemSuffix), tostring(raw.battlePetSpeciesID)) or "nil"
+		local rawInfo = raw and C_AuctionHouse.GetItemKeyInfo and C_AuctionHouse.GetItemKeyInfo(raw)
+		local norm = { itemID = selected.itemID, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = raw and raw.battlePetSpeciesID or 0 }
+		local normInfo = C_AuctionHouse.GetItemKeyInfo and C_AuctionHouse.GetItemKeyInfo(norm)
+		local status = C_AuctionHouse.GetItemCommodityStatus and C_AuctionHouse.GetItemCommodityStatus(loc)
+		say(format("Sell picked: id=%s commodity=%s status=%s equip=%s listings=%s note=%s",
+			tostring(selected.itemID), tostring(selected.commodity), tostring(status),
+			tostring(pick and pick.equipment), listings and tostring(#listings) or "nil", tostring(searchNote)))
+		say(format("Sell keys: raw=%s (info=%s/%s) norm=0:0 (info=%s/%s) rawNum=%s normNum=%s commNum=%s",
+			rawStr, rawInfo and tostring(rawInfo.isCommodity) or "nil", rawInfo and tostring(rawInfo.isEquipment) or "nil",
+			normInfo and tostring(normInfo.isCommodity) or "nil", normInfo and tostring(normInfo.isEquipment) or "nil",
+			raw and tostring(C_AuctionHouse.GetNumItemSearchResults(raw)) or "?",
+			tostring(C_AuctionHouse.GetNumItemSearchResults(norm)),
+			tostring(C_AuctionHouse.GetNumCommoditySearchResults(selected.itemID))))
+	end
+	if Search.LastTrace then
+		local t, act, qlen = Search.LastTrace()
+		say(format("Search: problem=%s active=%s q=%d sent=%s key=%s info=%s/%s event=%s rawNum=%s reqNum=%s has=%s full=%s rows=%s retried=%s",
+			tostring(Search.lastProblem), tostring(act ~= nil), qlen or 0,
+			tostring(t.sent), tostring(t.key), tostring(t.infoComm), tostring(t.infoEquip),
+			tostring(t.event), tostring(t.rawNum), tostring(t.reqNum),
+			tostring(t.hasRes), tostring(t.fullRes), tostring(t.rows), tostring(t.retried)))
+	end
 end
 
 local function drawDurations()
@@ -455,17 +484,26 @@ local function scrollToPicked()
 	end)
 end
 
--- Builds the AH search key for a bag line (equipment queries all item levels).
+-- Builds the AH search key for a bag line. Non-commodity, non-pet items use
+-- SendSellSearchQuery with itemLevel/itemSuffix = 0 (Blizzard's SendSearchQuery
+-- requires an exact server itemLevel like 9327:1:0:0, while SendSellSearchQuery
+-- breaks when itemLevel ~= 0). Commodities and caged pets use SendSearchQuery.
 local function searchKeyFor(entry)
 	local location = locationOf(entry)
 	local itemKey = C_AuctionHouse.GetItemKeyFromItem(location)
-	if not itemKey then return nil end
-	local info = C_AuctionHouse.GetItemKeyInfo(itemKey)
+	if not itemKey then
+		local speciesID = entry.itemID == ns.PET_CAGE_ITEM and tonumber(entry.link:match("battlepet:(%d+)")) or 0
+		itemKey = C_AuctionHouse.MakeItemKey and C_AuctionHouse.MakeItemKey(entry.itemID, 0, 0, speciesID)
+			or { itemID = entry.itemID, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = speciesID }
+	end
+	local isPet = entry.itemID == ns.PET_CAGE_ITEM or (itemKey.battlePetSpeciesID or 0) > 0
+	if not isPet then itemKey.itemLevel, itemKey.itemSuffix = 0, 0 end
+	local info = C_AuctionHouse.GetItemKeyInfo and C_AuctionHouse.GetItemKeyInfo(itemKey)
 	local equipment
 	if info then equipment = info.isEquipment else equipment = C_Item.IsEquippableItem(entry.link) end
 	equipment = not entry.commodity and equipment or false
-	if equipment then itemKey.itemLevel, itemKey.itemSuffix = 0, 0 end
-	return itemKey, equipment, location
+	local sellQuery = not entry.commodity and not isPet
+	return itemKey, equipment, location, sellQuery
 end
 
 -- Picks a line to sell (nil for none): the amount is all you have, and the
@@ -492,7 +530,7 @@ local function choose(entry, said)
 		updateTotals()
 		return
 	end
-	local itemKey, equipment, location = searchKeyFor(entry)
+	local itemKey, equipment, location, sellQuery = searchKeyFor(entry)
 	if not itemKey then
 		available = 0
 		amountBox:SetText("")
@@ -526,14 +564,14 @@ local function choose(entry, said)
 		local needsRefresh = (age or 0) > C.PREFETCH.fresh
 		onListings(cached, said, needsRefresh)
 		if needsRefresh then
-			Search.Request(C.OWNER, itemKey, not entry.commodity, function(results)
+			Search.Request(C.OWNER, itemKey, sellQuery, function(results)
 				if selected and selected.key == key then onListings(results, said) end
 			end, entry.commodity)
 		end
 	else
 		searchNote = (said and (said .. " ") or "") .. "Checking prices..."
 		if emb.drawComp then emb.drawComp() end
-		Search.Request(C.OWNER, itemKey, not entry.commodity, function(results)
+		Search.Request(C.OWNER, itemKey, sellQuery, function(results)
 			if selected and selected.key == key then onListings(results, said) end
 		end, entry.commodity)
 		updateTotals()

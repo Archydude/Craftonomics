@@ -706,7 +706,7 @@ function PriceScan.RefreshItems(itemIDs, label, onUpdate)
 		local itemKey = { itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
 		local info = C_AuctionHouse and C_AuctionHouse.GetItemKeyInfo and C_AuctionHouse.GetItemKeyInfo(itemKey)
 		local commodity = info and info.isCommodity
-		Search.Request(REFRESH_OWNER, itemKey, commodity ~= true, function(results)
+		Search.Request(REFRESH_OWNER, itemKey, "auto", function(results)
 			if refreshState ~= cur then return end
 			cur.done = cur.done + 1
 			if results and results.rows and results.rows[1] then

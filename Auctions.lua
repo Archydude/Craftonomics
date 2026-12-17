@@ -25,9 +25,15 @@ local LINE_STEP = 16     -- one line's top to the next one's
 local CANCEL_WIDTH = 64
 local COL_STATE_W = 76
 local COL_TIME_W = 54
-local COL_OTHERS_W = 196
-local COL_PRICE_W = 108
+local COL_OTHERS_W = 168
+local COL_PRICE_W = 98
 local COL_GAP = 8
+local LADDER_H = 166
+local SPLIT_GAP = 8
+local LADDER_ROW_HEIGHT = 22
+local LADDER_PRICE_W = 140
+local LADDER_QTY_W = 74
+local LADDER_OWNER_W = 150
 -- How long a cancel waits for the auction house before the button comes back, in seconds.
 local CANCEL_WAIT = 6
 
@@ -50,6 +56,14 @@ local STATE_TEXT = {
 local panel, body, away, emptyText, listBox, listInset, listView, headerBar, statusText, nextButton, stopScanButton
 local isEmbedded = false
 local EMBEDDED_ROW_HEIGHT = 28
+-- Right-hand competing postings ladder widgets (embedded mode) + selected auction ID.
+local ladder = {}
+local selectedKey = nil
+local userPicked = false
+
+local function rowKeyOf(auction)
+	return auction and (tostring(auction.id) .. (auction.sold and ":s" or ":a")) or nil
+end
 -- Your auctions, as drawn: { id, itemKey, itemID, link, qty, price, sold, ... }.
 local auctions = {}
 -- Whether the auction house has said what your auctions are since it opened.
@@ -117,7 +131,7 @@ end
 -- Cancelling
 ---------------------------------------------------------------------------
 
-local draw, ask
+local draw, ask, drawLadder
 
 -- Takes one auction down. Called from a click, which is what the game asks for.
 -- An auction someone bid on costs gold to cancel, so that one asks first.
@@ -194,10 +208,14 @@ local function rowTooltip(row)
 	if not auction then return end
 	GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
 	if auction.link then GameTooltip:SetHyperlink(auction.link) else GameTooltip:SetItemByID(auction.itemID) end
+	if not auction.sold and auction.seconds then
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddDoubleLine("Time left", timeText(auction.seconds), 0.8, 0.8, 0.8, 1, 1, 1)
+	end
 	local check = not auction.sold and checks[auction.key] or nil
 	if check and check.done and not check.failed and auction.price then
 		local ahead, more = aheadOf(auction, check)
-		GameTooltip:AddLine(" ")
+		if not auction.seconds then GameTooltip:AddLine(" ") end
 		GameTooltip:AddLine("Competition", 1, 0.82, 0)
 		GameTooltip:AddDoubleLine("  Lowest other", check.lowest and exact(check.lowest) or "No others",
 			0.8, 0.8, 0.8, 1, 1, 1)
@@ -206,12 +224,26 @@ local function rowTooltip(row)
 				format("%s%s", BreakUpLargeNumbers(ahead), more and "+" or ""), 0.8, 0.8, 0.8, 1, 1, 1)
 		end
 	end
+	if isEmbedded then
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(Color("simulated", "Click: inspect all postings"))
+	end
 	GameTooltip:Show()
 end
 
 local function rowClick(row)
 	local auction = row.data
-	if auction and auction.link and IsModifiedClick() then HandleModifiedItemClick(auction.link) end
+	if not auction then return end
+	if auction.link and IsModifiedClick() then
+		HandleModifiedItemClick(auction.link)
+		return
+	end
+	local rk = rowKeyOf(auction)
+	if isEmbedded and (selectedKey ~= rk or not userPicked) then
+		selectedKey = rk
+		userPicked = true
+		draw()
+	end
 end
 
 local function cancelTooltip(button)
@@ -234,6 +266,7 @@ local function layoutRow(row)
 		row.state:SetPoint("RIGHT", right, 0)
 		row.state:SetWidth(COL_STATE_W)
 		row.state:SetJustifyH("RIGHT")
+		row.time:Show()
 		row.time:SetPoint("RIGHT", row.state, "LEFT", -COL_GAP, 0)
 		row.time:SetWidth(COL_TIME_W)
 		row.time:SetJustifyH("RIGHT")
@@ -247,6 +280,7 @@ local function layoutRow(row)
 		row.name:SetPoint("RIGHT", row.prices, "LEFT", -COL_GAP, 0)
 		row.name:SetJustifyH("LEFT")
 	else
+		row.time:Show()
 		row.state:SetWidth(0)
 		row.state:SetPoint("TOPRIGHT", right, -LINE_TOP)
 		row.state:SetJustifyH("RIGHT")
@@ -271,6 +305,9 @@ local function createRow(row)
 	row.stripe = row:CreateTexture(nil, "BACKGROUND")
 	row.stripe:SetAllPoints()
 	row.stripe:SetColorTexture(1, 1, 1, 0.035)
+	row.picked = row:CreateTexture(nil, "BACKGROUND", nil, 1)
+	row.picked:SetAllPoints()
+	row.picked:SetColorTexture(1, 0.82, 0, 0.18)
 	row.highlight = row:CreateTexture(nil, "HIGHLIGHT")
 	row.highlight:SetAllPoints()
 	row.highlight:SetColorTexture(1, 1, 1, 0.08)
@@ -299,7 +336,9 @@ local function drawRow(row, auction)
 	layoutRow(row)
 	row.data = auction
 	local state = stateOf(auction)
-	row.stripe:SetShown(isEmbedded and auction._stripe == true)
+	local picked = isEmbedded and selectedKey ~= nil and rowKeyOf(auction) == selectedKey
+	row.picked:SetShown(picked)
+	row.stripe:SetShown(isEmbedded and auction._stripe == true and not picked)
 	row.name:SetText(ns.Format.Sellable(auction.itemID, auction.link, auction.qty))
 	row.state:SetText(STATE_TEXT[state])
 	row.time:SetText(Color("muted", auction.sold and "" or timeText(auction.seconds)))
@@ -311,7 +350,7 @@ local function drawRow(row, auction)
 			local ahead, more = aheadOf(auction, check)
 			if state == "notFirst" then
 				-- Nobody asks less, but others at your price are listed before yours.
-				others = format(isEmbedded and "%s%s ahead (same price)" or "%s%s before yours at this price",
+				others = format(isEmbedded and "%s%s ahead (tied)" or "%s%s before yours at this price",
 					BreakUpLargeNumbers(ahead), more and "+" or "")
 			elseif isEmbedded then
 				others = check.lowest and exact(check.lowest) or "No others"
@@ -348,12 +387,161 @@ local function byStateThenName(a, b)
 	return a.id < b.id
 end
 
--- Draws the list, the status line and the Cancel next undercut button.
+local function selectedAuction()
+	if not selectedKey then return nil end
+	for _, auction in ipairs(auctions) do
+		if rowKeyOf(auction) == selectedKey then return auction end
+	end
+end
+
+local function ensureSelection()
+	if not isEmbedded then return nil end
+	local cur = selectedAuction()
+	if cur and userPicked then return cur end
+	userPicked = false
+	for _, auction in ipairs(auctions) do
+		if not auction.sold then
+			selectedKey = rowKeyOf(auction)
+			return auction
+		end
+	end
+	if auctions[1] then
+		selectedKey = rowKeyOf(auctions[1])
+		return auctions[1]
+	end
+	selectedKey = nil
+	return nil
+end
+
+local function drawLadderRow(row, data)
+	if not row.price then
+		row.stripe = row:CreateTexture(nil, "BACKGROUND")
+		row.stripe:SetAllPoints()
+		row.stripe:SetColorTexture(1, 1, 1, 0.035)
+		row.mineBg = row:CreateTexture(nil, "BACKGROUND", nil, 1)
+		row.mineBg:SetAllPoints()
+		row.mineBg:SetColorTexture(1, 0.82, 0, 0.15)
+		row.hl = row:CreateTexture(nil, "HIGHLIGHT")
+		row.hl:SetAllPoints()
+		row.hl:SetColorTexture(1, 1, 1, 0.08)
+		row.price = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		row.price:SetPoint("LEFT", 8, 0)
+		row.price:SetWidth(LADDER_PRICE_W)
+		row.price:SetJustifyH("LEFT")
+		row.price:SetWordWrap(false)
+		row.qty = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		row.qty:SetPoint("LEFT", row.price, "RIGHT", 16, 0)
+		row.qty:SetWidth(LADDER_QTY_W)
+		row.qty:SetJustifyH("RIGHT")
+		row.qty:SetWordWrap(false)
+		row.owner = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		row.owner:SetPoint("LEFT", row.qty, "RIGHT", 28, 0)
+		row.owner:SetWidth(LADDER_OWNER_W)
+		row.owner:SetJustifyH("LEFT")
+		row.owner:SetWordWrap(false)
+		row.aheadText = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		row.aheadText:SetPoint("LEFT", row.owner, "RIGHT", 16, 0)
+		row.aheadText:SetPoint("RIGHT", -8, 0)
+		row.aheadText:SetJustifyH("RIGHT")
+		row.aheadText:SetWordWrap(false)
+		row:SetScript("OnEnter", function(self)
+			local d = self.data
+			if not (d and d.price) then return end
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetText(exact(d.price))
+			GameTooltip:AddDoubleLine("Owner", d.mine and Color("heading", "Yours") or "Other", 0.8, 0.8, 0.8, 1, 1, 1)
+			GameTooltip:AddDoubleLine("Quantity", BreakUpLargeNumbers(d.qty or 0), 0.8, 0.8, 0.8, 1, 1, 1)
+			if d.ahead and d.ahead > 0 then
+				GameTooltip:AddDoubleLine("Units ahead", BreakUpLargeNumbers(d.ahead), 0.8, 0.8, 0.8, 1, 1, 1)
+			end
+			if d.itemLevel and d.itemLevel > 0 then
+				GameTooltip:AddDoubleLine("Item level", tostring(d.itemLevel), 0.8, 0.8, 0.8, 1, 1, 1)
+			end
+			GameTooltip:Show()
+		end)
+		row:SetScript("OnLeave", GameTooltip_Hide)
+	end
+	row.data = data
+	row.mineBg:SetShown(data.mine == true)
+	row.mineBg:SetColorTexture(1, 0.82, 0, data.exactMine and 0.24 or 0.14)
+	row.stripe:SetShown(not data.mine and data.stripe == true)
+	row.price:SetText(data.price and exact(data.price) or "")
+	row.qty:SetText(BreakUpLargeNumbers(data.qty or 0))
+	local tag = data.mine and Color("heading", "Yours") or Color("muted", "Other")
+	if data.itemLevel and data.itemLevel > 0 then
+		tag = tag .. Color("muted", " · ilvl " .. data.itemLevel)
+	end
+	row.owner:SetText(tag)
+	row.aheadText:SetText(data.ahead and data.ahead > 0
+		and Color("muted", BreakUpLargeNumbers(data.ahead) .. " ahead") or Color("muted", "-"))
+end
+
+-- Draws the right-hand postings ladder for the selected auction, split into
+-- Yours vs Other at each price point in exact auction house order.
+drawLadder = function()
+	if not (ladder.wrap and isEmbedded) then return end
+	local auction = ensureSelection()
+	local rows = {}
+	if not auction then
+		ladder.title:SetText(Color("heading", "Postings"))
+		ladder.sub:SetText(Color("muted", "Click an auction to inspect postings."))
+		ladder.empty:SetText(Color("muted", "No auction selected."))
+		ladder.box:SetDataProvider(CreateDataProvider(rows))
+		ladder.empty:SetShown(true)
+		return
+	end
+	ladder.title:SetText((ns.Format.Sellable(auction.itemID, auction.link, 1):gsub("^1x ", "")))
+	local subParts = {}
+	if auction.price then
+		subParts[#subParts + 1] = format("%sx @ %s", BreakUpLargeNumbers(auction.qty or 1), exact(auction.price))
+	elseif auction.bid then
+		subParts[#subParts + 1] = format("%sx Bid %s", BreakUpLargeNumbers(auction.qty or 1), exact(auction.bid))
+	end
+	if auction.sold then
+		subParts[#subParts + 1] = Color("heading", "Sold")
+	elseif auction.seconds then
+		subParts[#subParts + 1] = timeText(auction.seconds)
+	end
+	ladder.sub:SetText(Color("muted", table.concat(subParts, " · ")))
+
+	local check = checks[auction.key]
+	if auction.sold and not (check and check.done and check.rows) then
+		ladder.empty:SetText(Color("muted", "This auction has sold."))
+	elseif not check or not check.done then
+		ladder.empty:SetText(Color("muted", "Checking postings..."))
+	elseif check.failed then
+		ladder.empty:SetText(Color("muted", "Auction house didn't answer."))
+	elseif not check.rows or #check.rows == 0 then
+		ladder.empty:SetText(Color("muted", "No postings found."))
+	else
+		local ahead = 0
+		for index, item in ipairs(check.rows) do
+			local exactMine = item.mine == true and ((item.auctionID and item.auctionID == auction.id)
+				or (not item.auctionID and auction.price and item.price == auction.price))
+			rows[#rows + 1] = {
+				price = item.price,
+				qty = item.qty or 1,
+				mine = item.mine == true,
+				exactMine = exactMine == true,
+				itemLevel = item.itemLevel,
+				ahead = ahead,
+				stripe = index % 2 == 0,
+			}
+			ahead = ahead + (item.qty or 1)
+		end
+	end
+	ladder.box:SetDataProvider(CreateDataProvider(rows), ScrollBoxConstants.RetainScrollPosition)
+	ladder.empty:SetShown(#rows == 0)
+end
+
+-- Draws the list, the postings ladder, the status line and the Cancel next undercut button.
 draw = function()
 	table.sort(auctions, byStateThenName)
+	ensureSelection()
 	for index, auction in ipairs(auctions) do auction._stripe = index % 2 == 0 end
 	listBox:SetDataProvider(CreateDataProvider(auctions), ScrollBoxConstants.RetainScrollPosition)
 	emptyText:SetShown(loaded and #auctions == 0)
+	drawLadder()
 	local undercut, checking, up, notFirst = 0, 0, 0, 0
 	for _, auction in ipairs(auctions) do
 		local state = stateOf(auction)
@@ -459,12 +647,14 @@ local function applyLayout(width, embedded)
 	listInset:ClearAllPoints()
 	if isEmbedded then
 		listInset:SetPoint("TOPLEFT", EDGE, -32)
-		listInset:SetPoint("BOTTOMRIGHT", -EDGE, BOTTOM)
+		listInset:SetPoint("BOTTOMRIGHT", -EDGE, BOTTOM + LADDER_H + SPLIT_GAP)
 		if headerBar then headerBar:Show() end
+		if ladder.wrap then ladder.wrap:Show() end
 	else
 		listInset:SetPoint("TOPLEFT", EDGE, -TOP)
 		listInset:SetPoint("BOTTOMRIGHT", -EDGE, BOTTOM)
 		if headerBar then headerBar:Hide() end
+		if ladder.wrap then ladder.wrap:Hide() end
 	end
 	if listView then listView:SetElementExtent(isEmbedded and EMBEDDED_ROW_HEIGHT or ROW_HEIGHT) end
 end
@@ -515,6 +705,66 @@ function Auctions.Attach(parent, width, _, embedded)
 		hName:SetJustifyH("LEFT")
 		hName:SetText("Item")
 		headerBar:Hide()
+
+		-- Bottom postings ladder pane (embedded mode): full-width table showing
+		-- every posting at each price point in exact order, split into Yours vs Other.
+		local lWrap = CreateFrame("Frame", nil, body)
+		lWrap:SetPoint("BOTTOMLEFT", EDGE, BOTTOM)
+		lWrap:SetPoint("BOTTOMRIGHT", -EDGE, BOTTOM)
+		lWrap:SetHeight(LADDER_H)
+		lWrap:Hide()
+		local lSub = lWrap:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		lSub:SetPoint("TOPRIGHT", -6, -2)
+		lSub:SetJustifyH("RIGHT")
+		lSub:SetWordWrap(false)
+		local lTitle = lWrap:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		lTitle:SetPoint("TOPLEFT", 6, -2)
+		lTitle:SetPoint("RIGHT", lSub, "LEFT", -12, 0)
+		lTitle:SetJustifyH("LEFT")
+		lTitle:SetWordWrap(false)
+		lTitle:SetText(Color("heading", "Postings"))
+		local lHdr = CreateFrame("Frame", nil, lWrap)
+		lHdr:SetPoint("TOPLEFT", INSET_PAD, -22)
+		lHdr:SetPoint("TOPRIGHT", -SCROLLBAR_ROOM, -22)
+		lHdr:SetHeight(16)
+		local lhPrice = lHdr:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		lhPrice:SetPoint("LEFT", 8, 0)
+		lhPrice:SetWidth(LADDER_PRICE_W)
+		lhPrice:SetJustifyH("LEFT")
+		lhPrice:SetText("Unit Price")
+		local lhQty = lHdr:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		lhQty:SetPoint("LEFT", lhPrice, "RIGHT", 16, 0)
+		lhQty:SetWidth(LADDER_QTY_W)
+		lhQty:SetJustifyH("RIGHT")
+		lhQty:SetText("Qty")
+		local lhOwner = lHdr:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		lhOwner:SetPoint("LEFT", lhQty, "RIGHT", 28, 0)
+		lhOwner:SetWidth(LADDER_OWNER_W)
+		lhOwner:SetJustifyH("LEFT")
+		lhOwner:SetText("Owner")
+		local lhAhead = lHdr:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		lhAhead:SetPoint("LEFT", lhOwner, "RIGHT", 16, 0)
+		lhAhead:SetPoint("RIGHT", -8, 0)
+		lhAhead:SetJustifyH("RIGHT")
+		lhAhead:SetText("Units ahead")
+		local lInset = CreateFrame("Frame", nil, lWrap, "InsetFrameTemplate")
+		ns.StyleInset(lInset)
+		lInset:SetPoint("TOPLEFT", 0, -40)
+		lInset:SetPoint("BOTTOMRIGHT", 0, 0)
+		local lBox = CreateFrame("Frame", nil, lWrap, "WowScrollBoxList")
+		lBox:SetPoint("TOPLEFT", lInset, "TOPLEFT", INSET_PAD, -INSET_PAD)
+		lBox:SetPoint("BOTTOMRIGHT", lInset, "BOTTOMRIGHT", -SCROLLBAR_ROOM, INSET_PAD)
+		local lScroll = CreateFrame("EventFrame", nil, lWrap, "MinimalScrollBar")
+		lScroll:SetPoint("TOPLEFT", lBox, "TOPRIGHT", 6, 0)
+		lScroll:SetPoint("BOTTOMLEFT", lBox, "BOTTOMRIGHT", 6, 0)
+		local lView = CreateScrollBoxListLinearView()
+		lView:SetElementExtent(LADDER_ROW_HEIGHT)
+		lView:SetElementInitializer("Button", drawLadderRow)
+		ScrollUtil.InitScrollBoxListWithScrollBar(lBox, lScroll, lView)
+		local lEmpty = lWrap:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		lEmpty:SetPoint("CENTER", lInset, "CENTER")
+		lEmpty:SetText(Color("muted", "Click an auction to inspect postings."))
+		ladder.wrap, ladder.title, ladder.sub, ladder.box, ladder.empty = lWrap, lTitle, lSub, lBox, lEmpty
 
 		listBox = CreateFrame("Frame", nil, body, "WowScrollBoxList")
 		listBox:SetPoint("TOPLEFT", listInset, "TOPLEFT", INSET_PAD, -INSET_PAD)
@@ -613,7 +863,7 @@ events:SetScript("OnEvent", function(_, event, auctionID)
 	end
 	if event == "AUCTION_HOUSE_CLOSED" then
 		-- What was read and asked is as old as this visit to the auction house.
-		auctions, checks, cancelling, gone, loaded = {}, {}, {}, {}, false
+		auctions, checks, cancelling, gone, loaded, selectedKey, userPicked = {}, {}, {}, {}, false, nil, false
 		StaticPopup_Hide("CRAFTONOMICS_CANCEL_AUCTION")
 	end
 	if not panel then return end
@@ -625,6 +875,7 @@ events:SetScript("OnEvent", function(_, event, auctionID)
 			gone[auctionID] = true
 			for index, auction in ipairs(auctions) do
 				if auction.id == auctionID then
+					checks[auction.key] = nil
 					table.remove(auctions, index)
 					break
 				end

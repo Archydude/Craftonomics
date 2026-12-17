@@ -12,6 +12,13 @@ ns.AuctionSearch = Search
 local RESULT_WAIT, BROWSE_WAIT = 6, 20
 -- How soon the line is tried again while the auction house is busy, in seconds.
 local BUSY_WAIT = 0.15
+-- How long to wait for Blizzard's item key cache (ITEM_KEY_ITEM_INFO_RECEIVED)
+-- before sending an item search anyway; Blizzard often drops queries sent before
+-- GetItemKeyInfo is cached.
+local KEY_INFO_WAIT = 1.5
+-- How many times to retry a premature empty search result (HasSearchResults false
+-- or HasFull*SearchResults false with 0 loaded).
+local MAX_EMPTY_RETRIES = 2
 -- Listings read from one answer: the cheapest ones are all that's needed.
 -- Commodities merge by price tier so 200 tiers covers deep queues without slowness.
 local MAX_ROWS, MAX_COMMODITY_ROWS = 40, 200
@@ -26,8 +33,20 @@ local queue, active = {}, nil
 local retryDue = false
 -- Live search results cached for this AH visit: key -> { time, commodity, rows }.
 local cache = {}
--- Why the last question failed, for /craftonomics testauctions.
+-- Why the last question failed, for /craftonomics testauctions / testsell.
 Search.lastProblem = nil
+-- Last query sent and last search event seen, for /craftonomics testsell diagnostics.
+local lastTrace = {}
+
+local function keyDesc(k)
+	if type(k) ~= "table" then return tostring(k) end
+	return string.format("%s:%s:%s:%s", tostring(k.itemID), tostring(k.itemLevel), tostring(k.itemSuffix),
+		tostring(k.battlePetSpeciesID))
+end
+
+function Search.LastTrace()
+	return lastTrace, active, #queue
+end
 
 local function cacheKey(itemKey, commodity)
 	if not (itemKey and itemKey.itemID) then return nil end
@@ -116,7 +135,7 @@ local function readItem(itemKey)
 	local rows = {}
 	for index = 1, math.min(C_AuctionHouse.GetNumItemSearchResults(itemKey), MAX_ROWS) do
 		local info = C_AuctionHouse.GetItemSearchResultInfo(itemKey, index)
-		if info and info.buyoutAmount then
+		if info and info.buyoutAmount and info.buyoutAmount > 0 then
 			rows[#rows + 1] = { price = info.buyoutAmount, bid = info.bidAmount, qty = info.quantity,
 				itemLevel = info.itemKey.itemLevel, itemLink = info.itemLink,
 				auctionID = info.auctionID, order = index,
@@ -174,13 +193,58 @@ local function finish(job, results)
 	pump()
 end
 
+local function incompleteCommodity(itemID)
+	if not (C_AuctionHouse.HasSearchResults and C_AuctionHouse.HasFullCommoditySearchResults
+		and C_AuctionHouse.MakeItemKey) then
+		return false
+	end
+	local has = C_AuctionHouse.HasSearchResults(C_AuctionHouse.MakeItemKey(itemID))
+	if not has then return true end
+	local full = C_AuctionHouse.HasFullCommoditySearchResults(itemID)
+	local qty = C_AuctionHouse.GetCommoditySearchResultsQuantity
+		and C_AuctionHouse.GetCommoditySearchResultsQuantity(itemID) or 0
+	return not full and qty == 0
+end
+
+local function incompleteItem(itemKey)
+	if not (C_AuctionHouse.HasSearchResults and C_AuctionHouse.HasFullItemSearchResults) then
+		return false
+	end
+	local has = C_AuctionHouse.HasSearchResults(itemKey)
+	if not has then return true end
+	local full = C_AuctionHouse.HasFullItemSearchResults(itemKey)
+	local qty = C_AuctionHouse.GetItemSearchResultsQuantity
+		and C_AuctionHouse.GetItemSearchResultsQuantity(itemKey) or 0
+	return not full and qty == 0
+end
+
+local function retryActive(job)
+	if active ~= job then return false end
+	if (job.retries or 0) >= MAX_EMPTY_RETRIES then return false end
+	job.retries = (job.retries or 0) + 1
+	active = nil
+	if not job.dropped then
+		table.insert(queue, 1, job)
+		if not retryDue then
+			retryDue = true
+			C_Timer.After(BUSY_WAIT, function()
+				retryDue = false
+				pump()
+			end)
+		end
+	else
+		pump()
+	end
+	return true
+end
+
 -- The order to ask for an item's listings in: the one the game's own window asks
 -- in. The two share what comes back, so another order would scramble its list.
 -- A stackable item's listings come cheapest first without being asked.
-local function sortsFor(job)
+local function sortsFor(job, info)
 	local commodity = job.commodity
 	if commodity == nil then
-		local info = C_AuctionHouse.GetItemKeyInfo(job.itemKey)
+		info = info or (C_AuctionHouse.GetItemKeyInfo and C_AuctionHouse.GetItemKeyInfo(job.itemKey))
 		commodity = info and info.isCommodity
 	end
 	return commodity and {} or priceSorts()
@@ -200,10 +264,37 @@ local function send(job)
 		C_AuctionHouse.RequestMoreBrowseResults()
 	elseif job.owned then
 		C_AuctionHouse.QueryOwnedAuctions(ownedSorts())
-	elseif job.sell then
-		C_AuctionHouse.SendSellSearchQuery(job.itemKey, sortsFor(job), job.separate)
 	else
-		C_AuctionHouse.SendSearchQuery(job.itemKey, sortsFor(job), job.separate)
+		local info = C_AuctionHouse.GetItemKeyInfo and C_AuctionHouse.GetItemKeyInfo(job.itemKey)
+		local isPet = (job.itemKey.battlePetSpeciesID or 0) > 0
+		local isComm = job.commodity == true or (info ~= nil and info.isCommodity == true)
+		local useSell
+		if job.sell == "auto" then
+			useSell = not isComm and not isPet
+		else
+			useSell = job.sell == true and not isComm and not isPet
+		end
+		local queryKey = job.itemKey
+		if useSell and ((queryKey.itemLevel or 0) ~= 0 or (queryKey.itemSuffix or 0) ~= 0) then
+			queryKey = { itemID = queryKey.itemID, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
+		end
+		local sorts = sortsFor(job, info)
+		lastTrace = {
+			sent = useSell and "SendSellSearchQuery" or "SendSearchQuery",
+			key = keyDesc(queryKey),
+			sellArg = tostring(job.sell),
+			commArg = tostring(job.commodity),
+			infoComm = info and tostring(info.isCommodity) or "nil",
+			infoEquip = info and tostring(info.isEquipment) or "nil",
+			sorts = #sorts,
+			separate = tostring(job.separate),
+			retries = job.retries or 0,
+		}
+		if useSell then
+			C_AuctionHouse.SendSellSearchQuery(queryKey, sorts, job.separate)
+		else
+			C_AuctionHouse.SendSearchQuery(queryKey, sorts, job.separate)
+		end
 	end
 end
 
@@ -222,15 +313,35 @@ pump = function()
 		end
 		return
 	end
+	local head = queue[1]
+	if head.itemKey and not head.browse and not head.owned and C_AuctionHouse.GetItemKeyInfo then
+		local info = C_AuctionHouse.GetItemKeyInfo(head.itemKey)
+		if not info then
+			local now = GetTime()
+			if not head.keyWaitUntil then head.keyWaitUntil = now + KEY_INFO_WAIT end
+			if now < head.keyWaitUntil then
+				if not retryDue then
+					retryDue = true
+					C_Timer.After(BUSY_WAIT, function()
+						retryDue = false
+						pump()
+					end)
+				end
+				return
+			end
+		end
+	end
 	local job = table.remove(queue, 1)
 	active = job
+	local attempt = (job.attempt or 0) + 1
+	job.attempt = attempt
 	local ok, problem = pcall(send, job)
 	if not ok then
 		Search.lastProblem = tostring(problem)
 		return finish(job, nil)
 	end
 	C_Timer.After(job.browse and BROWSE_WAIT or RESULT_WAIT, function()
-		if active == job then
+		if active == job and job.attempt == attempt then
 			Search.lastProblem = "the auction house didn't answer"
 			finish(job, nil)
 		end
@@ -368,6 +479,7 @@ local events = CreateFrame("Frame")
 events:RegisterEvent("AUCTION_HOUSE_SHOW")
 events:RegisterEvent("AUCTION_HOUSE_CLOSED")
 events:RegisterEvent("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+events:RegisterEvent("ITEM_KEY_ITEM_INFO_RECEIVED")
 events:RegisterEvent("COMMODITY_SEARCH_RESULTS_UPDATED")
 events:RegisterEvent("ITEM_SEARCH_RESULTS_UPDATED")
 events:RegisterEvent("OWNED_AUCTIONS_UPDATED")
@@ -383,6 +495,8 @@ events:SetScript("OnEvent", function(_, event, arg)
 		Search.onBrowseAdded, Search.onBrowseReplaced = nil, nil
 	elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
 		pump()
+	elseif event == "ITEM_KEY_ITEM_INFO_RECEIVED" then
+		if queue[1] and queue[1].itemKey and queue[1].itemKey.itemID == arg then pump() end
 	elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
 		if active and active.browse == "start" then
 			if ((active.searchString and active.searchString ~= "") or active.filtered) and Search.onBrowseReplaced then
@@ -408,6 +522,7 @@ events:SetScript("OnEvent", function(_, event, arg)
 		-- for the item on its sell page): the questions about it that are still
 		-- waiting their turn here are answered by the same listings.
 		local rows = readCommodity(arg)
+		if #rows == 0 and incompleteCommodity(arg) then return end
 		local itemKey = { itemID = arg }
 		storeCache(itemKey, true, rows)
 		learned(itemKey, rows)
@@ -426,6 +541,7 @@ events:SetScript("OnEvent", function(_, event, arg)
 		-- The game's own Sell page answered for a non-commodity item while our queue
 		-- was waiting or idle: fulfill matching non-separate requests and refresh Sell.
 		local rows = readItem(arg)
+		if #rows == 0 and incompleteItem(arg) then return end
 		if (arg.itemLevel or 0) == 0 then storeCache(arg, false, rows) end
 		learned(arg, rows, (arg.itemLevel or 0) == 0)
 		for index = #queue, 1, -1 do
@@ -448,6 +564,13 @@ events:SetScript("OnEvent", function(_, event, arg)
 	elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
 		if arg == active.itemKey.itemID then
 			local rows = readCommodity(arg)
+			lastTrace.event = "COMMODITY(" .. tostring(arg) .. ")"
+			lastTrace.rawNum = C_AuctionHouse.GetNumCommoditySearchResults(arg)
+			lastTrace.rows = #rows
+			if #rows == 0 and incompleteCommodity(arg) and retryActive(active) then
+				lastTrace.retried = (lastTrace.retried or 0) + 1
+				return
+			end
 			storeCache(active.itemKey, true, rows)
 			learned(active.itemKey, rows)
 			notifySellResults(active.itemKey, true, rows)
@@ -456,10 +579,20 @@ events:SetScript("OnEvent", function(_, event, arg)
 	elseif event == "ITEM_SEARCH_RESULTS_UPDATED" and type(arg) == "table" and arg.itemID == active.itemKey.itemID
 		and sameSpecies(arg, active.itemKey) then
 		local rows = readItemWithFallback(arg, active.itemKey)
-		if not active.separate and (active.sell or (arg.itemLevel or 0) == 0) then
+		lastTrace.event = "ITEM(" .. keyDesc(arg) .. ")"
+		lastTrace.rawNum = C_AuctionHouse.GetNumItemSearchResults(arg)
+		lastTrace.reqNum = C_AuctionHouse.GetNumItemSearchResults(active.itemKey)
+		lastTrace.hasRes = C_AuctionHouse.HasSearchResults and tostring(C_AuctionHouse.HasSearchResults(arg)) or "?"
+		lastTrace.fullRes = C_AuctionHouse.HasFullItemSearchResults and tostring(C_AuctionHouse.HasFullItemSearchResults(arg)) or "?"
+		lastTrace.rows = #rows
+		if #rows == 0 and incompleteItem(arg) and retryActive(active) then
+			lastTrace.retried = (lastTrace.retried or 0) + 1
+			return
+		end
+		if not active.separate and (active.sell == true or active.sell == "auto" or (arg.itemLevel or 0) == 0) then
 			storeCache(active.itemKey, false, rows)
 		end
-		learned(arg, rows, active.sell or (arg.itemLevel or 0) == 0)
+		learned(arg, rows, active.sell == true or active.sell == "auto" or (arg.itemLevel or 0) == 0)
 		notifySellResults(arg, false, rows)
 		finish(active, { commodity = false, rows = rows })
 	end
