@@ -24,6 +24,8 @@ local PLAN_BUDGET_MS = 5
 local plans = {}
 -- The crafting page's plan, and what it was made for (see Planner.ForCraft).
 local craftPlan, craftPlanKey
+-- recipeID -> concentration currencyID seen from the game, so craftPlanKey tracks remaining concentration.
+local concCurrencyByRecipe = {}
 -- What the game predicted for each mix of qualities. What you own doesn't change
 -- that, so it outlasts the plans: until your skill changes (see skillKey) or the
 -- form's other slots do. context -> mix (see mixKey) -> { quality, concentration,
@@ -484,9 +486,22 @@ function Planner.Choose(options)
 	return Planner.HighestRank(options)
 end
 
+local function haveConcentration(currencyID)
+	if Planner.testConcentration ~= nil then return Planner.testConcentration end
+	if not currencyID then return nil end
+	local info = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(currencyID)
+	return info and info.quantity or nil
+end
+
+local function wantsConcentration(transaction)
+	if ns.Blizzard.IsConcentrating(transaction) then return true end
+	return ns.AutoConcentrate ~= nil and ns.AutoConcentrate()
+		and not (ns.Best and ns.Best.ManualConcOff and ns.Best.ManualConcOff())
+end
+
 -- The plan, or nil. Also true when this frame's share of asking the game
 -- (PLAN_BUDGET_MS) ran out before every mix was asked about.
-local function planCraft(ctx, slots, context)
+local function planCraft(ctx, slots, context, baseContext, concentrating)
 	local recipeInfo, schematic, transaction = ctx.recipeInfo, ctx.schematic, ctx.transaction
 	local function planOf(mix, quality, concentration, ways)
 		local plan = { quality = quality, concentration = concentration, ways = ways }
@@ -507,14 +522,14 @@ local function planCraft(ctx, slots, context)
 	local goal = ns.OptimizesFor()
 	local ownedFirst = ns.db.craftStrategy == "owned"
 	local cheapestOnly = ns.db.craftStrategy == "cheapest"
-	local concentrating = ns.Blizzard.IsConcentrating(transaction)
 	-- "gold": rank -> what a mix that makes it earns (see earnings), priced when two are first compared.
 	local profits = {}
-	local function profitFor(quality, foundMix)
+	local function profitFor(quality, found)
 		local profitOf = profits[quality]
 		if not profitOf then
 			profitOf = earnings(ns.Model.Craft({ recipeInfo = recipeInfo, schematic = schematic, transaction = transaction,
-				isRecraft = ctx.isRecraft, overrides = (picksOf(slots, foundMix)), procs = true }), foundMix)
+				isRecraft = ctx.isRecraft, overrides = (picksOf(slots, found.mix)), procs = true,
+				concentrate = (found.concentration or 0) > 0 }), found.mix)
 			profits[quality] = profitOf
 		end
 		return profitOf
@@ -522,14 +537,14 @@ local function planCraft(ctx, slots, context)
 	local function beats(mix, quality, concentration, found)
 		if ownedFirst and mix.buy ~= found.mix.buy then return mix.buy < found.mix.buy end
 		if mix.unpriced ~= found.mix.unpriced then return not mix.unpriced end
-		if concentrating and goal and not cheapestOnly then
+		if concentrating and not cheapestOnly then
 			local c, fc = concentration or 0, found.concentration or 0
 			if goal == "gold" then
-				local profitOf = profitFor(quality, found.mix)
+				local profitOf = profitFor(quality, found)
 				local profit, foundProfit = profitOf(mix), profitOf(found.mix)
 				if (c > 0) ~= (fc > 0) then
-					-- With Concentrate explicitly checked on the crafting page, prefer a
-					-- profitable concentration mix whenever it earns more gold than 0-conc.
+					-- With concentration active (either Concentrate checked or auto-concentrate),
+					-- prefer a profitable concentration mix whenever it earns more gold than 0-conc.
 					if c > 0 then
 						return (profit > 0 and profit > foundProfit) or (foundProfit <= 0 and profit > foundProfit)
 					else
@@ -540,11 +555,13 @@ local function planCraft(ctx, slots, context)
 				if earnsMore(foundProfit, fc, profit, c) then return false end
 			elseif goal == "least" and c ~= fc then
 				if (c == 0) ~= (fc == 0) then
-					local profitOf = profitFor(quality, found.mix)
+					local profitOf = profitFor(quality, found)
 					local profit, foundProfit = profitOf(mix), profitOf(found.mix)
 					if (profit > 0) ~= (foundProfit > 0) then return profit > 0 end
 					if profit <= 0 and foundProfit <= 0 and profit ~= foundProfit then return profit > foundProfit end
 				end
+				return c < fc
+			elseif not goal and mix.cost == found.mix.cost and c ~= fc then
 				return c < fc
 			end
 		end
@@ -562,12 +579,30 @@ local function planCraft(ctx, slots, context)
 		if predicted == nil then
 			if debugprofilestop() > deadline then return nil, true end
 			local overrides = picksOf(slots, mix)
-			local quality, concentration, fellBack = ns.Blizzard.PredictQuality(recipeInfo.recipeID, schematic, transaction, overrides)
-			predicted = quality and { quality, concentration } or false
+			local quality, concentration, fellBack, currencyID = ns.Blizzard.PredictQuality(
+				recipeInfo.recipeID, schematic, transaction, overrides, nil, concentrating)
+			predicted = quality and { quality, concentration, currencyID } or false
 			if fellBack then anyFallback = true else known[key] = predicted end
 		end
-		local quality, concentration
-		if predicted then quality, concentration = predicted[1], predicted[2] end
+		local quality, concentration, currencyID
+		if predicted then quality, concentration, currencyID = predicted[1], predicted[2], predicted[3] end
+		if currencyID then concCurrencyByRecipe[recipeInfo.recipeID] = currencyID end
+		if concentrating and concentration and concentration > 0 then
+			local have = haveConcentration(currencyID)
+			if have ~= nil and have < concentration then
+				-- Not enough concentration to craft this mix: fall back to its 0-concentration rank.
+				local baseKnown = predictionsFor(baseContext)
+				local basePred = baseKnown[key]
+				if basePred == nil then
+					if debugprofilestop() > deadline then return nil, true end
+					local overrides = picksOf(slots, mix)
+					local bq, _, bfb = ns.Blizzard.PredictQuality(recipeInfo.recipeID, schematic, transaction, overrides, nil, false)
+					basePred = bq and { bq } or false
+					if bfb then anyFallback = true else baseKnown[key] = basePred end
+				end
+				quality, concentration = basePred and basePred[1] or nil, nil
+			end
+		end
 		if quality then
 			ways[quality] = (ways[quality] or 0) + 1
 			if ownedFirst then
@@ -596,22 +631,27 @@ local function planCraft(ctx, slots, context)
 end
 
 -- Which qualities the recipe on the crafting page should use, with what's in the
--- form's other slots and its concentration as they are: the rank the crafting
--- strategy picks, made the cheapest way (with concentration, by the
--- concentration strategy: the way that takes the least, the cheapest of those,
--- or the way that earns the most gold per point).
+-- form's other slots and concentration (when Blizzard's Concentrate is on, or the
+-- concentration strategy auto-enables it): the rank the crafting strategy picks,
+-- made the cheapest way (with concentration, by the concentration strategy).
 -- { overrides, picks, quality, concentration, ways = how many mixes make that rank }, or nil. Also true while a recipe with many mixes is still being worked out: ask again
 -- next frame.
 function Planner.ForCraft(ctx)
 	local recipeInfo, schematic, transaction = ctx.recipeInfo, ctx.schematic, ctx.transaction
 	local slots = qualitySlots(schematic, {})
 	if #slots == 0 then return end
-	local context = craftContext(recipeInfo.recipeID, schematic, transaction, slots, ns.Blizzard.IsConcentrating(transaction))
-	local key = format("%s:%s:%s", context, tostring(ns.OptimizesFor()), ns.db.craftStrategy)
+	local wantConc = wantsConcentration(transaction)
+	local context = craftContext(recipeInfo.recipeID, schematic, transaction, slots, wantConc)
+	local baseContext = wantConc and craftContext(recipeInfo.recipeID, schematic, transaction, slots, false) or context
+	local stratKey = ns.ConcentrationStrategy and ns.ConcentrationStrategy()[1] or tostring(ns.db.concentrationStrategy)
+	local have = wantConc and haveConcentration(concCurrencyByRecipe[recipeInfo.recipeID]) or nil
+	local key = format("%s:%s:%s:%s", context, stratKey, ns.db.craftStrategy, tostring(have))
 	if key ~= craftPlanKey then
-		local plan, pending, fellBack = planCraft(ctx, slots, context)
+		local plan, pending, fellBack = planCraft(ctx, slots, context, baseContext, wantConc)
 		if pending then return nil, true end
 		if fellBack then return plan end
+		have = wantConc and haveConcentration(concCurrencyByRecipe[recipeInfo.recipeID]) or nil
+		key = format("%s:%s:%s:%s", context, stratKey, ns.db.craftStrategy, tostring(have))
 		craftPlan, craftPlanKey = plan or false, key
 	end
 	return craftPlan or nil
@@ -632,9 +672,10 @@ function Planner.Explain()
 			tostring(C_TradeSkillUI.GetItemReagentQualityByItemInfo(itemID)))
 	end
 	local concentrating = ns.Blizzard.IsConcentrating(transaction)
-	say("Recipe %d, recraft %s, item %s, concentrating %s, strategy %s, concentration strategy %s", recipeID,
+	local wantConc = wantsConcentration(transaction)
+	say("Recipe %d, recraft %s, item %s, concentrating %s (want %s), strategy %s, concentration strategy %s", recipeID,
 		tostring(ctx.isRecraft), tostring((transaction:GetAllocationItemGUID())), tostring(concentrating),
-		tostring(ns.db.craftStrategy), tostring(ns.db.concentrationStrategy))
+		tostring(wantConc), tostring(ns.db.craftStrategy), tostring(ns.db.concentrationStrategy))
 	for _, entry in ipairs(transaction:CreateCraftingReagentInfoTbl()) do
 		local itemID = entry.reagent and entry.reagent.itemID
 		say("  form: slot %s, %s x%s", tostring(entry.dataSlotIndex), itemID and name(itemID) or "?", tostring(entry.quantity))
@@ -647,10 +688,10 @@ function Planner.Explain()
 		local overrides = picksOf(slots, mix)
 		local names = {}
 		for i, entry in ipairs(slots) do names[i] = format("%dx %s", entry.qty, name(entry.options[mix[i]].itemID)) end
-		quality, concentration = ns.Blizzard.PredictQuality(recipeID, schematic, transaction, overrides)
+		quality, concentration = ns.Blizzard.PredictQuality(recipeID, schematic, transaction, overrides, nil, wantConc)
 		-- The profit as the panel would show it, and what each concentration point earns.
 		local profit = ns.Model.Shown(ns.Model.Craft({ recipeInfo = recipeInfo, schematic = schematic, transaction = transaction,
-			isRecraft = ctx.isRecraft, overrides = overrides, procs = true })) / 10000
+			isRecraft = ctx.isRecraft, overrides = overrides, procs = true, concentrate = (concentration or 0) > 0 })) / 10000
 		local perPoint = concentration and concentration > 0 and format(", %.2fg per point", profit / concentration) or ""
 		say("Mix: rank %s, concentration %s, cost %s, profit %.0fg%s: %s", tostring(quality), tostring(concentration),
 			tostring(math.floor(mix.cost / 10000)), profit, perPoint, table.concat(names, ", "))

@@ -1511,7 +1511,10 @@ local function bestTooltip(kind, best, recipeID)
 		tip:SetText(kind == "order" and "Use the most profitable materials" or "Use Craftonomics materials")
 		tip:AddLine("Puts these in the form:", 1, 1, 1)
 		for _, pick in ipairs(best.list) do tip:AddLine(Item(pick.itemID, pick.qty), 1, 1, 1) end
-		if best.concentrate then tip:AddLine("and turns on concentration, which it needs.", 1, 1, 1, true) end
+		if best.concentrate then
+			tip:AddLine(best.concentration and format("and turns on concentration (%d).", best.concentration)
+				or "and turns on concentration, which it needs.", 1, 1, 1, true)
+		end
 		tip:AddLine(bestExplanation(kind, best) .. " What you own counts at what it would sell for.", 0.53, 0.53, 0.53, true)
 		if best.toQuality then
 			tip:AddLine(format("Makes %s instead of %s.", rankIcon(recipeID, best.toQuality),
@@ -1564,23 +1567,65 @@ local function drawConcentration(model)
 	end
 end
 
--- How well the item sells, from TSM: the share of its auctions that sell. On an
--- alt with saved TSM prices, which don't carry that, how many sell a day in your region.
+-- How well the item sells, from TSM: the share of its auctions that sell (with
+-- TSM's region-wide daily sales inline when available). On an alt with saved TSM
+-- prices, which don't carry sale rate, how many sell a day in your region.
 local function drawDemand(output, marketRow)
 	if not output.link then return end
+	local perDay = ns.Prices.HasTSM() and ns.Prices.SoldPerDay and ns.Prices.SoldPerDay(output.link) or nil
+	local perDayText = perDay and (ns.Format.SoldPerDay and ns.Format.SoldPerDay(perDay)
+		or (perDay < 10 and format("%.1f", perDay) or BreakUpLargeNumbers(math.floor(perDay + 0.5)))) or nil
+
+	local function demandTooltip(rate, tsm, sold, total)
+		local showPerDay = tsm and perDay or nil
+		if not (rate or showPerDay) then return nil end
+		return function(tip)
+			tip:SetText(showPerDay and "Sale rate & volume" or "Sale rate")
+			if rate then
+				local rateVal = ns.Format.SaleRate(rate)
+				if not tsm and sold and total then
+					rateVal = rateVal .. " " .. Color("muted", format("(%d/%d)", sold, total))
+				end
+				tip:AddDoubleLine(tsm and "TSM sale rate" or "Your sale rate", rateVal, 1, 1, 1, 1, 1, 1)
+			end
+			if showPerDay then
+				tip:AddDoubleLine("Region sold per day " .. Color("muted", "(TSM)"), perDayText, 1, 1, 1, 1, 1, 1)
+				tip:AddLine(" ")
+				tip:AddLine("Region-wide average daily sales across all realms in TSM — your realm's share will be smaller.",
+					0.7, 0.7, 0.7, true)
+				local batch = math.max(math.floor((output.made or 1) * count + 0.5), 1)
+				if count > 1 and showPerDay > 0 and batch > showPerDay then
+					tip:AddLine(" ")
+					tip:AddLine(format("Crafting %s items is about %.1f days of region-wide sales.",
+						BreakUpLargeNumbers(batch), batch / showPerDay), 1, 0.82, 0, true)
+				end
+			end
+		end
+	end
+
 	if ns.Prices.HasSaleRate() then
 		local rate, rateFrom, sold, total = ns.Prices.SaleRate(output.link, output.itemID)
 		local tsm = (rateFrom or ns.Prices.SaleRateSource()) == "tsm"
 		local label = tsm and ("Sale rate " .. Color("muted", "(TSM)")) or "Your sale rate"
-		local value = rate and ns.Format.SaleRate(rate) or Color("muted", "-")
-		if rate and not tsm and sold and total then
-			value = value .. " " .. Color("muted", format("(%d/%d)", sold, total))
+		local value
+		if rate then
+			value = ns.Format.SaleRate(rate)
+			if not tsm and sold and total then
+				value = value .. " " .. Color("muted", format("(%d/%d)", sold, total))
+			elseif tsm and perDayText then
+				value = value .. Color("muted", " · ") .. perDayText .. Color("muted", "/day")
+			end
+		elseif tsm and perDayText then
+			value = perDayText .. Color("muted", "/day")
+		else
+			value = Color("muted", "-")
 		end
-		marketRow(label, value)
+		local tipFn = demandTooltip(rate, tsm, sold, total)
+		marketRow(label, value, nil, tipFn and nop or nil, tipFn)
 	elseif ns.Prices.HasTSM() then
-		local perDay = ns.Prices.SoldPerDay(output.link)
-		local text = perDay and (perDay < 10 and format("%.1f", perDay) or BreakUpLargeNumbers(math.floor(perDay + 0.5)))
-		marketRow("Sells per day " .. Color("muted", "(TSM)"), text or Color("muted", "-"))
+		local tipFn = demandTooltip(nil, true)
+		marketRow("Sells per day " .. Color("muted", "(TSM)"), perDayText or Color("muted", "-"),
+			nil, tipFn and nop or nil, tipFn)
 	end
 	-- How far its market value is from its historical price, from TSM or scan history.
 	if ns.Prices.HasTrend() then
@@ -2075,17 +2120,14 @@ local function drawCraft(model)
 	-- Right above the blue row, which follows it. (Orders have their own rule.)
 	addGap()
 	addStrategyDropdown()
-	-- Only where materials come in qualities. Faded when it has nothing to choose
-	-- between: a craft only spends concentration with Concentrate on, and then
-	-- only when more than one mix of materials makes the rank.
+	-- Only where materials come in qualities. Always active on quality recipes so
+	-- you can toggle auto-concentration right from the panel (faded only under
+	-- Cheapest materials or recipes without quality reagents/ranks).
 	if ns.QUALITY_CRAFTING then
-		addConcentrationDropdown(not model.concentrating
-			and "Concentrate is off in the crafting window, so this changes nothing for this recipe right now."
-			or ns.db.craftStrategy == "cheapest"
+		addConcentrationDropdown(ns.db.craftStrategy == "cheapest"
 			and "Crafting strategy is set to Cheapest materials, so this changes nothing for this recipe."
+			or not model.hasQualities and "This recipe has no quality ranks to concentrate for."
 			or model.ways == 0 and "This recipe has no materials or ranks to choose between, so this changes nothing for it."
-			or model.ways == 1 and "Only one combination of materials fits your crafting strategy for this rank, so this "
-				.. "changes nothing for this recipe."
 			or nil)
 	end
 	addVendorRow()

@@ -23,6 +23,11 @@ local ROW_HEIGHT = 56    -- three lines: the item, your price, then what others 
 local LINE_TOP = 4       -- row's top to its first line
 local LINE_STEP = 16     -- one line's top to the next one's
 local CANCEL_WIDTH = 64
+local COL_STATE_W = 76
+local COL_TIME_W = 54
+local COL_OTHERS_W = 196
+local COL_PRICE_W = 108
+local COL_GAP = 8
 -- How long a cancel waits for the auction house before the button comes back, in seconds.
 local CANCEL_WAIT = 6
 
@@ -189,6 +194,18 @@ local function rowTooltip(row)
 	if not auction then return end
 	GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
 	if auction.link then GameTooltip:SetHyperlink(auction.link) else GameTooltip:SetItemByID(auction.itemID) end
+	local check = not auction.sold and checks[auction.key] or nil
+	if check and check.done and not check.failed and auction.price then
+		local ahead, more = aheadOf(auction, check)
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine("Competition", 1, 0.82, 0)
+		GameTooltip:AddDoubleLine("  Lowest other", check.lowest and exact(check.lowest) or "No others",
+			0.8, 0.8, 0.8, 1, 1, 1)
+		if ahead > 0 then
+			GameTooltip:AddDoubleLine("  Ahead of yours",
+				format("%s%s", BreakUpLargeNumbers(ahead), more and "+" or ""), 0.8, 0.8, 0.8, 1, 1, 1)
+		end
+	end
 	GameTooltip:Show()
 end
 
@@ -215,19 +232,19 @@ local function layoutRow(row)
 	local right = -(4 + CANCEL_WIDTH + 8)
 	if isEmbedded then
 		row.state:SetPoint("RIGHT", right, 0)
-		row.state:SetWidth(76)
+		row.state:SetWidth(COL_STATE_W)
 		row.state:SetJustifyH("RIGHT")
-		row.time:SetPoint("RIGHT", row.state, "LEFT", -8, 0)
-		row.time:SetWidth(66)
+		row.time:SetPoint("RIGHT", row.state, "LEFT", -COL_GAP, 0)
+		row.time:SetWidth(COL_TIME_W)
 		row.time:SetJustifyH("RIGHT")
-		row.others:SetPoint("RIGHT", row.time, "LEFT", -10, 0)
-		row.others:SetWidth(176)
+		row.others:SetPoint("RIGHT", row.time, "LEFT", -COL_GAP, 0)
+		row.others:SetWidth(COL_OTHERS_W)
 		row.others:SetJustifyH("RIGHT")
-		row.prices:SetPoint("RIGHT", row.others, "LEFT", -10, 0)
-		row.prices:SetWidth(124)
+		row.prices:SetPoint("RIGHT", row.others, "LEFT", -COL_GAP, 0)
+		row.prices:SetWidth(COL_PRICE_W)
 		row.prices:SetJustifyH("RIGHT")
 		row.name:SetPoint("LEFT", 6, 0)
-		row.name:SetPoint("RIGHT", row.prices, "LEFT", -10, 0)
+		row.name:SetPoint("RIGHT", row.prices, "LEFT", -COL_GAP, 0)
 		row.name:SetJustifyH("LEFT")
 	else
 		row.state:SetWidth(0)
@@ -294,7 +311,13 @@ local function drawRow(row, auction)
 			local ahead, more = aheadOf(auction, check)
 			if state == "notFirst" then
 				-- Nobody asks less, but others at your price are listed before yours.
-				others = format("%s%s before yours at this price", BreakUpLargeNumbers(ahead), more and "+" or "")
+				others = format(isEmbedded and "%s%s ahead (same price)" or "%s%s before yours at this price",
+					BreakUpLargeNumbers(ahead), more and "+" or "")
+			elseif isEmbedded then
+				others = check.lowest and exact(check.lowest) or "No others"
+				if ahead > 0 then
+					others = others .. format(" · %s%s ahead", BreakUpLargeNumbers(ahead), more and "+" or "")
+				end
 			else
 				others = check.lowest and ("Lowest other " .. exact(check.lowest)) or "No others"
 				if ahead > 0 then
@@ -480,15 +503,15 @@ function Auctions.Attach(parent, width, _, embedded)
 		end
 		local hState = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 		hState:SetPoint("RIGHT", headerBar, "RIGHT", right, 0)
-		hState:SetWidth(76)
+		hState:SetWidth(COL_STATE_W)
 		hState:SetJustifyH("RIGHT")
 		hState:SetText("Status")
-		local hTime = col("Time", hState, "RIGHT", -8, 66, "RIGHT")
-		local hOthers = col("Competition", hTime, "RIGHT", -10, 176, "RIGHT")
-		local hPrice = col("Your price", hOthers, "RIGHT", -10, 124, "RIGHT")
+		local hTime = col("Time", hState, "RIGHT", -COL_GAP, COL_TIME_W, "RIGHT")
+		local hOthers = col("Competition", hTime, "RIGHT", -COL_GAP, COL_OTHERS_W, "RIGHT")
+		local hPrice = col("Your price", hOthers, "RIGHT", -COL_GAP, COL_PRICE_W, "RIGHT")
 		local hName = headerBar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 		hName:SetPoint("LEFT", headerBar, "LEFT", 6, 0)
-		hName:SetPoint("RIGHT", hPrice, "LEFT", -10, 0)
+		hName:SetPoint("RIGHT", hPrice, "LEFT", -COL_GAP, 0)
 		hName:SetJustifyH("LEFT")
 		hName:SetText("Item")
 		headerBar:Hide()

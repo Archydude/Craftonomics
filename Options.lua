@@ -48,7 +48,11 @@ local function onChanged(key)
 	if (not key or STRATEGY_KEYS[key] or key == "saveTSMPrices") and ns.Prices and ns.Prices.ClearCache then
 		ns.Prices.ClearCache()
 	end
-	if (not key or STRATEGY_KEYS[key]) and ns.Best and ns.Best.Forget then ns.Best.Forget() end
+	if (not key or STRATEGY_KEYS[key]) and ns.Best and ns.Best.Forget then
+		local stopConc = (key == "concentrationStrategy" or key == "craftStrategy")
+			and ns.AutoConcentrate and not ns.AutoConcentrate() or false
+		ns.Best.Forget(stopConc)
+	end
 	ns.Planner.Reset()
 	ns.Panel.Place()
 	ns.Panel.Refresh()
@@ -611,9 +615,10 @@ function Options.Create()
 		end
 		dropdown("concentrationStrategy", ns.CONCENTRATION_STRATEGY_TITLE, ns.CONCENTRATION_STRATEGIES, concentrationTip ..
 			"Gold per point counts the profit as the panel shows it, with procs when Count procs in profits is on.\n\n" ..
-			"It picks the materials for Use Craftonomics Reagents on the order form and the crafting page. Patron orders " ..
-			"don't use concentration while Spend concentration on is set to Don't use concentration. Also on the panel " ..
-			"and in the gear at the bottom of the Patron tab.")
+			"On the crafting page, picking anything other than Don't concentrate lets Use Craftonomics Reagents turn on " ..
+			"concentration automatically when it's better. Patron orders always follow their own Spend concentration on " ..
+			"setting (using the cheapest materials when this is set to Don't concentrate). Also on the panel and in the " ..
+			"gear at the bottom of the Patron tab.")
 		checkbox("nextLosing", ns.NEXT_LOSING, ns.NEXT_LOSING_TIP ..
 			"\n\nYou can also switch it with the gear at the bottom of the Patron tab.")
 		header("Patron bags and Moxie")
@@ -698,6 +703,11 @@ function Options.Create()
 		(quality and ""
 			or " With TSM on WoW Forever, it counts every ruleset of your region together (Normal, PvP...), not just yours.") ..
 		" A high rate means it sells; a low one that most auctions expire.\n\nNot on items you can't post, like soulbound ones.")
+	checkbox("tipSoldPerDay", "Show sold per day",
+		"On item tooltips: TSM's region-wide average daily sales, shown inline beside TSM Sale Rate " ..
+		"(e.g. \"48% · 2.1/day\"), or on its own TSM Sold/Day line when Show sale rate is off.\n\n" ..
+		"Counts all realms in your region together, so your realm's share is smaller. Requires TSM or saved TSM prices. " ..
+		"Not on items you can't post.")
 	checkbox("tipTrend", "Show trend",
 		"On item tooltips: Trend (or TSM Trend when using TSM), how far the item's 14-day market value" ..
 		(quality and "" or " on your realm") ..

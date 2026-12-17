@@ -225,7 +225,7 @@ ns.DEFAULTS = {
 	recipesView = "list",      -- what the All recipes window shows: the "list", or a heatmap of "crafted" items or of "materials"
 	patronSort = false,   -- the Patron tab sorted by profit: "desc" | "asc", or false for Blizzard's sort
 	concentrationFor = "profit", -- patron orders that need concentration get it by: "profit" | "knowledge", or "none" of it
-	concentrationStrategy = "cheapest", -- where concentration is spent, the qualities picked: "cheapest" | "least" concentration | most "gold" per point
+	concentrationStrategy = "none", -- crafting page auto-concentrate & material picks: "none" | "cheapest" | "least" | "gold"
 	patronMaterials = "cheapest", -- patron orders' material qualities: "cheapest" | "owned" (see ns.PATRON_MATERIALS_CHOICES)
 	patronReach = "materials",    -- reaching an order's minimum quality: "materials" | "concentration" first
 	nextLosing = true,    -- the Patron tab's Next order button goes on to orders that lose gold
@@ -251,6 +251,7 @@ ns.DEFAULTS = {
 	tipDeposit = true,
 	tipExpectedDeposit = false, -- item tooltips: expected lost AH deposits based on sale rate
 	tipSaleRate = true,   -- item tooltips: TSM's sale rate
+	tipSoldPerDay = true, -- item tooltips: TSM's region-wide daily sales (inline with TSM Sale Rate)
 	tipTrend = true,      -- item tooltips: market value against historical price (TSM or scan history)
 	tipLowest = true,     -- item tooltips: lowest auction against market value, with Cheap or Expensive
 	tipBestCraft = true,  -- item tooltips: for a material, your most profitable recipe that takes it
@@ -328,18 +329,23 @@ ns.COUNT_PATRON_BAGS_TIP = "Include the learned live auction house value of Arti
 	"Off (default): patron order profits only count real gold and directly sellable rewards, while hovering a " ..
 	"bag or Moxie still shows its learned drop breakdown."
 
--- The concentration strategy: which material qualities are picked where
--- concentration is spent. On the panel, in the options and in the Patron tab's
--- gear menu. { key, label, tooltip }.
+-- The concentration strategy: whether the crafting page auto-enables
+-- concentration (with Use Craftonomics Reagents) and which material qualities
+-- are picked where concentration is spent. On the panel, in the options and in
+-- the Patron tab's gear menu. { key, label, tooltip }.
 ns.CONCENTRATION_STRATEGY_TITLE = "Concentration strategy"
-ns.CONCENTRATION_STRATEGY_TIP = "Within the target rank, which material qualities are picked where concentration is spent: on orders that " ..
-	"only reach their minimum quality with concentration, and on the crafting page with Concentrate on (except with Cheapest materials)."
+ns.CONCENTRATION_STRATEGY_TIP = "On the crafting page, controls whether Craftonomics turns on concentration automatically " ..
+	"(except with Cheapest materials) and which material qualities it picks for it. On crafting orders, Spend concentration " ..
+	"on controls whether concentration is used and this picks the materials."
 ns.CONCENTRATION_STRATEGIES = {
-	{ "cheapest", "Lowest material cost (default)", "The cheapest material qualities for that rank, whatever concentration they take." },
-	{ "least", "Least concentration", "The material qualities that take the least concentration, and the " ..
-		"cheapest of those. The materials cost more, but your concentration lasts for more crafts." },
-	{ "gold", "Most gold per point", "The material qualities that earn the most gold for each concentration point. " ..
-		"Cheaper materials win when what they save is worth the extra concentration." },
+	{ "none", "Don't concentrate (default)", "Never turns concentration on automatically on the crafting page (you can still " ..
+		"toggle Blizzard's Concentrate button yourself). Patron orders keep following Spend concentration on, using the cheapest materials." },
+	{ "cheapest", "Lowest material cost", "Turns concentration on automatically on the crafting page when it's better, " ..
+		"picking the cheapest material qualities for that rank." },
+	{ "least", "Least concentration", "Turns concentration on automatically on the crafting page when it's better, " ..
+		"picking the material qualities that take the least concentration, and the cheapest of those." },
+	{ "gold", "Most gold per point", "Turns concentration on automatically on the crafting page when it's better, " ..
+		"picking the material qualities that earn the most gold for each concentration point." },
 }
 
 -- One of those: the one for `key`, or the one in use.
@@ -354,7 +360,12 @@ end
 -- What the concentration strategy picks by, when not just the cheapest: "least", "gold", or nil.
 function ns.OptimizesFor()
 	local key = ns.ConcentrationStrategy()[1]
-	return key ~= "cheapest" and key or nil
+	return (key == "least" or key == "gold") and key or nil
+end
+
+-- Whether the concentration strategy auto-enables concentration on the crafting page.
+function ns.AutoConcentrate()
+	return ns.ConcentrationStrategy()[1] ~= "none" and ns.db.craftStrategy ~= "cheapest"
 end
 
 -- The "Next order: include orders that lose gold" option, in the Patron tab's gear menu and the options.

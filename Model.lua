@@ -402,16 +402,20 @@ local function differsFromForm(schematic, transaction, overrides)
 end
 
 -- For the recipe on the crafting page: the crafting strategy's materials (see
--- Planner.ForCraft), when the form has something else. Same shape as
--- bestMaterials below, plus fromQuality/toQuality when they make another rank
--- than the form; concentration is left as you set it.
+-- Same shape as bestMaterials below, plus fromQuality/toQuality when they make
+-- another rank than the form; turns on concentration when the plan needs it.
 local function bestCraftMaterials(ctx, model)
 	local schematic, transaction = ctx.schematic, ctx.transaction
 	local plan = ns.Planner.ForCraft(ctx)
-	if not (plan and differsFromForm(schematic, transaction, plan.overrides)) then return end
+	if not plan then return end
+	local formIsConc = ns.Blizzard.IsConcentrating(transaction)
+	local planConc = plan.concentration or 0
+	local concentrate = planConc > 0 and not formIsConc
+	if not (concentrate or differsFromForm(schematic, transaction, plan.overrides)) then return end
 
 	local planned = Model.Craft({ recipeInfo = ctx.recipeInfo, schematic = schematic, transaction = transaction,
-		isRecraft = ctx.isRecraft, overrides = plan.overrides, procs = ns.db.countProcs })
+		isRecraft = ctx.isRecraft, overrides = plan.overrides, procs = ns.db.countProcs,
+		concentrate = planConc > 0 })
 	local formShown = model.realProfit
 	if ns.db.countProcs and model.procs then
 		local resRate = model.procs.chances and model.procs.savedShare
@@ -426,8 +430,7 @@ local function bestCraftMaterials(ctx, model)
 	local otherRank = formQuality and plan.quality ~= formQuality
 	local betterRank = otherRank and plan.quality > formQuality
 	-- Or, with a concentration strategy that picks for it, when it takes less than the form does.
-	local planConc = plan.concentration or 0
-	local formConc = ns.Blizzard.IsConcentrating(transaction)
+	local formConc = formIsConc
 		and (ns.Blizzard.FormConcentrationCost(ctx.recipeInfo.recipeID, schematic, transaction) or 0) or 0
 	local savesConcentration = ns.db.craftStrategy ~= "cheapest" and ns.OptimizesFor() and formConc > planConc
 		and (planConc > 0 or plannedShown > 0 or formShown <= 0)
@@ -436,7 +439,7 @@ local function bestCraftMaterials(ctx, model)
 	-- Or, with "Cheapest materials", whenever the planned materials cost less than the form's.
 	local savesCost = ns.db.craftStrategy == "cheapest" and planned.cost < model.realCost
 	if gain <= 0 and not betterRank and not savesConcentration and not usesOwned and not savesCost then return end
-	return { picks = plan.overrides, list = plan.picks, concentrate = false, concentration = plan.concentration,
+	return { picks = plan.overrides, list = plan.picks, concentrate = concentrate, concentration = plan.concentration,
 		savesConcentration = savesConcentration and true or false, usesOwned = usesOwned, savesCost = savesCost, gain = gain,
 		fromQuality = otherRank and formQuality or nil, toQuality = otherRank and plan.quality or nil }
 end
@@ -552,6 +555,7 @@ function Model.Craft(ctx)
 		canSimulate = true,
 		simulating = simulating,
 		concentrating = ns.Blizzard.IsConcentrating(transaction), -- Concentrate is on in the form
+		hasQualities = schematic.hasCraftingOperationInfo == true and recipeInfo.qualityIDs ~= nil and #recipeInfo.qualityIDs > 1,
 		notes = notes,
 	}
 

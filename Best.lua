@@ -23,22 +23,40 @@ local boxes = {}
 -- in once and a slot you change afterwards stays as you set it. Cleared for each
 -- order or recipe.
 local applied = {}
--- Whether the checkbox turned concentration on for the open order.
+-- Whether the checkbox turned concentration on for the open order or recipe.
 local concentrated = false
 -- Whether Blizzard's Concentrate box was checked on the crafting page at the last check.
 local lastConcentrating
+-- Whether the user manually unchecked Blizzard's Concentrate on the open recipe.
+local manualConcOff = false
+
+local function onCraftPage()
+	return ns.Blizzard and ns.Blizzard.ActivePage and ns.Blizzard.ActivePage() == "craft"
+end
 
 local function forget()
 	wipe(applied)
 	concentrated = false
 	lastConcentrating = nil
+	manualConcOff = false
+end
+
+-- True when the user manually turned Blizzard's Concentrate off on the open recipe.
+function Best.ManualConcOff()
+	return manualConcOff
 end
 
 -- Clears remembered picks so the next redraw re-applies (e.g. after a strategy change),
 -- while keeping `concentrated` so unticking the checkbox still turns off concentration it enabled.
-function Best.Forget()
+-- With `stopConcentration`, turns off concentration Craftonomics enabled on the crafting page.
+function Best.Forget(stopConcentration)
 	wipe(applied)
 	lastConcentrating = nil
+	manualConcOff = false
+	if stopConcentration and concentrated and onCraftPage() and ns.Blizzard.StopConcentration then
+		concentrated = false
+		ns.Blizzard.StopConcentration()
+	end
 end
 
 local function keyOf(model)
@@ -50,6 +68,11 @@ end
 -- Puts `best` (a model's best materials) in the form. `quiet`: nothing in chat
 -- about materials you're short of.
 function Best.Use(best, quiet)
+	if best.concentrate then
+		concentrated = true
+		manualConcOff = false
+		lastConcentrating = true
+	end
 	local short = ns.Blizzard.UseMaterials(best.picks, best.concentrate)
 	-- The form has them now, so what-if picks would only hide that.
 	ns.Simulation.Reset()
@@ -66,6 +89,19 @@ function Best.Check(model)
 	if model.kind == "craft" then
 		if lastConcentrating ~= nil and lastConcentrating ~= model.concentrating then
 			wipe(applied)
+			if lastConcentrating and not model.concentrating then
+				-- User manually turned Blizzard's Concentrate off on this recipe:
+				-- respect their click instead of turning it right back on.
+				manualConcOff = true
+				lastConcentrating = false
+				if model.best and model.best.concentrate then
+					if ns.Planner and ns.Planner.Reset then ns.Planner.Reset() end
+					if ns.Panel and ns.Panel.Refresh then ns.Panel.Refresh() end
+					return
+				end
+			else
+				manualConcOff = false
+			end
 		end
 		lastConcentrating = model.concentrating
 	end
@@ -75,10 +111,6 @@ function Best.Check(model)
 	applied[key] = true
 	if model.best.concentrate then concentrated = true end
 	Best.Use(model.best, true)
-end
-
-local function onCraftPage()
-	return ns.Blizzard.ActivePage() == "craft"
 end
 
 local function showTooltip(self)
@@ -93,8 +125,9 @@ local function showTooltip(self)
 		GameTooltip:AddLine(strategy[4], 1, 1, 1, true)
 		GameTooltip:AddLine("Change it in the options or at the bottom of the Best crafts list.", 0.53, 0.53, 0.53, true)
 		GameTooltip:AddLine(" ")
-		GameTooltip:AddLine("Concentration stays as you set it. With it on, the ranks it reaches count, and the "
-			.. "concentration strategy picks the materials for them.", 1, 1, 1, true)
+		GameTooltip:AddLine("When your concentration strategy isn't Don't concentrate (and crafting strategy isn't "
+			.. "Cheapest materials), this also turns on concentration when it beats crafting without it. With "
+			.. "Don't concentrate, concentration stays as you set it.", 1, 1, 1, true)
 	else
 		GameTooltip:AddLine("Puts the most profitable materials in every crafting order you open: the cheapest qualities "
 			.. "that still reach the order's minimum quality, with what you own counted at what it would sell for. "

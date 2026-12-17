@@ -216,7 +216,7 @@ local function onItem(tooltip, data)
 	if not db or not C_AuctionHouse then return end
 	if not (db.tipVendorBuy or db.tipVendorSell or db.tipDisenchant or db.tipAuction or db.tipMarketValue
 		or db.tipCraftCost or db.tipOwnedCraftCost or db.tipCraftVsAH or db.tipDeposit or db.tipExpectedDeposit
-		or db.tipSaleRate or db.tipTrend or db.tipLowest or db.tipBestCraft or db.tipRecipe or db.tipWaylaidCrate) then
+		or db.tipSaleRate or db.tipSoldPerDay or db.tipTrend or db.tipLowest or db.tipBestCraft or db.tipRecipe or db.tipWaylaidCrate) then
 		return
 	end
 	local itemID = data and data.id
@@ -285,6 +285,7 @@ local function onItem(tooltip, data)
 		rate, rateFrom, rateSold, rateTotal = ns.Prices.SaleRate(itemKey, itemID)
 	end
 	local showRate = db.tipSaleRate and rate or nil
+	local soldPerDay = postable and db.tipSoldPerDay and ns.Prices.SoldPerDay and ns.Prices.SoldPerDay(itemKey) or nil
 	local expectedDepositText
 	if postable and db.tipExpectedDeposit and rawDeps and rate and rate > 0 and ns.Prices.ExpectedDeposit then
 		local minSamples = ns.Sales and ns.Sales.MIN_DECISION_SAMPLES or 3
@@ -317,7 +318,7 @@ local function onItem(tooltip, data)
 		recipe = ns.AllRecipes.Scroll(itemID)
 	end
 	if not (vendorBuy or vendorSell or disenchant or price or marketValue or showCraftCost or ownedCost or craftVsAH
-		or list or expectedDepositText or showRate or trend or lowest or best or recipe or waylaid) then
+		or list or expectedDepositText or showRate or soldPerDay or trend or lowest or best or recipe or waylaid) then
 		return
 	end
 
@@ -372,14 +373,22 @@ local function onItem(tooltip, data)
 	if craftVsAH then
 		tooltip:AddDoubleLine("  Craft vs AH", ns.Format.CraftVsAH(craftVsAH), 1, 0.82, 0, 1, 1, 1)
 	end
+	local soldPerDayText = soldPerDay and ns.Format and ns.Format.SoldPerDay and ns.Format.SoldPerDay(soldPerDay) or nil
 	if showRate then
 		local tsm = rateFrom == "tsm" or (rateFrom == nil and ns.Prices.SaleRateSource and ns.Prices.SaleRateSource() == "tsm")
 		local label = tsm and "  TSM Sale Rate" or "  Your Sale Rate"
 		local value = ns.Format.SaleRate(showRate)
 		if not tsm and rateSold and rateTotal then
 			value = value .. " " .. ns.Color("muted", format("(%d/%d)", rateSold, rateTotal))
+		elseif tsm and soldPerDayText then
+			value = value .. ns.Color("muted", " · ") .. soldPerDayText .. ns.Color("muted", "/day")
 		end
 		tooltip:AddDoubleLine(label, value, 1, 0.82, 0, 1, 1, 1)
+		if not tsm and soldPerDayText then
+			tooltip:AddDoubleLine("  TSM Sold/Day", soldPerDayText, 1, 0.82, 0, 1, 1, 1)
+		end
+	elseif soldPerDayText then
+		tooltip:AddDoubleLine("  TSM Sold/Day", soldPerDayText, 1, 0.82, 0, 1, 1, 1)
 	end
 	if trend then
 		tooltip:AddDoubleLine(trendFrom == "tsm" and "  TSM Trend" or "  Trend", ns.Format.Trend(trend), 1, 0.82, 0, 1, 1, 1)

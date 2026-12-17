@@ -188,8 +188,21 @@ function Blizzard.UseMaterials(picks, concentrate)
 		transaction:SetManuallyAllocated(true)
 		form:UpdateAllSlots()
 	end
-	if concentrate and transaction.SetApplyConcentration then transaction:SetApplyConcentration(true) end
+	if concentrate and transaction.SetApplyConcentration then
+		transaction:SetApplyConcentration(true)
+		if form.UpdateDetailsStats then form:UpdateDetailsStats() end
+	end
 	return short
+end
+
+-- Turns concentration off on the open form, if it's currently on.
+function Blizzard.StopConcentration()
+	local form = activeForm()
+	local transaction = form and form.transaction
+	if transaction and transaction.SetApplyConcentration and Blizzard.IsConcentrating(transaction) then
+		transaction:SetApplyConcentration(false)
+		if form.UpdateDetailsStats then form:UpdateDetailsStats() end
+	end
 end
 
 -- The "Use Best Quality Reagents" checkboxes: the order form's and the crafting
@@ -366,9 +379,12 @@ end
 -- Asks the game how a craft with these materials turns out. The game may reject a
 -- made-up material list (that's what what-if builds), so these calls are guarded.
 -- Also returns whether the answer includes concentration.
-local function operationInfo(recipeID, reagents, transaction)
+local function operationInfo(recipeID, reagents, transaction, forceConcentrate)
 	local guid = transaction:GetAllocationItemGUID()
-	local concentrating = transaction.IsApplyingConcentration and transaction:IsApplyingConcentration() or false
+	local concentrating = forceConcentrate
+	if concentrating == nil then
+		concentrating = transaction.IsApplyingConcentration and transaction:IsApplyingConcentration() or false
+	end
 	local info = ask(C_TradeSkillUI.GetCraftingOperationInfo, recipeID, reagents, guid, concentrating)
 	local fellBack = false
 	if not info and concentrating then
@@ -391,14 +407,15 @@ local function predictionReagents(recipeID, schematic, transaction, overrides, a
 end
 
 -- The quality tier the game predicts for these materials, or nil. Also the
--- concentration that prediction spends, or nil when it uses none. `advice`: see
--- predictionReagents.
-function Blizzard.PredictQuality(recipeID, schematic, transaction, overrides, advice)
+-- concentration that prediction spends (or nil), whether it fell back from
+-- concentration, and the concentration currencyID. `forceConcentrate`: when
+-- boolean, overrides the form's current Concentrate toggle.
+function Blizzard.PredictQuality(recipeID, schematic, transaction, overrides, advice, forceConcentrate)
 	local reagents = predictionReagents(recipeID, schematic, transaction, overrides, advice)
-	local info, concentrating, fellBack = operationInfo(recipeID, reagents, transaction)
+	local info, concentrating, fellBack = operationInfo(recipeID, reagents, transaction, forceConcentrate)
 	if not info then return nil end
 	local cost = concentrating and info.concentrationCost or 0
-	return info.craftingQuality, cost > 0 and cost or nil, fellBack
+	return info.craftingQuality, cost > 0 and cost or nil, fellBack, info.concentrationCurrencyID
 end
 
 -- The game's answer about the recipe on the crafting page ("operation info"), with
@@ -406,7 +423,7 @@ end
 function Blizzard.CraftInfo(ctx, overrides)
 	if ctx and ctx.unlearned then return nil end
 	local reagents = reagentsForPrediction(ctx.schematic, ctx.transaction, overrides or {})
-	return (operationInfo(ctx.recipeInfo.recipeID, reagents, ctx.transaction))
+	return (operationInfo(ctx.recipeInfo.recipeID, reagents, ctx.transaction, ctx.concentrate))
 end
 
 -- The concentration crafting with what's in the form would take, or nil.
@@ -468,11 +485,11 @@ function Blizzard.ExpectedOutput(ctx, overrides)
 
 	local quality, qualityID
 	if recipeInfo.qualityIDs and schematic.hasCraftingOperationInfo then
-		local info = operationInfo(recipeID, reagents, transaction)
+		local info = operationInfo(recipeID, reagents, transaction, ctx.concentrate)
 		if not info and next(overrides) then
 			predicted = false
 			reagents = transaction:CreateCraftingReagentInfoTbl()
-			info = operationInfo(recipeID, reagents, transaction)
+			info = operationInfo(recipeID, reagents, transaction, ctx.concentrate)
 		end
 		quality = info and info.craftingQuality
 		qualityID = quality and recipeInfo.qualityIDs[quality]

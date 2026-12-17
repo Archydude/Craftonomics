@@ -51,7 +51,7 @@ Sale price minus AH cut, optional **expected deposit**, and materials — with *
 **Unlearned** filter inside the profession window, **skill-up** cost (with **Working Overtime**), **bank** materials, **Craft myself** / **Cheapest way** chains, optional **Waylaid Crate** fill tooltips, and 15%-cut Neutral AH isolation.
 
 ### Item tooltips
-Vendor, auction, **disenchant**, **market value**, **craft cost**, **your average craft cost**, **Craft vs AH**, **AH deposit**, **sale rate**, **trend**, **cheap**/**expensive**, **best craft**, and **recipe profit**.
+Vendor, auction, **disenchant**, **market value**, **craft cost**, **your average craft cost**, **Craft vs AH**, **AH deposit**, **sale rate & sold/day**, **trend**, **cheap**/**expensive**, **best craft**, and **recipe profit**.
 
 ### Good to know
 **TSM prices for alts** without loading TSM. **Hoard Value** reads Craftonomics' prices. Type **/crafto** for options.
@@ -67,17 +67,27 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-6.1.0.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-6.2.0.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 6.1.0
+Craftonomics 6.2.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+6.2.0
+- **Auto-concentration driven by Concentration strategy (Retail):**
+  - Added **`Don't concentrate (default)`** to **Concentration strategy** and kept the dropdown always active on quality recipes so you can switch concentration behavior straight from the crafting panel.
+  - When set to **Lowest material cost**, **Least concentration**, or **Most gold per point** (and Crafting strategy isn't **Cheapest materials**), **Use Craftonomics Reagents** now automatically selects the cheaper reagents and turns **Concentrate** on whenever concentrating beats crafting without it — fixing the deadlock where picking high-rank materials to reach max quality left Blizzard's **Concentrate** button disabled.
+  - Respects available concentration (falling back cleanly when you're short), respects manually turning **Concentrate** off on a recipe, turns concentration back off when switching to **Don't concentrate**, and leaves Patron orders controlled by their own **Spend concentration on** setting.
+- **Region-wide daily sales inline on the crafting panel & item tooltips (TSM):**
+  - **Sale rate (TSM)** under **Market details** on the crafting panel now displays TSM's region-wide daily sales inline (e.g. `48% · 2.1/day`), with a hover breakdown and a gold days-of-supply callout when crafting multiple items exceeds a day's region-wide sales.
+  - Added **Show sold per day** under **Options → Craftonomics → Tooltips** (on by default), showing daily sales inline alongside **TSM Sale Rate** (or on its own **TSM Sold/Day** line when **Show sale rate** is off or personal sale rate is shown).
+- **Clearer Competition column in My auctions:** shortened the embedded **Competition** text (e.g. `83s 7c · 1 ahead` and `1 ahead (same price)`), widened the column so it no longer truncates, and added a full **Competition** breakdown (`Lowest other` and `Ahead of yours`) when hovering any checked auction row.
+
 6.1.0
 - **`vs Mkt` in Market details on the crafting panel:** added a **`vs Mkt`** line right under **Trend** in **Market details** showing how far the current lowest auction sits above or below the 14-day market value, with a hover breakdown of the exact lowest auction price, market value, and difference. Above-market `vs Mkt` values (`+10%` and up) are now colored light blue (matching `Expensive` in item tooltips) across Market details, **My crafts**, and **All recipes** instead of red/amber.
 - **Resizable Craft Session Log window:** the **Craft Session Log** can now be resized from its bottom-right grip (from `720×360` up to `1600×1100`), automatically refits its summary tiles, columns, and footer as you drag, remembers its size and position across sessions, and includes a **Reset** button under **Options → Craftonomics**.
