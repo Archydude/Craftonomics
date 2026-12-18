@@ -67,17 +67,21 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-6.5.0.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-6.5.1.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 6.5.0
+Craftonomics 6.5.1
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+6.5.1
+- **Fixed inline Buy pane showing wrong bought quantity for non-commodity items:** buying a single non-commodity item (such as a bag, piece of gear, or recipe) from a price point with multiple identical listings now displays **`Bought 1x!`** (and checks off `1` on your shopping list) instead of reporting the total grouped available count, and renamed the column header from **Qty** to **Avail.** for clarity.
+- **Fixed Buyout button getting stuck disabled after a failed purchase:** if someone buys a non-commodity auction right before you (`Item not found` or another AH error), Craftonomics now immediately unlocks **Buyout**, shows what happened, and refreshes the listings automatically (and clicking **Refresh** or a 6-second timeout also clears any stuck purchase state).
+
 6.5.0
 - **Drag-and-drop Craft Queue reordering:** drag any recipe row in the **Craft Queue** up or down within its profession group to set your preferred crafting order (with a 6-dot grip handle, floating preview card, gold drop-insertion line, and edge auto-scrolling; right-click or press Escape to cancel). When multiple professions are queued, you can also drag profession headers to reorder whole profession groups, or use the new **Move** submenu (**Move to top / up / down / bottom**) in each row's right-click menu. Your order persists across `/reload` and logins.
 - **Full two-part character names on WoW Forever:** shopping list names now include both parts of WoW Forever character names (e.g. `Arch War - Engineering` instead of `Arch - Engineering`) so characters sharing a first name no longer collide on the same list. Existing first-name-only lists automatically rename to `First Last - Profession` the next time each crafter logs in (both Craftonomics own lists and Auctionator lists). Also updated **Best crafts → All characters** shopping ownership, Options tooltips, and saved TSM price attribution to show full two-part names on WoW Forever.

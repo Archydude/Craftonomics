@@ -2,10 +2,14 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\AddOns\\Craftonomics\\Media\\logo",
-	version = "6.5.0",
+	version = "6.5.1",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "6.5.1",
+			"|cffffd100Fixed inline Buy pane showing wrong bought quantity for non-commodity items:|r buying a single non-commodity item (such as a bag, piece of gear, or recipe) from a price point with multiple identical listings now displays |cffffd100|cffffd100Bought 1x!|r|r (and checks off |cffffd1001|r on your shopping list) instead of reporting the total grouped available count, and renamed the column header from |cffffd100Qty|r to |cffffd100Avail.|r for clarity.",
+			"|cffffd100Fixed Buyout button getting stuck disabled after a failed purchase:|r if someone buys a non-commodity auction right before you (|cffffd100Item not found|r or another AH error), Craftonomics now immediately unlocks |cffffd100Buyout|r, shows what happened, and refreshes the listings automatically (and clicking |cffffd100Refresh|r or a 6-second timeout also clears any stuck purchase state).",
+		},
 		{ "6.5.0",
 			"|cffffd100Drag-and-drop Craft Queue reordering:|r drag any recipe row in the |cffffd100Craft Queue|r up or down within its profession group to set your preferred crafting order (with a 6-dot grip handle, floating preview card, gold drop-insertion line, and edge auto-scrolling; right-click or press Escape to cancel). When multiple professions are queued, you can also drag profession headers to reorder whole profession groups, or use the new |cffffd100Move|r submenu (|cffffd100Move to top / up / down / bottom|r) in each row's right-click menu. Your order persists across |cffffd100/reload|r and logins.",
 			"|cffffd100Full two-part character names on WoW Forever:|r shopping list names now include both parts of WoW Forever character names (e.g. |cffffd100Arch War - Engineering|r instead of |cffffd100Arch - Engineering|r) so characters sharing a first name no longer collide on the same list. Existing first-name-only lists automatically rename to |cffffd100First Last - Profession|r the next time each crafter logs in (both Craftonomics own lists and Auctionator lists). Also updated |cffffd100Best crafts → All characters|r shopping ownership, Options tooltips, and saved TSM price attribution to show full two-part names on WoW Forever.",
@@ -53,10 +57,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 			"\tCrafting page material swap gains now match your |cffffd100Count procs in profits|r setting consistently.",
 			"\tUnder |cffffd100Least concentration|r, when every mix loses gold, Craftonomics now picks the smaller loss instead of a bigger 0-concentration loss.",
 			"\tUnpriced materials no longer distort profit comparisons between material mixes, and |cffffd100Best crafts|r' |cffffd100Per point|r column now respects |cffffd100Use what I own|r the same way as the crafting page.",
-		},
-		{ "6.0.3",
-			"|cffffd100Fixed freezes while listing, selling, or crafting with |cffffd100Your Craft Cost|r tooltips enabled:|r your owned average craft cost now updates live as you craft, process, disenchant, post, cancel, or sell items without rebuilding your Ledger history — even if you have written off old stock — and initial loading at login is spread across tiny frame slices so gameplay stays smooth. Opening the Ledger window is also faster for large histories with many cancellations or write-offs.",
-			"|cffffd100Sell tab refreshes automatically after a Craftonomics AH scan:|r completing a Craftonomics scan (faction or Neutral AH) now immediately updates every item's price in the |cffffd100Sell|r tab list and Price sort instead of waiting until you click each item individually.",
 		},
 	},
 })

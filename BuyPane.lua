@@ -42,6 +42,7 @@ local state = {
 	selectedAuction = nil,
 	itemConfirming = false,
 	gen = 0,
+	purchaseGen = 0,
 	updatingBox = false,
 }
 
@@ -277,6 +278,7 @@ end
 local function fetchListings(invalidate, keepStatus)
 	if not (state.open and state.itemID and Search and Search.IsOpen and Search.IsOpen()) then return end
 	cancelQuote()
+	state.purchasing = false
 	state.itemConfirming = false
 	state.loading = true
 	state.gen = (state.gen or 0) + 1
@@ -323,6 +325,56 @@ local function fetchListings(invalidate, keepStatus)
 			callbacks.onListings(state.itemID, state.itemKey, state.rows, results.commodity == true)
 		end
 	end, commodity)
+end
+
+local function schedulePurchaseTimeout()
+	state.purchaseGen = (state.purchaseGen or 0) + 1
+	local pGen = state.purchaseGen
+	if not (C_Timer and C_Timer.After) then return end
+	C_Timer.After(6, function()
+		if state.open and state.purchaseGen == pGen and (state.purchasing or state.waitingQuote) then
+			cancelQuote()
+			state.purchasing = false
+			state.itemConfirming = false
+			state.selectedAuction = nil
+			setStatus(Color("loss", "Auction house didn't respond — listings refreshed."))
+			fetchListings(true, true)
+		end
+	end)
+end
+
+local function isAuctionUIError(msg)
+	if type(msg) ~= "string" or msg == "" then return false end
+	if msg == _G.ERR_ITEM_NOT_FOUND
+		or msg == _G.ERR_AUCTION_BID_OWN
+		or msg == _G.ERR_AUCTION_HIGHER_BID
+		or msg == _G.ERR_AUCTION_DATABASE_ERROR
+		or msg == _G.ERR_NOT_ENOUGH_MONEY
+		or msg == _G.ERR_AUCTION_USED_CHARGES
+		or msg == _G.ERR_AUCTION_REPAIR_ITEM then
+		return true
+	end
+	local lower = msg:lower()
+	return lower:find("not found", 1, true) ~= nil
+		or lower:find("auction", 1, true) ~= nil
+		or lower:find("buyout", 1, true) ~= nil
+		or lower:find("enough money", 1, true) ~= nil
+end
+
+local function failPurchase(message, refresh)
+	cancelQuote()
+	state.purchaseGen = (state.purchaseGen or 0) + 1
+	state.purchasing = false
+	state.itemConfirming = false
+	state.selectedAuction = nil
+	setStatus(Color("loss", message or "Purchase failed — listings refreshed."))
+	if refresh ~= false then
+		fetchListings(true, true)
+	elseif state.isCommodity then
+		updateCommodityView()
+	else
+		updateItemView()
+	end
 end
 
 local function showCommodityConfirm(newUnit, newTotal)
@@ -499,6 +551,7 @@ local function buildUI(parent, anchorInset)
 		if qty <= 0 or qty > (state.maxQty or 0) then return end
 		if not (C_AuctionHouse and C_AuctionHouse.StartCommoditiesPurchase) then return end
 		state.waitingQuote = true
+		schedulePurchaseTimeout()
 		C_AuctionHouse.StartCommoditiesPurchase(state.itemID, qty)
 		setStatus(Color("simulated", "Requesting quote..."))
 		buyBtn:SetEnabled(false)
@@ -533,6 +586,7 @@ local function buildUI(parent, anchorInset)
 		state.confirmPending = false
 		state.purchasing = true
 		state.lastBoughtQty = qty
+		schedulePurchaseTimeout()
 		C_AuctionHouse.ConfirmCommoditiesPurchase(itemID, qty)
 		confirmBox:Hide()
 		setStatus(Color("simulated", "Purchasing..."))
@@ -648,7 +702,7 @@ local function buildUI(parent, anchorInset)
 	ihBid:SetText("Bid")
 	local ihQty = itemHeader:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	ihQty:SetPoint("RIGHT", -96, 0)
-	ihQty:SetText("Qty")
+	ihQty:SetText("Avail.")
 	local ihIlvl = itemHeader:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	ihIlvl:SetPoint("RIGHT", -12, 0)
 	ihIlvl:SetText("ilvl")
@@ -686,7 +740,10 @@ local function buildUI(parent, anchorInset)
 		if not (C_AuctionHouse and C_AuctionHouse.PlaceBid) then return end
 		state.itemConfirming = false
 		state.purchasing = true
-		state.lastBoughtQty = sel.qty or 1
+		-- Non-commodity PlaceBid always buys a single auction; sel.qty is the
+		-- grouped count of available listings at this price.
+		state.lastBoughtQty = 1
+		schedulePurchaseTimeout()
 		C_AuctionHouse.PlaceBid(sel.auctionID, sel.price)
 		setStatus(Color("simulated", "Purchasing..."))
 		updateItemBar()
@@ -798,6 +855,8 @@ events:RegisterEvent("COMMODITY_PURCHASE_SUCCEEDED")
 events:RegisterEvent("COMMODITY_PURCHASE_FAILED")
 events:RegisterEvent("AUCTION_HOUSE_PURCHASE_COMPLETED")
 events:RegisterEvent("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION")
+events:RegisterEvent("AUCTION_HOUSE_SHOW_ERROR")
+events:RegisterEvent("UI_ERROR_MESSAGE")
 events:RegisterEvent("AUCTION_HOUSE_CLOSED")
 events:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 events:SetScript("OnEvent", function(_, event, arg1, arg2)
@@ -813,16 +872,18 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
 			if ui.itemIcon then ui.itemIcon:SetTexture(itemDisplayIcon(state.itemID, state.itemKey)) end
 		end
 	elseif event == "COMMODITY_PRICE_UPDATED" then
-		if state.waitingQuote then showCommodityConfirm(arg1, arg2) end
+		if state.waitingQuote then
+			state.purchaseGen = (state.purchaseGen or 0) + 1
+			showCommodityConfirm(arg1, arg2)
+		end
 	elseif event == "COMMODITY_PRICE_UNAVAILABLE" then
 		if state.waitingQuote or state.confirmPending then
-			cancelQuote()
-			setStatus(Color("loss", "Price changed — listings refreshed."))
-			fetchListings(true)
+			failPurchase("Price changed — listings refreshed.", true)
 		end
 	elseif event == "COMMODITY_PURCHASE_SUCCEEDED" then
 		if state.purchasing and state.isCommodity then
 			local boughtQty = state.lastBoughtQty or state.selectedQty or 1
+			state.purchaseGen = (state.purchaseGen or 0) + 1
 			state.purchasing = false
 			state.syncQtyAfterBuy = true
 			setStatus(Color("profit", format("Bought %sx!", BreakUpLargeNumbers(boughtQty))))
@@ -831,10 +892,31 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
 		end
 	elseif event == "COMMODITY_PURCHASE_FAILED" then
 		if state.purchasing or state.waitingQuote or state.confirmPending then
-			cancelQuote()
-			state.purchasing = false
-			setStatus(Color("loss", "Purchase failed — listings refreshed."))
-			fetchListings(true, true)
+			failPurchase("Purchase failed — listings refreshed.", true)
+		end
+	elseif event == "AUCTION_HOUSE_SHOW_ERROR" then
+		if state.purchasing or state.waitingQuote or state.confirmPending then
+			local errEnum = Enum and Enum.AuctionHouseError
+			if errEnum and arg1 == errEnum.ItemNotFound then
+				failPurchase("Item no longer available — listings refreshed.", true)
+			elseif errEnum and arg1 == errEnum.NotEnoughMoney then
+				failPurchase("Not enough gold.", false)
+			elseif errEnum and arg1 == errEnum.HigherBid then
+				failPurchase("Price changed — listings refreshed.", true)
+			else
+				failPurchase("Purchase failed — listings refreshed.", true)
+			end
+		end
+	elseif event == "UI_ERROR_MESSAGE" then
+		if (state.purchasing or state.waitingQuote) and isAuctionUIError(arg2) then
+			local lower = arg2:lower()
+			if lower:find("not found", 1, true) then
+				failPurchase("Item no longer available — listings refreshed.", true)
+			elseif lower:find("enough money", 1, true) then
+				failPurchase("Not enough gold.", false)
+			else
+				failPurchase("Purchase failed — listings refreshed.", true)
+			end
 		end
 	elseif event == "AUCTION_HOUSE_PURCHASE_COMPLETED"
 		or (event == "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION"
@@ -842,6 +924,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
 			and arg1 == Enum.AuctionHouseNotification.AuctionWon) then
 		if state.purchasing and not state.isCommodity then
 			local boughtQty = state.lastBoughtQty or 1
+			state.purchaseGen = (state.purchaseGen or 0) + 1
 			state.purchasing = false
 			state.selectedAuction = nil
 			state.itemConfirming = false

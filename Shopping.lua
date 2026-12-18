@@ -1153,9 +1153,12 @@ local function cacheItemSearchResults(itemKey)
 				or (info.itemKey and info.itemKey.itemID)
 				or itemKey.itemID
 			if itemID then
+				-- Non-commodity PlaceBid always buys one auction; info.quantity on
+				-- ItemSearchResultInfo is how many identical listings are grouped at
+				-- this buyout price.
 				itemSearchAuctions[info.auctionID] = {
 					itemID = itemID,
-					qty = math.max(tonumber(info.quantity) or 1, 1),
+					qty = 1,
 					buyout = info.buyoutAmount,
 				}
 			end
@@ -1210,17 +1213,16 @@ if C_AuctionHouse and hooksecurefunc then
 			local link = ok and info and info.itemLink
 			local itemID = (link and C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(link))
 				or (ok and info and info.itemKey and info.itemKey.itemID)
-			local qty = ok and info and tonumber(info.quantity)
 			local buyout = ok and info and info.buyoutAmount
 			local cached = itemSearchAuctions[auctionID]
 			if cached then
 				itemID = itemID or cached.itemID
-				qty = qty or cached.qty
 				buyout = buyout or cached.buyout
 			end
-			qty = math.max(qty or 1, 1)
+			-- PlaceBid buys one single non-commodity auction; stackable items
+			-- are commodities bought via StartCommoditiesPurchase.
 			if itemID then
-				local entry = { auctionID = auctionID, itemID = itemID, qty = qty, at = GetTime() }
+				local entry = { auctionID = auctionID, itemID = itemID, qty = 1, at = GetTime() }
 				pendingBids[auctionID] = entry
 				if not buyout or not amount or amount >= buyout then
 					dropPendingBuyout(auctionID)
