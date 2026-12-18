@@ -67,17 +67,22 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-6.4.0.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-6.5.0.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 6.4.0
+Craftonomics 6.5.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+6.5.0
+- **Drag-and-drop Craft Queue reordering:** drag any recipe row in the **Craft Queue** up or down within its profession group to set your preferred crafting order (with a 6-dot grip handle, floating preview card, gold drop-insertion line, and edge auto-scrolling; right-click or press Escape to cancel). When multiple professions are queued, you can also drag profession headers to reorder whole profession groups, or use the new **Move** submenu (**Move to top / up / down / bottom**) in each row's right-click menu. Your order persists across `/reload` and logins.
+- **Full two-part character names on WoW Forever:** shopping list names now include both parts of WoW Forever character names (e.g. `Arch War - Engineering` instead of `Arch - Engineering`) so characters sharing a first name no longer collide on the same list. Existing first-name-only lists automatically rename to `First Last - Profession` the next time each crafter logs in (both Craftonomics own lists and Auctionator lists). Also updated **Best crafts → All characters** shopping ownership, Options tooltips, and saved TSM price attribution to show full two-part names on WoW Forever.
+- **Fixed missing Craft Queue icons on WoW Forever:** stopped saving `icon = 0` on queued recipes so rows fall back cleanly to the crafted item's icon (or the scroll icon).
+
 6.4.0
 - **Offline Auction House (`/crafto ah` or `/crafto browse`):** browse and search cached auction house prices from anywhere in the world — combining Craftonomics' scans, Auctionator's database, and TSM's market data in an AH-style window.
   - **Categories, search & filters:** expandable Auction House category/subcategory sidebar, multi-word search, item ID and Shift-click item pasting (including ad-hoc lookups for uncached items), quality picker, market comparison filters (`<= -20%`, `<= -40%`, `>= +20%`), listed-only/priced-only toggles, and sortable **Item**, **Price**, **Market**, **vs Mkt**, **Listed**, **Sale rate**, and **Seen** columns.

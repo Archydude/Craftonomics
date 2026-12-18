@@ -456,10 +456,11 @@ function Options.Create()
 		(quality and "ranks and " or "") .. "amounts you're missing.\n\n" ..
 		"Craftonomics' own list: the same menu adds them to Craftonomics' shopping list (shown in the Craftonomics " ..
 		"tab at the auction house, and as a standalone window at vendors, banks, or with /crafto shop).")
+	local exampleChar = (ns.PlayerName and ns.PlayerName()) or UnitName("player") or "Name"
 	checkbox("listPerCharacter", "One list per character",
 		format("Each character gets its own list, named after it, like \"%s\".\n\n" ..
 			"Can be combined with one list per profession: \"%s - Blacksmithing\".",
-			UnitName("player") or "Name", UnitName("player") or "Name"))
+			exampleChar, exampleChar))
 	checkbox("listPerProfession", "One list per profession",
 		format("Each profession gets its own list, like \"Blacksmithing\".\n\n" ..
 			"Can be combined with one list per character. With neither, the list is \"%s\".", ns.SHOPPING_LIST))

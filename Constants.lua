@@ -14,6 +14,16 @@ ns.PET_CAGE_ITEM = 82800
 -- out of sight there.
 ns.QUALITY_CRAFTING = select(4, GetBuildInfo()) >= 100000
 
+-- This character's display name: "Name" on Retail/Classic, and "First Last" on
+-- WoW Forever, where UnitName("player") returns the first and second name as
+-- two values (elsewhere the second return is realm, always nil for "player").
+function ns.PlayerName()
+	local first, last = UnitName("player")
+	if not first or first == "" then return nil end
+	if last and last ~= "" then return first .. " " .. last end
+	return first
+end
+
 -- The picture for a recipe that makes no item (an enchant on WoW Forever), or
 -- that the game gives none or its question mark: a scroll.
 ns.SCROLL_ICON = "Interface\\Icons\\INV_Scroll_03"
@@ -72,7 +82,7 @@ end
 -- A recipe's picture as the game gave it, or the scroll in place of none or the
 -- question mark.
 function ns.RecipeIcon(icon)
-	if not icon or icon == "" or icon == QUESTION_MARK_ICON then return ns.SCROLL_ICON end
+	if not icon or icon == 0 or icon == "" or icon == QUESTION_MARK_ICON then return ns.SCROLL_ICON end
 	return icon
 end
 

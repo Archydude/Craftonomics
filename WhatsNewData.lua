@@ -2,10 +2,15 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\AddOns\\Craftonomics\\Media\\logo",
-	version = "6.4.0",
+	version = "6.5.0",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "6.5.0",
+			"|cffffd100Drag-and-drop Craft Queue reordering:|r drag any recipe row in the |cffffd100Craft Queue|r up or down within its profession group to set your preferred crafting order (with a 6-dot grip handle, floating preview card, gold drop-insertion line, and edge auto-scrolling; right-click or press Escape to cancel). When multiple professions are queued, you can also drag profession headers to reorder whole profession groups, or use the new |cffffd100Move|r submenu (|cffffd100Move to top / up / down / bottom|r) in each row's right-click menu. Your order persists across |cffffd100/reload|r and logins.",
+			"|cffffd100Full two-part character names on WoW Forever:|r shopping list names now include both parts of WoW Forever character names (e.g. |cffffd100Arch War - Engineering|r instead of |cffffd100Arch - Engineering|r) so characters sharing a first name no longer collide on the same list. Existing first-name-only lists automatically rename to |cffffd100First Last - Profession|r the next time each crafter logs in (both Craftonomics own lists and Auctionator lists). Also updated |cffffd100Best crafts → All characters|r shopping ownership, Options tooltips, and saved TSM price attribution to show full two-part names on WoW Forever.",
+			"|cffffd100Fixed missing Craft Queue icons on WoW Forever:|r stopped saving |cffffd100icon = 0|r on queued recipes so rows fall back cleanly to the crafted item's icon (or the scroll icon).",
+		},
 		{ "6.4.0",
 			"|cffffd100Offline Auction House (|cffffd100/crafto ah|r or |cffffd100/crafto browse|r):|r browse and search cached auction house prices from anywhere in the world — combining Craftonomics' scans, Auctionator's database, and TSM's market data in an AH-style window.",
 			"\t|cffffd100Categories, search & filters:|r expandable Auction House category/subcategory sidebar, multi-word search, item ID and Shift-click item pasting (including ad-hoc lookups for uncached items), quality picker, market comparison filters (|cffffd100<= -20%|r, |cffffd100<= -40%|r, |cffffd100>= +20%|r), listed-only/priced-only toggles, and sortable |cffffd100Item|r, |cffffd100Price|r, |cffffd100Market|r, |cffffd100vs Mkt|r, |cffffd100Listed|r, |cffffd100Sale rate|r, and |cffffd100Seen|r columns.",
@@ -52,11 +57,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		{ "6.0.3",
 			"|cffffd100Fixed freezes while listing, selling, or crafting with |cffffd100Your Craft Cost|r tooltips enabled:|r your owned average craft cost now updates live as you craft, process, disenchant, post, cancel, or sell items without rebuilding your Ledger history — even if you have written off old stock — and initial loading at login is spread across tiny frame slices so gameplay stays smooth. Opening the Ledger window is also faster for large histories with many cancellations or write-offs.",
 			"|cffffd100Sell tab refreshes automatically after a Craftonomics AH scan:|r completing a Craftonomics scan (faction or Neutral AH) now immediately updates every item's price in the |cffffd100Sell|r tab list and Price sort instead of waiting until you click each item individually.",
-		},
-		{ "6.0.2",
-			"|cffffd100Much faster Ledger opening & zero-lag |cffffd100Your Craft Cost|r tooltips:|r",
-			"\t|cffffd100Your Craft Cost tooltip:|r buying materials, posting or cancelling auctions, and selling non-crafted items no longer trigger background refreshes; crafting updates your owned average cost immediately without rebuilding history; and when a full refresh is needed, it skips unrelated history and spreads large Ledgers cleanly across frames so tooltips stay smooth even for heavy crafters.",
-			"\t|cffffd100Ledger window:|r dramatically faster loading for large multi-character and multi-rank Ledgers, instant reopening when nothing has changed, and snappier filtering, searching, and sorting.",
 		},
 	},
 })

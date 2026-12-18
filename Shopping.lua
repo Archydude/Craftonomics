@@ -81,13 +81,21 @@ local function openProfession()
 	if name and name ~= "" then return name end
 end
 
+local function playerName()
+	if ns.PlayerName then return ns.PlayerName() end
+	local first, last = UnitName("player")
+	if first and first ~= "" and last and last ~= "" then return first .. " " .. last end
+	return first
+end
+
 -- The list materials go to: one per character and/or per profession, as the
--- options say ("Snir - Blacksmithing"), or "Crafting" with neither.
+-- options say ("Snir - Blacksmithing", or "Arch War - Blacksmithing" on WoW
+-- Forever), or "Crafting" with neither.
 -- `profession` defaults to the open one; with none, the profession is left out.
 -- `character` defaults to this one.
 function Shopping.ListName(profession, character)
 	local parts = {}
-	if ns.db.listPerCharacter then parts[#parts + 1] = character or UnitName("player") end
+	if ns.db.listPerCharacter then parts[#parts + 1] = character or playerName() end
 	if ns.db.listPerProfession then parts[#parts + 1] = profession or openProfession() end
 	if #parts == 0 then return ns.SHOPPING_LIST end
 	return table.concat(parts, " - ")
@@ -1049,6 +1057,90 @@ local function moveOldLists()
 	end
 end
 
+local function mergeListSources(target, oldName, newName)
+	local lists = ns.db and ns.db.listSources and ns.db.listSources[target]
+	local old = lists and lists[oldName]
+	if not old then return end
+	local into = lists[newName]
+	if not into then
+		lists[newName] = old
+	else
+		for source, items in pairs(old) do
+			if not into[source] then
+				into[source] = items
+			else
+				for itemID, qty in pairs(items) do
+					into[source][itemID] = (into[source][itemID] or 0) + qty
+				end
+			end
+		end
+	end
+	lists[oldName] = nil
+end
+
+local function moveOwnList(oldName, newName)
+	local old = ns.db.ownLists and ns.db.ownLists[oldName]
+	if not old then return false end
+	local into = ns.db.ownLists[newName]
+	if not into then
+		ns.db.ownLists[newName] = old
+	else
+		for itemID, qty in pairs(old) do
+			into[itemID] = (into[itemID] or 0) + qty
+		end
+	end
+	ns.db.ownLists[oldName] = nil
+	mergeListSources("own", oldName, newName)
+	local credits = ns.db.shoppingMailCredit and ns.db.shoppingMailCredit[oldName]
+	if credits then
+		local dst = ns.db.shoppingMailCredit[newName] or {}
+		for itemID, entry in pairs(credits) do
+			if not dst[itemID] then
+				dst[itemID] = entry
+			else
+				dst[itemID].qty = (dst[itemID].qty or 0) + (entry.qty or 0)
+			end
+		end
+		ns.db.shoppingMailCredit[newName] = dst
+		ns.db.shoppingMailCredit[oldName] = nil
+	end
+	return true
+end
+
+-- Older versions named WoW Forever shopping lists with the first name only
+-- ("Arch - Engineering"), colliding characters that share a first name. On
+-- login, move any first-name-only list for this character's own professions
+-- onto the full "First Last - Profession" name.
+local function moveForeverLists()
+	if ns.QUALITY_CRAFTING or not (ns.db and ns.db.listPerCharacter and ns.db.listPerProfession) then return end
+	local first = UnitName and UnitName("player")
+	local full = playerName()
+	if not (first and first ~= "" and full and full ~= first) then return end
+	if not (GetProfessions and GetProfessionInfo) then return end
+
+	local api = auctionatorAPI()
+	local auctExisting
+	if api then
+		auctExisting = {}
+		for _, name in ipairs(allListNames()) do auctExisting[name] = true end
+	end
+
+	local ownMoved = false
+	for _, index in pairs({ GetProfessions() }) do
+		local prof = GetProfessionInfo(index)
+		if prof and prof ~= "" then
+			local oldName = first .. " - " .. prof
+			local newName = full .. " - " .. prof
+			if moveOwnList(oldName, newName) then ownMoved = true end
+			if api and (auctExisting[oldName] or (ns.db.listItems and ns.db.listItems[oldName])) then
+				moveList(api, oldName, newName)
+				mergeListSources("auctionator", oldName, newName)
+			end
+		end
+	end
+	if ownMoved then ownChanged() end
+end
+
 local function cacheItemSearchResults(itemKey)
 	if not (itemKey and C_AuctionHouse and C_AuctionHouse.GetNumItemSearchResults and C_AuctionHouse.GetItemSearchResultInfo) then return end
 	local okCount, count = pcall(C_AuctionHouse.GetNumItemSearchResults, itemKey)
@@ -1187,6 +1279,7 @@ counter:SetScript("OnEvent", function(_, event, arg1, arg2)
 	elseif event == "PLAYER_ENTERING_WORLD" then
 		if arg1 or arg2 then
 			moveOldLists()
+			moveForeverLists()
 			if ns.db then pruneSources() end
 			pruneMailCredits()
 		end

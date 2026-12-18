@@ -342,7 +342,9 @@ end
 
 -- How many days ago a save was made, and the name of who made it.
 local function ageOf(save)
-	return math.floor((time() - save.time) / 86400), (save.character or "?"):match("^[^-]+")
+	local who = save.character or "?"
+	who = ns.QUALITY_CRAFTING and (who:match("^[^-]+") or who) or (who:gsub("%-", " ", 1))
+	return math.floor((time() - save.time) / 86400), who
 end
 
 -- How many days ago the newest save this character prices from was made, the

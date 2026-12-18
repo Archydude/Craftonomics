@@ -58,10 +58,40 @@ local function notify()
 	if ns.Panel and ns.Panel.Refresh then ns.Panel.Refresh() end
 end
 
+local function validIcon(icon)
+	return (icon and icon ~= 0 and icon ~= "") and icon or nil
+end
+
 local function findIndex(list, recipeID)
 	for i, entry in ipairs(list) do
 		if entry.recipeID == recipeID then return i, entry end
 	end
+end
+
+local function partitionByProfession(list)
+	local order, byProf = {}, {}
+	for _, entry in ipairs(list) do
+		local prof = entry.professionName or "Professions"
+		local group = byProf[prof]
+		if not group then
+			group = {}
+			byProf[prof] = group
+			order[#order + 1] = prof
+		end
+		group[#group + 1] = entry
+	end
+	return order, byProf
+end
+
+local function flattenGroups(list, order, byProf)
+	local n = 0
+	for _, prof in ipairs(order) do
+		for _, entry in ipairs(byProf[prof]) do
+			n = n + 1
+			list[n] = entry
+		end
+	end
+	for i = #list, n + 1, -1 do list[i] = nil end
 end
 
 local function resolveProfession(recipeID, info)
@@ -225,6 +255,7 @@ function CraftQueue.Init()
 			e.qty = clampNonNeg(e.qty)
 			e.professionName = (type(e.professionName) == "string" and e.professionName ~= "")
 				and e.professionName or "Professions"
+			e.icon = validIcon(e.icon)
 			e.picks = copyPicks(e.picks)
 		end
 	end
@@ -267,10 +298,11 @@ function CraftQueue.Add(info, qty)
 	local _, entry = findIndex(list, recipeID)
 	local mats = normalizeMats(info.mats)
 	local picks = copyPicks(info.picks)
+	local icon = validIcon(info.icon)
 	if entry then
 		entry.qty = clampQty(entry.qty + add)
 		if info.name and info.name ~= "" then entry.name = info.name end
-		if info.icon then entry.icon = info.icon end
+		if icon then entry.icon = icon end
 		if info.itemID then entry.itemID = info.itemID end
 		if profID then entry.professionID = profID end
 		if profName and profName ~= "" then entry.professionName = profName end
@@ -286,7 +318,7 @@ function CraftQueue.Add(info, qty)
 			recipeID = recipeID,
 			qty = add,
 			name = (info.name and info.name ~= "") and info.name or ("Recipe " .. recipeID),
-			icon = info.icon,
+			icon = icon,
 			itemID = info.itemID,
 			professionID = profID,
 			professionName = profName,
@@ -403,6 +435,96 @@ function CraftQueue.Remove(recipeID)
 	local index = findIndex(list, recipeID)
 	if not index then return false end
 	table.remove(list, index)
+	notify()
+	return true
+end
+
+-- Moves `recipeID` before (`after` false) or after (`after` true) `targetRecipeID`
+-- within its profession group, preserving the order of profession groups.
+function CraftQueue.Move(recipeID, targetRecipeID, after)
+	if not (CraftQueue.Enabled() and recipeID and targetRecipeID and recipeID ~= targetRecipeID) then return false end
+	local list = queueList()
+	local order, byProf = partitionByProfession(list)
+	local srcProf, srcIdx, tgtIdx
+	for _, prof in ipairs(order) do
+		for i, entry in ipairs(byProf[prof]) do
+			if entry.recipeID == recipeID then srcProf, srcIdx = prof, i; break end
+		end
+		if srcProf then break end
+	end
+	if not srcProf then return false end
+	local group = byProf[srcProf]
+	for i, entry in ipairs(group) do
+		if entry.recipeID == targetRecipeID then tgtIdx = i; break end
+	end
+	if not tgtIdx then return false end
+	local dest = after and (tgtIdx + 1) or tgtIdx
+	if dest == srcIdx or dest == srcIdx + 1 then return false end
+	local entry = table.remove(group, srcIdx)
+	if srcIdx < dest then dest = dest - 1 end
+	table.insert(group, dest, entry)
+	flattenGroups(list, order, byProf)
+	notify()
+	return true
+end
+
+-- Moves `recipeID` by `delta` (-1, 1, "top", or "bottom") within its profession group.
+function CraftQueue.MoveStep(recipeID, delta)
+	if not (CraftQueue.Enabled() and recipeID) then return false end
+	local list = queueList()
+	local order, byProf = partitionByProfession(list)
+	for _, prof in ipairs(order) do
+		local group = byProf[prof]
+		for i, entry in ipairs(group) do
+			if entry.recipeID == recipeID then
+				local dest
+				if delta == "top" then dest = 1
+				elseif delta == "bottom" then dest = #group
+				else dest = math.max(1, math.min(#group, i + (tonumber(delta) or 0))) end
+				if dest == i then return false end
+				table.remove(group, i)
+				table.insert(group, dest, entry)
+				flattenGroups(list, order, byProf)
+				notify()
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Returns whether `recipeID` can move up or down within its profession group.
+function CraftQueue.CanMove(recipeID)
+	if not (CraftQueue.Enabled() and recipeID) then return false, false end
+	local _, byProf = partitionByProfession(queueList())
+	for _, group in pairs(byProf) do
+		for i, entry in ipairs(group) do
+			if entry.recipeID == recipeID then
+				return i > 1, i < #group
+			end
+		end
+	end
+	return false, false
+end
+
+-- Moves profession group `profName` before or after `targetProfName`, keeping
+-- each profession's internal recipe order intact.
+function CraftQueue.MoveProfession(profName, targetProfName, after)
+	if not (CraftQueue.Enabled() and profName and targetProfName and profName ~= targetProfName) then return false end
+	local list = queueList()
+	local order, byProf = partitionByProfession(list)
+	local srcIdx, tgtIdx
+	for i, p in ipairs(order) do
+		if p == profName then srcIdx = i end
+		if p == targetProfName then tgtIdx = i end
+	end
+	if not (srcIdx and tgtIdx) then return false end
+	local dest = after and (tgtIdx + 1) or tgtIdx
+	if dest == srcIdx or dest == srcIdx + 1 then return false end
+	local moved = table.remove(order, srcIdx)
+	if srcIdx < dest then dest = dest - 1 end
+	table.insert(order, dest, moved)
+	flattenGroups(list, order, byProf)
 	notify()
 	return true
 end

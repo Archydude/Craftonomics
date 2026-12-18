@@ -36,6 +36,7 @@ local frame, scrollBox, empty, summaryLeft, summaryRight, summaryRightBtn, shopB
 local refreshQueued = false
 local lastMissing, lastToAdd, lastMissingTotal, lastToAddTotal, lastTotalCrafts = {}, {}, 0, 0, 0
 local lastSummary = nil
+local drag = { active = false, profCount = 0, profOrder = {}, recipeOrder = {} }
 
 local function ageText(ts)
 	if not (ts and time) then return "just now" end
@@ -117,6 +118,7 @@ local function statusText(entry, eval)
 end
 
 local function rowTooltip(row)
+	if drag.active then return end
 	local data = row.data
 	if not data or data.header then return end
 	local entry, eval = data.entry, data.eval
@@ -189,7 +191,7 @@ local function rowTooltip(row)
 		end
 	end
 	GameTooltip:AddLine(" ")
-	GameTooltip:AddLine(Color("simulated", "Click: open recipe"))
+	GameTooltip:AddLine(Color("simulated", "Click: open recipe  ·  Drag: reorder"))
 	GameTooltip:AddLine(Color("simulated", "Right-click: more actions"))
 	GameTooltip:Show()
 end
@@ -241,9 +243,350 @@ local function openRowMenu(owner, data)
 			root:CreateButton("Shop for this craft", function() ns.CraftQueue.ShopForEntry(entry) end)
 				:SetEnabled(hasMissing or false)
 		end
+		if ns.CraftQueue.CanMove and ns.CraftQueue.MoveStep then
+			local canUp, canDown = ns.CraftQueue.CanMove(entry.recipeID)
+			if canUp or canDown then
+				local moveMenu = root:CreateButton("Move")
+				moveMenu:CreateButton("Move to top", function() ns.CraftQueue.MoveStep(entry.recipeID, "top") end)
+					:SetEnabled(canUp)
+				moveMenu:CreateButton("Move up", function() ns.CraftQueue.MoveStep(entry.recipeID, -1) end)
+					:SetEnabled(canUp)
+				moveMenu:CreateButton("Move down", function() ns.CraftQueue.MoveStep(entry.recipeID, 1) end)
+					:SetEnabled(canDown)
+				moveMenu:CreateButton("Move to bottom", function() ns.CraftQueue.MoveStep(entry.recipeID, "bottom") end)
+					:SetEnabled(canDown)
+			end
+		end
 		root:CreateDivider()
 		root:CreateButton("Remove", function() ns.CraftQueue.Remove(entry.recipeID) end)
 	end)
+end
+
+local function entryIcon(entry)
+	local raw = (entry and entry.icon and entry.icon ~= 0 and entry.icon ~= "") and entry.icon
+		or (entry and entry.itemID and C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(entry.itemID))
+	return ns.RecipeIcon(raw)
+end
+
+local function setRowGripColor(row, hovered)
+	if not row.gripBars then return end
+	local r, g, b, a = hovered and 1 or 0.68, hovered and 0.85 or 0.68, hovered and 0.35 or 0.68, hovered and 0.9 or 0.42
+	for i = 1, #row.gripBars do
+		row.gripBars[i]:SetColorTexture(r, g, b, a)
+	end
+end
+
+local function isRowDragged(data)
+	if not (drag.active and data) then return false end
+	if drag.kind == "recipe" then
+		return not data.header and data.entry and data.entry.recipeID == drag.recipeID
+	elseif drag.kind == "profession" then
+		return (data.header and data.name == drag.prof)
+			or (not data.header and data.entry and (data.entry.professionName or "Professions") == drag.prof)
+	end
+	return false
+end
+
+local function refreshDragAlphas()
+	if not (scrollBox and scrollBox.ForEachFrame) then return end
+	scrollBox:ForEachFrame(function(btn)
+		btn:SetAlpha(isRowDragged(btn.data) and 0.35 or 1)
+	end)
+end
+
+local function hideDragVisuals()
+	if drag.ghost then drag.ghost:Hide() end
+	if drag.line then drag.line:Hide() end
+end
+
+local function cancelDrag()
+	if not drag.active then return end
+	drag.active = false
+	drag.kind = nil
+	drag.recipeID = nil
+	drag.prof = nil
+	drag.targetRecipeID = nil
+	drag.targetProf = nil
+	drag.after = false
+	drag.justFinishedAt = GetTime and GetTime() or 0
+	hideDragVisuals()
+	refreshDragAlphas()
+end
+
+local function finishDrag()
+	if not drag.active then return end
+	local kind, recipeID, prof = drag.kind, drag.recipeID, drag.prof
+	local targetRecipeID, targetProf, after = drag.targetRecipeID, drag.targetProf, drag.after
+	drag.active = false
+	drag.kind = nil
+	drag.recipeID = nil
+	drag.prof = nil
+	drag.targetRecipeID = nil
+	drag.targetProf = nil
+	drag.after = false
+	drag.justFinishedAt = GetTime and GetTime() or 0
+	hideDragVisuals()
+	refreshDragAlphas()
+	if kind == "recipe" and recipeID and targetRecipeID and ns.CraftQueue.Move then
+		ns.CraftQueue.Move(recipeID, targetRecipeID, after)
+	elseif kind == "profession" and prof and targetProf and ns.CraftQueue.MoveProfession then
+		ns.CraftQueue.MoveProfession(prof, targetProf, after)
+	end
+end
+
+local function isNoOpRecipeSlot(prof, srcRecipeID, tgtRecipeID, after)
+	local ids = drag.recipeOrder[prof]
+	if not ids then return false end
+	local srcIdx, tgtIdx
+	for i, id in ipairs(ids) do
+		if id == srcRecipeID then srcIdx = i end
+		if id == tgtRecipeID then tgtIdx = i end
+	end
+	if not (srcIdx and tgtIdx) then return true end
+	local dest = after and (tgtIdx + 1) or tgtIdx
+	return dest == srcIdx or dest == srcIdx + 1
+end
+
+local function isNoOpProfSlot(srcProf, tgtProf, after)
+	local srcIdx, tgtIdx
+	for i, p in ipairs(drag.profOrder) do
+		if p == srcProf then srcIdx = i end
+		if p == tgtProf then tgtIdx = i end
+	end
+	if not (srcIdx and tgtIdx) then return true end
+	local dest = after and (tgtIdx + 1) or tgtIdx
+	return dest == srcIdx or dest == srcIdx + 1
+end
+
+local function positionDropLine(yInScrollSpace)
+	if not (drag.line and scrollBox) then return end
+	local top, bottom = scrollBox:GetTop(), scrollBox:GetBottom()
+	if not (top and bottom) then drag.line:Hide(); return end
+	local clamped = math.max(bottom + 1, math.min(top - 1, yInScrollSpace))
+	local yOff = clamped - bottom
+	drag.line:ClearAllPoints()
+	drag.line:SetPoint("LEFT", scrollBox, "BOTTOMLEFT", 2, yOff)
+	drag.line:SetPoint("RIGHT", scrollBox, "BOTTOMRIGHT", -2, yOff)
+	drag.line:Show()
+end
+
+local function computeDropTarget()
+	drag.targetRecipeID = nil
+	drag.targetProf = nil
+	drag.after = false
+	local getCursorPos = _G.GetCursorPosition
+	if not (scrollBox and scrollBox.ForEachFrame and getCursorPos) then
+		if drag.line then drag.line:Hide() end
+		return
+	end
+	local _, rawY = getCursorPos()
+	local scale = scrollBox:GetEffectiveScale() or 1
+	local cy = rawY / scale
+
+	local vis = {}
+	scrollBox:ForEachFrame(function(btn)
+		if btn:IsShown() and btn.data and btn:GetTop() and btn:GetBottom() then
+			vis[#vis + 1] = btn
+		end
+	end)
+	table.sort(vis, function(a, b) return a:GetTop() > b:GetTop() end)
+
+	if drag.kind == "recipe" then
+		local groupVis = {}
+		for _, btn in ipairs(vis) do
+			if not btn.data.header and btn.data.entry
+				and (btn.data.entry.professionName or "Professions") == drag.prof then
+				groupVis[#groupVis + 1] = btn
+			end
+		end
+		if #groupVis == 0 then
+			if drag.line then drag.line:Hide() end
+			return
+		end
+		local tgt, after, lineY
+		for _, btn in ipairs(groupVis) do
+			local mid = (btn:GetTop() + btn:GetBottom()) * 0.5
+			if cy >= mid then
+				tgt, after, lineY = btn.data.entry.recipeID, false, btn:GetTop()
+				break
+			end
+		end
+		if not tgt then
+			local last = groupVis[#groupVis]
+			tgt, after, lineY = last.data.entry.recipeID, true, last:GetBottom()
+		end
+		if isNoOpRecipeSlot(drag.prof, drag.recipeID, tgt, after) then
+			if drag.line then drag.line:Hide() end
+			return
+		end
+		drag.targetRecipeID, drag.after = tgt, after
+		positionDropLine(lineY)
+	elseif drag.kind == "profession" then
+		local spans, byName = {}, {}
+		for _, btn in ipairs(vis) do
+			local p = btn.data.header and btn.data.name or (btn.data.entry and (btn.data.entry.professionName or "Professions"))
+			if p then
+				local s = byName[p]
+				if not s then
+					s = { prof = p, top = btn:GetTop(), bottom = btn:GetBottom() }
+					byName[p] = s
+					spans[#spans + 1] = s
+				else
+					if btn:GetTop() > s.top then s.top = btn:GetTop() end
+					if btn:GetBottom() < s.bottom then s.bottom = btn:GetBottom() end
+				end
+			end
+		end
+		if #spans == 0 then
+			if drag.line then drag.line:Hide() end
+			return
+		end
+		local tgt, after, lineY
+		for _, s in ipairs(spans) do
+			local mid = (s.top + s.bottom) * 0.5
+			if cy >= mid then
+				tgt, after, lineY = s.prof, false, s.top
+				break
+			end
+		end
+		if not tgt then
+			local last = spans[#spans]
+			tgt, after, lineY = last.prof, true, last.bottom
+		end
+		if isNoOpProfSlot(drag.prof, tgt, after) then
+			if drag.line then drag.line:Hide() end
+			return
+		end
+		drag.targetProf, drag.after = tgt, after
+		positionDropLine(lineY)
+	end
+end
+
+local function onDragUpdate(self, elapsed)
+	if not drag.active then
+		self:Hide()
+		return
+	end
+	if IsMouseButtonDown and IsMouseButtonDown("RightButton") then
+		cancelDrag()
+		return
+	end
+	if IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then
+		finishDrag()
+		return
+	end
+	local getCursorPos = _G.GetCursorPosition
+	if getCursorPos and UIParent then
+		local cx, cy = getCursorPos()
+		local uiScale = UIParent:GetEffectiveScale() or 1
+		self:ClearAllPoints()
+		self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", cx / uiScale + 14, cy / uiScale - 8)
+		if scrollBox and scrollBox.HasScrollableExtent and scrollBox.GetScrollPercentage and scrollBox.SetScrollPercentage then
+			local okScroll, canScroll = pcall(scrollBox.HasScrollableExtent, scrollBox)
+			if okScroll and canScroll then
+				local sScale = scrollBox:GetEffectiveScale() or 1
+				local sx, sy = cx / sScale, cy / sScale
+				local left, right, top, bottom = scrollBox:GetLeft(), scrollBox:GetRight(), scrollBox:GetTop(), scrollBox:GetBottom()
+				if left and right and top and bottom and sx >= left - 24 and sx <= right + 24 then
+					local dir = 0
+					if sy > top - 20 and sy < top + 40 then dir = -1
+					elseif sy < bottom + 20 and sy > bottom - 40 then dir = 1 end
+					if dir ~= 0 then
+						local pct = scrollBox:GetScrollPercentage() or 0
+						local nextPct = math.max(0, math.min(1, pct + dir * (elapsed or 0.016) * 1.4))
+						if nextPct ~= pct then scrollBox:SetScrollPercentage(nextPct) end
+					end
+				end
+			end
+		end
+	end
+	computeDropTarget()
+end
+
+local function ensureDragVisuals()
+	if not drag.ghost then
+		local g = CreateFrame("Frame", nil, UIParent)
+		g:SetSize(220, ROW_HEIGHT - 2)
+		g:SetFrameStrata("TOOLTIP")
+		g:EnableMouse(false)
+		local border = g:CreateTexture(nil, "BACKGROUND", nil, 0)
+		border:SetPoint("TOPLEFT", -1, 1)
+		border:SetPoint("BOTTOMRIGHT", 1, -1)
+		border:SetColorTexture(0.95, 0.78, 0.22, 0.85)
+		local inner = g:CreateTexture(nil, "BACKGROUND", nil, 1)
+		inner:SetAllPoints()
+		inner:SetColorTexture(0.09, 0.09, 0.11, 0.95)
+		g.icon = g:CreateTexture(nil, "ARTWORK")
+		g.icon:SetSize(ICON_SIZE, ICON_SIZE)
+		g.icon:SetPoint("LEFT", 6, 0)
+		g.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		g.text = g:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		g.text:SetPoint("LEFT", g.icon, "RIGHT", 6, 0)
+		g.text:SetPoint("RIGHT", -8, 0)
+		g.text:SetJustifyH("LEFT")
+		g.text:SetWordWrap(false)
+		g:SetScript("OnUpdate", onDragUpdate)
+		g:Hide()
+		drag.ghost = g
+	end
+	if not drag.line and frame and scrollBox then
+		local l = CreateFrame("Frame", nil, frame)
+		l:SetHeight(2)
+		l:SetFrameLevel((scrollBox:GetFrameLevel() or 1) + 20)
+		local bar = l:CreateTexture(nil, "OVERLAY")
+		bar:SetAllPoints()
+		bar:SetColorTexture(1, 0.82, 0.15, 0.98)
+		local leftCap = l:CreateTexture(nil, "OVERLAY")
+		leftCap:SetSize(4, 6)
+		leftCap:SetPoint("LEFT", l, "LEFT", 0, 0)
+		leftCap:SetColorTexture(1, 0.86, 0.25, 1)
+		local rightCap = l:CreateTexture(nil, "OVERLAY")
+		rightCap:SetSize(4, 6)
+		rightCap:SetPoint("RIGHT", l, "RIGHT", 0, 0)
+		rightCap:SetColorTexture(1, 0.86, 0.25, 1)
+		l:Hide()
+		drag.line = l
+	end
+end
+
+local function startDrag(data)
+	if not data then return end
+	if data.header then
+		if (drag.profCount or 0) < 2 then return end
+		ensureDragVisuals()
+		drag.active = true
+		drag.kind = "profession"
+		drag.prof = data.name
+		drag.recipeID = nil
+		drag.ghost.icon:Hide()
+		drag.ghost.text:ClearAllPoints()
+		drag.ghost.text:SetPoint("LEFT", 10, 0)
+		drag.ghost.text:SetPoint("RIGHT", -8, 0)
+		drag.ghost.text:SetFontObject("GameFontNormal")
+		drag.ghost.text:SetText(data.name)
+	else
+		local entry = data.entry
+		if not entry then return end
+		local prof = entry.professionName or "Professions"
+		local list = drag.recipeOrder[prof]
+		if not list or #list < 2 then return end
+		ensureDragVisuals()
+		drag.active = true
+		drag.kind = "recipe"
+		drag.recipeID = entry.recipeID
+		drag.prof = prof
+		drag.ghost.icon:SetTexture(entryIcon(entry))
+		drag.ghost.icon:Show()
+		drag.ghost.text:ClearAllPoints()
+		drag.ghost.text:SetPoint("LEFT", drag.ghost.icon, "RIGHT", 6, 0)
+		drag.ghost.text:SetPoint("RIGHT", -8, 0)
+		drag.ghost.text:SetFontObject("GameFontHighlight")
+		drag.ghost.text:SetText(format("%dx %s", entry.qty or 0, entry.name or "Craft"))
+	end
+	GameTooltip:Hide()
+	drag.ghost:Show()
+	onDragUpdate(drag.ghost, 0)
+	refreshDragAlphas()
 end
 
 local function makeStepButton(parent, label, onClick, tip)
@@ -262,6 +605,7 @@ end
 
 local function createRow(row)
 	row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	row:RegisterForDrag("LeftButton")
 	row.headerBg = row:CreateTexture(nil, "BACKGROUND")
 	row.headerBg:SetAllPoints()
 	row.headerBg:SetColorTexture(0.16, 0.13, 0.08, 0.72)
@@ -278,9 +622,22 @@ local function createRow(row)
 	row.highlight:SetAllPoints()
 	row.highlight:SetColorTexture(1, 0.85, 0.35, 0.10)
 
+	row.gripBars = {}
+	for _, xOff in ipairs({ 4, 8 }) do
+		for _, yOff in ipairs({ 4, 0, -4 }) do
+			local dot = row:CreateTexture(nil, "ARTWORK")
+			dot:SetSize(2, 2)
+			if dot.SetSnapToPixelGrid then dot:SetSnapToPixelGrid(false) end
+			if dot.SetTexelSnappingBias then dot:SetTexelSnappingBias(0) end
+			dot:SetPoint("LEFT", row, "LEFT", xOff, yOff)
+			row.gripBars[#row.gripBars + 1] = dot
+		end
+	end
+	setRowGripColor(row, false)
+
 	row.icon = row:CreateTexture(nil, "ARTWORK")
 	row.icon:SetSize(ICON_SIZE, ICON_SIZE)
-	row.icon:SetPoint("LEFT", 6, 0)
+	row.icon:SetPoint("LEFT", 14, 0)
 	row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
 	row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -346,6 +703,7 @@ local function createRow(row)
 	row.status:SetWordWrap(false)
 
 	row:SetScript("OnClick", function(self, mouseButton)
+		if drag.active or (GetTime and (GetTime() - (drag.justFinishedAt or 0)) < 0.05) then return end
 		local data = self.data
 		if not data or data.header then return end
 		if mouseButton == "RightButton" then
@@ -354,19 +712,38 @@ local function createRow(row)
 			openEntryRecipe(data.entry)
 		end
 	end)
-	row:SetScript("OnEnter", rowTooltip)
-	row:SetScript("OnLeave", GameTooltip_Hide)
+	row:SetScript("OnDragStart", function(self)
+		startDrag(self.data)
+	end)
+	row:SetScript("OnDragStop", function()
+		finishDrag()
+	end)
+	row:SetScript("OnEnter", function(self)
+		setRowGripColor(self, true)
+		rowTooltip(self)
+	end)
+	row:SetScript("OnLeave", function(self)
+		setRowGripColor(self, false)
+		GameTooltip_Hide()
+	end)
 end
 
 local function drawRow(row, data)
 	if not row.text then createRow(row) end
 	row.data = data
 	local header = data.header == true
+	local showGrip = header and (drag.profCount or 0) > 1
+		or (not header and data.entry and #(drag.recipeOrder[data.entry.professionName or "Professions"] or {}) > 1)
+	if row.gripBars then
+		for i = 1, #row.gripBars do row.gripBars[i]:SetShown(showGrip) end
+	end
+	setRowGripColor(row, false)
+	row:SetAlpha(isRowDragged(data) and 0.35 or 1)
 	row.headerBg:SetShown(header)
 	row.headerRule:SetShown(header)
 	row.clear:SetShown(header)
 	row.stripe:SetShown(not header and data.stripe == true)
-	row.highlight:SetShown(not header)
+	row.highlight:SetShown(not header or (drag.profCount or 0) > 1)
 	row.icon:SetShown(not header)
 	row.remove:SetShown(not header)
 	row.inc:SetShown(not header)
@@ -382,14 +759,15 @@ local function drawRow(row, data)
 
 	row.text:ClearAllPoints()
 	if header then
-		row.text:SetPoint("LEFT", 8, 0)
+		row.text:SetPoint("LEFT", showGrip and 15 or 8, 0)
 		row.text:SetPoint("RIGHT", row.clear, "LEFT", -8, 0)
 		row.text:SetFontObject("GameFontNormal")
 		row.text:SetText(data.name .. "  " .. Color("muted", format("(%d)", data.count or 0)))
 	else
 		local entry = data.entry
-		local icon = ns.RecipeIcon(entry.icon or (entry.itemID and C_Item.GetItemIconByID(entry.itemID)))
-		row.icon:SetTexture(icon)
+		row.icon:ClearAllPoints()
+		row.icon:SetPoint("LEFT", showGrip and 14 or 6, 0)
+		row.icon:SetTexture(entryIcon(entry))
 		row.text:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
 		row.text:SetPoint("RIGHT", row.status, "LEFT", -6, 0)
 		row.text:SetFontObject("GameFontHighlight")
@@ -399,7 +777,7 @@ local function drawRow(row, data)
 		row.status:SetText(statusText(entry, data.eval))
 	end
 	if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(row) then
-		if header then GameTooltip:Hide() else rowTooltip(row) end
+		if header or drag.active then GameTooltip:Hide() else rowTooltip(row) end
 	end
 end
 
@@ -416,6 +794,14 @@ local function buildRows()
 			order[#order + 1] = prof
 		end
 		group[#group + 1] = entry
+	end
+	drag.profOrder = order
+	drag.profCount = #order
+	drag.recipeOrder = {}
+	for _, prof in ipairs(order) do
+		local ids = {}
+		for _, entry in ipairs(byProf[prof]) do ids[#ids + 1] = entry.recipeID end
+		drag.recipeOrder[prof] = ids
 	end
 	local rows, recipeCount, craftCount = {}, 0, 0
 	local totalProfit, hasProfit, allPriced = 0, false, true
@@ -842,6 +1228,7 @@ local function create()
 		render()
 	end)
 	frame:SetScript("OnHide", function(self)
+		cancelDrag()
 		self:UnregisterEvent("BAG_UPDATE_DELAYED")
 		self:UnregisterEvent("BANKFRAME_OPENED")
 		self:UnregisterEvent("BANKFRAME_CLOSED")
