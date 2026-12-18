@@ -150,6 +150,7 @@ function PricesTab.Attach(parent, width, _, embedded)
 			{ "Ledger", function() if ns.LedgerWindow then ns.LedgerWindow.Show() end end },
 			{ "Session log", function() if ns.SessionLogWindow then ns.SessionLogWindow.Show() end end },
 			{ "Craft Queue", function() if ns.CraftQueueWindow then ns.CraftQueueWindow.Show() end end },
+			{ "Offline AH", function() if ns.PriceBrowser then ns.PriceBrowser.Show() end end },
 			{ "Options", function() if ns.Options then ns.Options.Open() end end },
 		}) do
 			local btn = CreateFrame("Button", nil, quickBar, "UIPanelButtonTemplate")

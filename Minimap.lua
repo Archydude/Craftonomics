@@ -10,7 +10,7 @@ ns.Minimap = Button
 local format = string.format
 
 local NAME = "Craftonomics" -- the button's name with LibDBIcon
-local ICON = "Interface\\Icons\\INV_Hammer_20"
+local ICON = "Interface\\AddOns\\Craftonomics\\Media\\logo"
 -- The menu's own lines each start with an icon, like its profession lines: a bag
 -- for the shopping list, the Ledger's book (as on the Best crafts list), and a
 -- recipe scroll for All recipes.
@@ -19,6 +19,7 @@ local QUEUE_ICON = "Interface\\Icons\\INV_Misc_Note_01"
 local LEDGER_ICON = "Interface\\Icons\\INV_Misc_Book_09"
 local SESSION_ICON = "Interface\\Icons\\INV_Misc_Note_02"
 local RECIPES_ICON = "Interface\\Icons\\INV_Scroll_06"
+local AH_ICON = ns.ICONS.AH
 -- Degrees around the minimap where the button starts, away from where the other
 -- addons in this folder start theirs (160, 200, 220).
 local START_POSITION = 250
@@ -80,9 +81,18 @@ end
 local function openMenu()
 	MenuUtil.CreateContextMenu(UIParent, function(_, root)
 		root:CreateTitle("Craftonomics")
-		for _, profession in ipairs(professions()) do
-			root:CreateButton(withIcon(profession.icon, profession.name .. ": Best crafts"),
-				function() openBestCrafts(profession.skillLine) end)
+		local profs = professions()
+		if #profs > 0 then
+			local bestMenu = root:CreateButton(withIcon(ICON, "Best crafts"), function()
+				local last = lastProfession()
+				openBestCrafts(last and last.skillLine or profs[1].skillLine)
+			end)
+			for _, profession in ipairs(profs) do
+				bestMenu:CreateButton(withIcon(profession.icon, profession.name),
+					function() openBestCrafts(profession.skillLine) end)
+			end
+		elseif ns.Scans and ns.Scans.Entries and #ns.Scans.Entries() > 0 then
+			root:CreateButton(withIcon(ICON, "Best crafts"), function() ns.BestCraftsList.Show() end)
 		end
 		-- Craftonomics' own shopping list, when that's what you shop with or it has something on it.
 		if ns.Shopping.ListTarget() == "own" or ns.Shopping.OwnHasItems() then
@@ -99,6 +109,9 @@ local function openMenu()
 		end
 		-- Every profession's recipes and how they sell.
 		root:CreateButton(withIcon(RECIPES_ICON, "All recipes"), ns.AllRecipesWindow.Show)
+		if ns.PriceBrowser then
+			root:CreateButton(withIcon(AH_ICON, "Offline Auction House"), function() ns.PriceBrowser.Show() end)
+		end
 		local strategies = root:CreateButton("Crafting strategy")
 		for _, strategy in ipairs(ns.STRATEGIES) do
 			local key = strategy[1]

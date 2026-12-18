@@ -25,7 +25,7 @@ It was called **Craft Profit** up to version 4.8. On Retail your settings and hi
 
 - **Shopping list:** adds what you're short of, for one or more crafts or for every patron order at once, to Craftonomics' own shopping list, an Auctionator shopping list, or a TSM search to copy. Craftonomics' list and the Auctionator list check materials off as you get them.
 
-- **Auction house side tab & Sniper:** a Craftonomics logo side tab on Blizzard's auction house window with **Shopping**, **Sell**, **My auctions**, **Sniper**, and **Prices** modes across the top — always available alongside Blizzard's and Auctionator's tabs.
+- **Auction house side tab, Sniper & Offline Auction House:** a Craftonomics logo side tab on Blizzard's auction house window with **Shopping**, **Sell**, **My auctions**, **Sniper**, and **Prices** modes across the top — always available alongside Blizzard's and Auctionator's tabs — plus an **Offline Auction House** (`/crafto ah`) to browse and search cached realm prices from anywhere and add items straight to your shopping list.
 
 - **Session total:** under Profit/Loss, what all your crafts made since you logged in on this character (a `/reload` keeps it), including orders crafted from the Patron tab, where it also shows under the order list. Crafts whose item has no sale price, like enchants and treatises, count as a loss of what their materials cost, less what resourcefulness gives back. Click it to reset it to zero. Once you've had a proc that counts toward your stats, it also shows your **luck**: how much more (or less) your procs made than expected, like **Luck +14%**.
 
@@ -356,11 +356,11 @@ Where your prices come from, when the auction house was last scanned and how man
 - With neither TSM nor Auctionator, a scan starts by itself when you open the auction house, at most once an hour. Turn that off with **Scan when I open the auction house**, on the tab or in the options.
 - What vendors sell is learned as you visit them.
 
-At the auction house, `/crafto shop`, `/crafto sell`, `/crafto auctions`, `/crafto sniper`, and `/crafto prices` open Craftonomics directly on that mode, and `/crafto scan` starts a price scan.
+At the auction house, `/crafto shop`, `/crafto sell`, `/crafto auctions`, `/crafto sniper`, and `/crafto prices` open Craftonomics directly on that mode, and `/crafto scan` starts a price scan. From anywhere in the world, `/crafto ah [search]` (or `/crafto browse`) opens the **Offline Auction House** to browse cached prices by category, quality, and market comparison.
 
 ## Minimap button
 - **Click:** opens (or closes) the standalone Best crafts window for the profession you opened last, without opening the profession window.
-- **Right-click:** a menu to open any of your professions' Best crafts, Craftonomics' shopping list (when you use it), the Ledger, All recipes, switch the crafting strategy, or open the options.
+- **Right-click:** a menu with a **Best crafts** submenu for your professions, Craftonomics' shopping list (when you use it), Craft Queue, the Ledger, Craft Session Log, All recipes, the **Offline Auction House**, Crafting strategy, and Options.
 - **Hover:** this session's total and your luck.
 - Drag it around the minimap. It's also in the minimap's addon menu, and works with minimap button collectors.
 - Hide it with **Show minimap button** in the options, or type `/crafto minimap` (type it again to bring it back).

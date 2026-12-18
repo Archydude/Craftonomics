@@ -105,8 +105,10 @@ end
 local function onInsertLink(text)
 	local name = UI.CleanLinkName(text)
 	if not name then return end
-	for _, box in ipairs(searchBoxes) do
+	for _, entry in ipairs(searchBoxes) do
+		local box = entry.box
 		if box and box.IsVisible and box:IsVisible() and box.HasFocus and box:HasFocus() then
+			if entry.onLink then pcall(entry.onLink, text, name) end
 			local splitFrame = _G.StackSplitFrame
 			local splitWasOpen = splitFrame and splitFrame.IsShown and splitFrame:IsShown() or false
 			if not box.GetText or box:GetText() ~= name then
@@ -147,11 +149,15 @@ end
 
 -- Registers a Craftonomics search EditBox so Shift-clicking an item while the
 -- box is focused pastes the item's clean name into it (taint-free post-hook).
-function UI.RegisterSearchBox(editBox)
+-- Optional `onLink(rawLink, cleanName)` runs before the text is updated.
+function UI.RegisterSearchBox(editBox, onLink)
 	if not editBox then return end
 	for _, existing in ipairs(searchBoxes) do
-		if existing == editBox then return end
+		if existing.box == editBox then
+			existing.onLink = onLink or existing.onLink
+			return
+		end
 	end
-	searchBoxes[#searchBoxes + 1] = editBox
+	searchBoxes[#searchBoxes + 1] = { box = editBox, onLink = onLink }
 	ensureSearchLinkHook()
 end

@@ -255,6 +255,7 @@ local function redraw()
 	if ns.RecipeProfit then ns.RecipeProfit.Refresh() end
 	ns.ShoppingList.Refresh()
 	if ns.Sell and ns.Sell.Redraw then ns.Sell.Redraw() end
+	if ns.PriceBrowser and ns.PriceBrowser.RefreshPrices then ns.PriceBrowser.RefreshPrices() end
 	if ns.API and ns.API.NotifyPricesChanged then ns.API.NotifyPricesChanged() end
 end
 
@@ -266,6 +267,14 @@ end
 function PriceScan.HasPrices()
 	local b = loadBucket(false)
 	return b ~= nil and next(b.prices) ~= nil
+end
+
+-- Read-only access to the realm bucket's unpacked tables (key -> price, listed,
+-- lastSeenDay) and last full scan timestamp, for the Offline AH browser.
+function PriceScan.Entries(neutral)
+	local b = loadBucket(neutral == true)
+	if not (b and b.prices and next(b.prices) ~= nil) then return nil end
+	return b.prices, b.counts, b.days, b.save and b.save.time or nil
 end
 
 -- What a material is listed for, in copper (nil when no scan has seen it).

@@ -398,14 +398,80 @@ local function watchStarts()
 	end)
 end
 
+local function isKnownCraftSpell(spellID)
+	if not (spellID and spellID > 0) then return false end
+	if C_TradeSkillUI and C_TradeSkillUI.GetRecipeInfo then
+		local ok, info = pcall(C_TradeSkillUI.GetRecipeInfo, spellID)
+		if ok and info and info.recipeID then return true end
+	end
+	if C_TradeSkillUI and C_TradeSkillUI.GetRecipeSchematic then
+		local ok, schem = pcall(C_TradeSkillUI.GetRecipeSchematic, spellID, false)
+		if ok and schem and schem.recipeID then return true end
+	end
+	if ns.SKILLUPS and ns.SKILLUPS[spellID] then return true end
+	return not (C_TradeSkillUI and (C_TradeSkillUI.GetRecipeInfo or C_TradeSkillUI.GetRecipeSchematic))
+end
+
+local function resolveCraftRecipeID(data, model, cast)
+	local id = (model and model.recipeID)
+		or (cast and cast.recipeID)
+		or (started and started.recipeID)
+		or (data and data.recipeID)
+	if id and id > 0 then return id end
+	local now = GetTime and GetTime() or 0
+	if lastSucceeded and lastSucceeded.spellID and lastSucceeded.spellID > 0
+		and (now - (lastSucceeded.at or 0)) <= 2.0
+		and isKnownCraftSpell(lastSucceeded.spellID) then
+		return lastSucceeded.spellID
+	end
+	return 0
+end
+
+local function fallbackReagents(recipeID)
+	if not (recipeID and recipeID > 0 and C_TradeSkillUI and C_TradeSkillUI.GetRecipeSchematic) then return {} end
+	local ok, schem = pcall(C_TradeSkillUI.GetRecipeSchematic, recipeID, false)
+	if not (ok and schem and schem.reagentSlotSchematics) then return {} end
+	local mats = {}
+	for _, slot in ipairs(schem.reagentSlotSchematics) do
+		local qty = slot.quantityRequired or 0
+		local first = slot.reagents and slot.reagents[1]
+		if slot.required ~= false and qty > 0 and first and first.itemID and first.itemID > 0 then
+			mats[#mats + 1] = { itemID = first.itemID, qty = qty }
+		end
+	end
+	return mats
+end
+
+local function resolveRecipeTitle(recipeID, model, cast)
+	local title = (model and model.title) or (cast and cast.name)
+	if title and title ~= "" and title ~= "Recipe #0" then return title end
+	if recipeID and recipeID > 0 then
+		if C_TradeSkillUI and C_TradeSkillUI.GetRecipeInfo then
+			local ok, info = pcall(C_TradeSkillUI.GetRecipeInfo, recipeID)
+			if ok and info and info.name and info.name ~= "" then return info.name end
+		end
+		if C_Spell and C_Spell.GetSpellName then
+			local n = C_Spell.GetSpellName(recipeID)
+			if n and n ~= "" then return n end
+		end
+		return "Recipe #" .. tostring(recipeID)
+	end
+	-- Return nil when recipeID == 0 so SessionLog falls back to the crafted item's real name.
+	return nil
+end
+
 local function recordSessionCraft(data, model, result, cast)
 	if not (ns.SessionLog and ns.SessionLog.Record) then return end
 	local link = data.hyperlink and data.hyperlink ~= "" and data.hyperlink or nil
 	local itemID = data.itemID and data.itemID > 0 and data.itemID or nil
+	if not itemID and link and C_Item and C_Item.GetItemInfoInstant then
+		itemID = C_Item.GetItemInfoInstant(link)
+	end
 	if data.isEnchant then
 		link = model and model.output and model.output.link or link
 		itemID = link and C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(link) or itemID
 	end
+	local recipeID = resolveCraftRecipeID(data, model, cast)
 	local returnedByID, returnedList = {}, {}
 	for _, r in ipairs((result and result.saved) or {}) do
 		returnedByID[r.itemID] = (returnedByID[r.itemID] or 0) + (r.qty or 0)
@@ -413,16 +479,22 @@ local function recordSessionCraft(data, model, result, cast)
 	end
 	local inputs = {}
 	local srcMats = (model and model.materials) or (cast and cast.inputs) or (started and started.inputs) or {}
+	if #srcMats == 0 and recipeID > 0 then
+		srcMats = fallbackReagents(recipeID)
+	end
+	local inputCostTotal = 0
 	for _, mat in ipairs(srcMats) do
 		local ret = math.min(returnedByID[mat.itemID] or 0, mat.qty or 0)
 		local spent = (mat.qty or 0) - ret
 		if spent > 0 then
 			local unitPrice = mat.price or (ns.Prices and ns.Prices.Material and ns.Prices.Material(mat.itemID)) or 0
+			local lineCost = unitPrice * spent
+			inputCostTotal = inputCostTotal + lineCost
 			inputs[#inputs + 1] = {
 				itemID = mat.itemID,
 				qty = spent,
 				unit = unitPrice,
-				cost = unitPrice * spent,
+				cost = lineCost,
 			}
 		end
 	end
@@ -430,6 +502,12 @@ local function recordSessionCraft(data, model, result, cast)
 	local qty = math.max(data.quantity or 1, 1)
 	local unit = result and result.unit or 0
 	local sellTo = result and result.sellTo or nil
+	if not result and (not model or model.kind ~= "order") and (link or itemID) then
+		local fallbackUnit, fallbackSellTo = outputUnit(link, itemID, qty, nil)
+		if fallbackUnit and fallbackUnit > 0 then
+			unit, sellTo = fallbackUnit, fallbackSellTo
+		end
+	end
 	if itemID and (not model or model.kind ~= "order") then
 		outputs[1] = {
 			itemID = itemID,
@@ -442,16 +520,26 @@ local function recordSessionCraft(data, model, result, cast)
 			multicraft = result and result.multicraft or 0,
 		}
 	end
-	local recipeID = (model and model.recipeID) or (cast and cast.recipeID) or (started and started.recipeID) or data.recipeID or 0
-	local cost = model and math.max((model.realCost or 0) - (result and result.savedValue or 0), 0) or 0
-	local actual = result and result.actual or 0
-	local value = model and model.kind == "order" and (cost + actual) or (unit * qty)
+	local cost
+	if model then
+		cost = math.max((model.realCost or 0) - (result and result.savedValue or 0), 0)
+	else
+		cost = inputCostTotal
+	end
+	local value = model and model.kind == "order" and (cost + (result and result.actual or 0)) or (unit * qty)
+	local actual = result and result.actual or (value - cost)
+	local function validIcon(tex)
+		return (tex and tex ~= 0 and tex ~= "") and tex or nil
+	end
+	local icon = validIcon(model and model.icon) or validIcon(cast and cast.icon)
+		or validIcon(itemID and C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(itemID))
+		or validIcon(recipeID > 0 and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(recipeID))
 	ns.SessionLog.Record({
 		t = time(),
 		kind = (model and model.kind == "order") and "order" or "craft",
 		recipeID = recipeID,
-		name = (model and model.title) or (cast and cast.name) or ("Recipe #" .. tostring(recipeID)),
-		icon = (model and model.icon) or (cast and cast.icon),
+		name = resolveRecipeTitle(recipeID, model, cast),
+		icon = icon,
 		inputs = inputs,
 		outputs = outputs,
 		returned = returnedList,
@@ -590,7 +678,7 @@ flushPendingSplit = function()
 	local bucket = pendingSplit
 	if not bucket then return end
 	pendingSplit = nil
-	handleRegularCraft(bucket.data, nil)
+	handleRegularCraft(bucket.data, bucket.cast)
 end
 
 local function onCraftResult(data)
@@ -600,7 +688,8 @@ local function onCraftResult(data)
 	end
 	local now = GetTime and GetTime() or 0
 	local itemID = packetItemID(data)
-	local recipeID = data.recipeID or (started and started.recipeID) or nil
+	local recipeID = resolveCraftRecipeID(data, nil, nil)
+	if recipeID == 0 then recipeID = nil end
 
 	if pendingSplit then
 		if canMergeSplit(pendingSplit, data, itemID, recipeID, now) then
@@ -630,11 +719,16 @@ local function onCraftResult(data)
 	if shouldCoalesce(data, recipeID, now) then
 		local freshCast = lastSucceeded and (now - lastSucceeded.at) <= SUCCEEDED_FRESH
 			and (not recipeID or not lastSucceeded.spellID or lastSucceeded.spellID == recipeID)
+		local panel = ns.Panel and ns.Panel.Frame and ns.Panel.Frame()
+		local panelModel = (panel and panel:IsVisible()) and ns.Panel and ns.Panel.current or nil
+		if panelModel and recipeID and panelModel.recipeID and panelModel.recipeID ~= recipeID then panelModel = nil end
+		local snapModel = panelModel or (started and started.model)
 		local bucket = {
 			data = copyCraftData(data),
 			itemID = itemID,
 			rank = data.craftingQuality or 0,
 			recipeID = recipeID,
+			cast = (recipeID or snapModel) and { recipeID = recipeID, model = snapModel } or nil,
 			opID = type(data.operationID) == "number" and data.operationID > 0 and data.operationID or nil,
 			castGUID = freshCast and lastSucceeded.guid or nil,
 			hadCast = freshCast and true or false,

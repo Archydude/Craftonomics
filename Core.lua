@@ -308,6 +308,14 @@ SlashCmdList.CRAFTONOMICS = function(msg)
 		ns.AllRecipesWindow.Toggle()
 		return
 	end
+	if command == "ah" or command == "browse" then
+		-- Offline Auction House: search cached prices from anywhere.
+		if ns.PriceBrowser then
+			local rest = (msg or ""):match("^%s*%S+%s*(.-)%s*$")
+			ns.PriceBrowser.Toggle(rest)
+		end
+		return
+	end
 	if command == "shop" or command == "sell" or command == "auctions" or command == "prices" then
 		-- The auction house window, on its Shopping list, Sell, My auctions or Prices tab.
 		ns.ShoppingList.Toggle(command)

@@ -792,6 +792,58 @@ if not ns.QUALITY_CRAFTING then
 	}
 end
 
+-- Crafted weapons and armor flagged non-disenchantable by the game
+-- (ItemSparse Flags_0 & 0x8000), which Auctionator's Classic/Forever tables
+-- still price by item level and quality. Shirts, tabards, cosmetic armor, and
+-- fishing poles are excluded by slot/subclass in Prices.lua.
+ns.NON_DISENCHANTABLE = {
+	-- Enchanting-crafted wands (Classic/Retail and WoW Forever)
+	[11287] = true,  -- Lesser Magic Wand
+	[11288] = true,  -- Greater Magic Wand
+	[11289] = true,  -- Lesser Mystic Wand
+	[11290] = true,  -- Greater Mystic Wand (Classic/Retail)
+	[217287] = true, -- Greater Mystic Wand (WoW Forever)
+	[247789] = true, -- Novice's Practice Wand
+	[249144] = true, -- Twisted Nether Wand
+	[249232] = true, -- Lesser Eternal Wand
+	[249234] = true, -- Dreambough Wand
+	[249237] = true, -- Greater Eternal Wand
+	[249385] = true, -- Brilliant Wand
+	-- Other non-disenchantable crafted weapons, armor, and Alchemist Stones
+	[17704] = true,  -- Edge of Winter
+	[17721] = true,  -- Gloves of the Greatfather
+	[21766] = true,  -- Opal Necklace of Impact
+	[58483] = true,  -- Lifebound Alchemist Stone
+	[68775] = true,  -- Volatile Alchemist Stone
+	[68776] = true,  -- Quicksilver Alchemist Stone
+	[68777] = true,  -- Vibrant Alchemist Stone
+	[75274] = true,  -- Zen Alchemist Stone
+	[109262] = true, -- Draenic Philosopher's Stone
+	[122601] = true, -- Stone of Wind
+	[122602] = true, -- Stone of the Earth
+	[122603] = true, -- Stone of the Waters
+	[122604] = true, -- Stone of Fire
+	[127842] = true, -- Infernal Alchemist Stone
+	[151607] = true, -- Astral Alchemist Stone
+	[152632] = true, -- Surging Alchemist Stone
+	[152637] = true, -- Siren's Alchemist Stone
+	[165926] = true, -- Tidal Alchemist Stone
+	[165927] = true, -- Spirited Alchemist Stone
+	[165928] = true, -- Eternal Alchemist Stone
+	[166974] = true, -- Sanguinated Alchemist Stone
+	[166975] = true, -- Imbued Alchemist Stone
+	[166976] = true, -- Emblazoned Alchemist Stone
+	[167555] = true, -- Pocket-Sized Computation Device
+	[168674] = true, -- Abyssal Alchemist Stone
+	[168675] = true, -- Crushing Alchemist Stone
+	[168676] = true, -- Ascended Alchemist Stone
+	[171085] = true, -- Peerless Alchemist Stone
+	[171087] = true, -- Awakened Alchemist Stone
+	[171088] = true, -- Unbound Alchemist Stone
+	[171323] = true, -- Spiritual Alchemy Stone
+	[225884] = true, -- Extra Large Leek
+}
+
 local NON_CRAFTING_PROFS = { [356] = true, [794] = true } -- Fishing, Archaeology
 local FIRST_AID_SKILL_LINE = 129
 local FIRST_AID_ICON = "Interface\\Icons\\Spell_Holy_SealOfSacrifice"

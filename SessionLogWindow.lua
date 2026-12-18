@@ -450,16 +450,31 @@ local function cellOf(button, index)
 	return cell
 end
 
+local function validIcon(tex)
+	return (tex and tex ~= 0 and tex ~= "") and tex or nil
+end
+
 local function iconOfRow(row)
 	if row.heading then return nil end
-	if row.itemID then return C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(row.itemID) end
-	if row.icon then return row.icon end
-	if row.primaryInputID then return C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(row.primaryInputID) end
-	if row.outputs and row.outputs[1] and row.outputs[1].itemID then
-		return C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(row.outputs[1].itemID)
+	if row.itemID then return validIcon(C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(row.itemID)) end
+	local direct = validIcon(row.icon)
+	if direct then return direct end
+	if row.primaryInputID then
+		local tex = validIcon(C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(row.primaryInputID))
+		if tex then return tex end
+	end
+	if row.outputs then
+		local firstOut = row.outputs[1]
+		if not firstOut then
+			for _, out in pairs(row.outputs) do firstOut = out; break end
+		end
+		if firstOut and firstOut.itemID then
+			local tex = validIcon(C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(firstOut.itemID))
+			if tex then return tex end
+		end
 	end
 	if row.recipeID and row.recipeID > 0 and C_Spell and C_Spell.GetSpellTexture then
-		return C_Spell.GetSpellTexture(row.recipeID)
+		return validIcon(C_Spell.GetSpellTexture(row.recipeID))
 	end
 	return nil
 end

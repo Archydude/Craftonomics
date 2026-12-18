@@ -26,6 +26,26 @@ function SessionLog.Watch(fn)
 	watchers[#watchers + 1] = fn
 end
 
+local function itemLabel(itemID, fallback)
+	if fallback and fallback ~= "" and fallback ~= "?" then return fallback end
+	if itemID and itemID > 0 then
+		if ns.Ledger and ns.Ledger.ItemName then
+			local n = ns.Ledger.ItemName(itemID)
+			if n and n ~= "" and n ~= "?" then return n end
+		end
+		if C_Item and C_Item.GetItemNameByID then
+			local n = C_Item.GetItemNameByID(itemID)
+			if n and n ~= "" then return n end
+		end
+		return "Item #" .. tostring(itemID)
+	end
+	return "Unknown"
+end
+
+local function validIcon(tex)
+	return (tex and tex ~= 0 and tex ~= "") and tex or nil
+end
+
 -- Ensures ns.db.session has all fields needed for the session log.
 function SessionLog.Ensure()
 	if not ns.db then return nil end
@@ -40,6 +60,31 @@ function SessionLog.Ensure()
 	s.byRecipe = s.byRecipe or {}
 	s.materialsIn = s.materialsIn or {}
 	s.materialsOut = s.materialsOut or {}
+	-- Repair any legacy "Recipe #0" placeholder titles and zero/empty icons in the current session.
+	for _, group in pairs(s.byRecipe) do
+		if group then
+			if not validIcon(group.icon) then group.icon = nil end
+			if group.name == "Recipe #0" then
+				local outID, outName
+				for key, out in pairs(group.outputs or {}) do
+					outID = (out and tonumber(out.itemID)) or tonumber(tostring(key):match("^(%d+)"))
+					outName = out and out.name
+					if outID and outID > 0 then break end
+				end
+				if outID and outID > 0 then
+					group.name = itemLabel(outID, outName)
+				end
+			end
+		end
+	end
+	for _, entry in ipairs(s.log) do
+		if entry then
+			if not validIcon(entry.icon) then entry.icon = nil end
+			if entry.name == "Recipe #0" and entry.outputs and entry.outputs[1] then
+				entry.name = itemLabel(entry.outputs[1].itemID, entry.outputs[1].name)
+			end
+		end
+	end
 	return s
 end
 
@@ -57,27 +102,12 @@ function SessionLog.Reset()
 	notify()
 end
 
-local function itemLabel(itemID, fallback)
-	if fallback and fallback ~= "" and fallback ~= "?" then return fallback end
-	if itemID and itemID > 0 then
-		if ns.Ledger and ns.Ledger.ItemName then
-			local n = ns.Ledger.ItemName(itemID)
-			if n and n ~= "" and n ~= "?" then return n end
-		end
-		if C_Item and C_Item.GetItemNameByID then
-			local n = C_Item.GetItemNameByID(itemID)
-			if n and n ~= "" then return n end
-		end
-		return "Item #" .. tostring(itemID)
-	end
-	return "Unknown"
-end
-
 local function groupKeyAndTitle(op)
 	local kind = op.kind or "craft"
 	local recipeID = op.recipeID or 0
 	local baseName = op.name
-	if (not baseName or baseName == "") and recipeID > 0 and C_Spell and C_Spell.GetSpellName then
+	if baseName == "" or baseName == "Recipe #0" then baseName = nil end
+	if not baseName and recipeID > 0 and C_Spell and C_Spell.GetSpellName then
 		baseName = C_Spell.GetSpellName(recipeID)
 	end
 	if kind == "process" then
@@ -163,14 +193,14 @@ function SessionLog.Record(op)
 	end
 
 	local key, title, primaryInputID = groupKeyAndTitle(op)
-	local icon = op.icon
+	local icon = validIcon(op.icon)
 	if not icon then
 		if primaryInputID then
-			icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(primaryInputID)
+			icon = validIcon(C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(primaryInputID))
 		elseif outputs[1] and outputs[1].itemID then
-			icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(outputs[1].itemID)
+			icon = validIcon(C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(outputs[1].itemID))
 		elseif recipeID > 0 and C_Spell and C_Spell.GetSpellTexture then
-			icon = C_Spell.GetSpellTexture(recipeID)
+			icon = validIcon(C_Spell.GetSpellTexture(recipeID))
 		end
 	end
 
@@ -202,7 +232,7 @@ function SessionLog.Record(op)
 	group.profit = group.profit + profit
 	group.multicraft = (group.multicraft or 0) + (op.multicraft or 0)
 	if t > (group.lastAt or 0) then group.lastAt = t end
-	if not group.icon and icon then group.icon = icon end
+	if not validIcon(group.icon) and icon then group.icon = icon end
 	if not group.profession and op.profession then group.profession = op.profession end
 
 	for _, inp in ipairs(inputs) do

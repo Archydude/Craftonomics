@@ -74,7 +74,10 @@ end
 
 -- TSM's auction data for this realm and the region, as text, while the game
 -- loads it. Kept only to list its items (see tsmItems); TSM keeps the same text.
+-- When saveTSMPrices is off, unique itemIDs are extracted into `tsmCatalogIDs`
+-- in small frame slices after login so the raw strings can be released.
 local tsmData = {}
+local tsmCatalogIDs = nil
 -- TSM's kinds of auction data that list items: the region's commodities and
 -- this realm's other items (Retail), plus AUCTIONDB_MARKET_DATA on Classic / Forever.
 local TSM_ITEM_DATA = {
@@ -130,7 +133,7 @@ local function onTSMData(tag, realmOrRegion, data)
 	if kind == "realm" and not matchesRealm(realmOrRegion) then return end
 	local downloaded = tonumber(data:match("downloadTime=(%d+)"))
 	if downloaded and (not tsmDownloaded or downloaded > tsmDownloaded) then tsmDownloaded = downloaded end
-	if not ns.db or ns.db.saveTSMPrices then tsmData[#tsmData + 1] = data end
+	tsmData[#tsmData + 1] = data
 end
 
 -- When TSM's desktop app last downloaded this realm's prices (seconds since
@@ -172,6 +175,12 @@ end
 
 -- Calls `fn(itemID)` for each item in TSM's loaded auction data (when present).
 function SavedPrices.EachTSMItemID(fn)
+	if tsmCatalogIDs then
+		for i = 1, #tsmCatalogIDs do
+			if fn(tsmCatalogIDs[i]) == false then return end
+		end
+		return
+	end
 	for _, itemID in tsmItems() do
 		if fn(itemID) == false then return end
 	end
@@ -265,6 +274,24 @@ local function mapOf(source)
 		source.map = map
 	end
 	return source.map
+end
+
+-- Calls `fn(key, itemID, sale, material)` for each entry in the newest saved
+-- TSM price snapshot for this realm (when TSM isn't loaded on this character).
+function SavedPrices.EachSavedEntry(fn)
+	if not SavedPrices.InUse() then return end
+	for _, source in ipairs(usable()) do
+		if source.home then
+			for key, values in pairs(mapOf(source)) do
+				local itemID = tonumber(key:match("^(%d+)"))
+				if itemID then
+					local m, s = values[1], values[3]
+					if fn(key, itemID, (s and s > 0) and s or nil, (m and m > 0) and m or nil) == false then return end
+				end
+			end
+			return
+		end
+	end
 end
 
 -- Keeps an item with no saved price for the next character with TSM to price.
@@ -688,10 +715,43 @@ function SavedPrices.Forget()
 	if had then ns.Shopping.Say("Deleted the TSM prices saved for your alts.") end
 end
 
+-- Compacts raw TSM auction strings into a flat unique itemID list in small
+-- frame slices so the Offline AH can browse TSM's catalog without retaining
+-- multi-megabyte raw data strings when `saveTSMPrices` is off.
+local function compactTSMCatalog()
+	if #tsmData == 0 or (ns.db and ns.db.saveTSMPrices) then return end
+	local nextItem = tsmItems()
+	local seen, ids = {}, {}
+	local function step()
+		if ns.db and ns.db.saveTSMPrices then return end
+		if InCombatLockdown and InCombatLockdown() then
+			C_Timer.After(COMBAT_WAIT, step)
+			return
+		end
+		local stop = debugprofilestop() + FRAME_BUDGET
+		while debugprofilestop() < stop do
+			local _, itemID = nextItem()
+			if not itemID then
+				tsmCatalogIDs = ids
+				wipe(tsmData)
+				return
+			end
+			if not seen[itemID] then
+				seen[itemID] = true
+				ids[#ids + 1] = itemID
+			end
+		end
+		C_Timer.After(0, step)
+	end
+	step()
+end
+
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:SetScript("OnEvent", function(self)
 	self:UnregisterEvent("PLAYER_ENTERING_WORLD")
-	if ns.db and not ns.db.saveTSMPrices then wipe(tsmData) end
-	C_Timer.After(LOGIN_DELAY, function() SavedPrices.Save() end)
+	C_Timer.After(LOGIN_DELAY, function()
+		if ns.db and not ns.db.saveTSMPrices then compactTSMCatalog() end
+		SavedPrices.Save()
+	end)
 end)

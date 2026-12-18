@@ -618,16 +618,33 @@ function Prices.SellTabPrice(link, itemID)
 	return Prices.Sale(link, itemID)
 end
 
+local COSMETIC_ARMOR = (Enum and Enum.ItemArmorSubclass and Enum.ItemArmorSubclass.Cosmetic) or 5
+local FISHING_POLE = (Enum and Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Fishingpole) or 20
+
+-- Whether an item can be disenchanted at all. Only uncommon to epic weapons and
+-- armor qualify, excluding shirts, tabards, cosmetic armor, fishing poles, and
+-- items the game flags as non-disenchantable (notably Enchanting-crafted wands).
+local function canDisenchant(link)
+	if not link then return false end
+	local itemID, _, _, equipLoc, _, classID, subClassID = C_Item.GetItemInfoInstant(link)
+	if classID ~= Enum.ItemClass.Weapon and classID ~= Enum.ItemClass.Armor then return false end
+	if equipLoc == "INVTYPE_BODY" or equipLoc == "INVTYPE_TABARD" then return false end
+	if classID == Enum.ItemClass.Armor and subClassID == COSMETIC_ARMOR then return false end
+	if classID == Enum.ItemClass.Weapon and subClassID == FISHING_POLE then return false end
+	if itemID and ns.NON_DISENCHANTABLE and ns.NON_DISENCHANTABLE[itemID] then return false end
+	local quality = (C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(link))
+		or select(3, C_Item.GetItemInfo(link))
+	if not quality or quality < Enum.ItemQuality.Uncommon or quality > Enum.ItemQuality.Epic then return false end
+	return true, classID, quality
+end
+
 -- What disenchanting an item gives on average, in copper, and whose number it
 -- is: "tsm" or "auctionator". Only uncommon to epic weapons and armor can be
 -- disenchanted (TSM's number for anything else is what milling or prospecting
 -- it gives). Nil for the rest, without either addon, and when neither can price
 -- what it gives. Uses the full link so the item's level counts.
 function Prices.Disenchant(link)
-	local classID = link and select(6, C_Item.GetItemInfoInstant(link))
-	if classID ~= Enum.ItemClass.Weapon and classID ~= Enum.ItemClass.Armor then return end
-	local quality = C_Item.GetItemQualityByID(link) or select(3, C_Item.GetItemInfo(link))
-	if not quality or quality < Enum.ItemQuality.Uncommon or quality > Enum.ItemQuality.Epic then return end
+	if not canDisenchant(link) then return end
 	if tsmAvailable() then
 		local itemString = tsmItemString(link)
 		local value = itemString and tsmValue("destroy", itemString)
@@ -641,10 +658,9 @@ end
 -- What an item disenchants into, from Craftonomics' own table (ns.DISENCHANTS,
 -- WoW Forever only), as lines like "80%  1-2 Strange Dust". Nil without a row for
 -- the item's kind, quality and level.
-local function ownDisenchants(link)
-	local classID = ns.DISENCHANTS and select(6, C_Item.GetItemInfoInstant(link))
-	local byQuality = classID and ns.DISENCHANTS[classID]
-	local rows = byQuality and byQuality[C_Item.GetItemQualityByID(link) or 0]
+local function ownDisenchants(link, classID, quality)
+	local byQuality = ns.DISENCHANTS and classID and ns.DISENCHANTS[classID]
+	local rows = byQuality and byQuality[quality or 0]
 	local level = rows and (C_Item.GetDetailedItemLevelInfo or GetDetailedItemLevelInfo)(link)
 	if not level then return end
 	for _, row in ipairs(rows) do
@@ -673,14 +689,16 @@ end
 -- where it shows it on its own tooltips. That isn't part of Auctionator's API,
 -- so a change on its side just means no list. Nil when neither has it.
 function Prices.DisenchantsInto(link)
-	local own = ownDisenchants(link)
+	local ok, classID, quality = canDisenchant(link)
+	if not ok then return end
+	local own = ownDisenchants(link, classID, quality)
 	if own then return own end
 	local list = Auctionator and Auctionator.Enchant and Auctionator.Enchant.GetDisenchantBreakdown
 	if not list then return end
 	local info = { C_Item.GetItemInfo(link) }
 	if #info == 0 then return end
-	local ok, lines = pcall(list, link, info)
-	if not ok or type(lines) ~= "table" then return end
+	local okList, lines = pcall(list, link, info)
+	if not okList or type(lines) ~= "table" then return end
 	local found = {}
 	for _, line in ipairs(lines) do
 		if type(line) == "string" then found[#found + 1] = strtrim(line) end

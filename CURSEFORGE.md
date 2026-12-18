@@ -34,10 +34,10 @@ Profit or loss on every craft, which recipes are worth making, and an auction ho
 Craftonomics answers in gold: **profit or loss?** A panel next to your profession window prices every craft and crafting order on **Retail** and **WoW Forever**.
 
 - **Expected profit** with procs, **return**, and **break-even price**
-- **My crafts & All recipes**: resizable tabbed window (`12pt`–`20pt`) for **My crafts** (per-profession including **First Aid**, **All my professions**, or **All characters**) and **All recipes** (uncapped columns + **trend heatmap**), with **Min Net Profit**, **Sale Rate**, and **Sell to** filters, **Sell** icons, **Station**, **Profit/s**, **Gold/day**, **Sells/day**, Shift-click search, and one-click **Search AH**
+- **My crafts & All recipes**: resizable tabbed window (`12pt`–`20pt`) for **My crafts** (per-profession including **First Aid**, **All my professions**, or **All characters**) and **All recipes** (uncapped columns + **trend heatmap**), with **Min Net Profit**, **Sale Rate**, and **Sell to** filters, **Profit/s**, **Gold/day**, **Sells/day**, Shift-click search, and one-click **Search AH**
 - **Recipe list metrics**: profit, **Profit/sec**, craft cost, or skill-up cost on every recipe with AH/Vendor/DE icons and **Sale Rate**, **Return**, **`vs Mkt`**, and **Sell to** filters
-- **Ledger & Craft Session Log**: crafted profit, average **Cost each** of owned stock, posted auctions, Retail **Processing** (Shattering, Prospecting, Milling, Crushing, Unraveling, Thaumaturgy), **Sales** posting-hour charts, and live **Craft Session Log** (Summary, Activity, Materials)
-- **Auction house side tab & Sniper**: always-available logo side tab on Blizzard's AH window with **Shopping** (live search, **`vs Mkt`**, recipe profit bar, inline **Buy** pane), cached **Sell** (competing auctions), **My auctions** (undercut cancelling + split **Yours**/**Other** postings ladder), **Sniper** (finds underpriced deals vs Market Value with inline buying), and **Prices** — coexists cleanly with Auctionator
+- **Ledger & Craft Session Log**: crafted profit, owned **Cost each**, posted auctions, Retail **Processing** (Shattering, Prospecting, Milling, Crushing, Unraveling, Thaumaturgy), **Sales** charts, and live **Craft Session Log** (Summary, Activity, Materials)
+- **Auction house side tab, Sniper & Offline AH**: logo side tab on Blizzard's AH with **Shopping** (live search, **`vs Mkt`**, recipe profit bar, inline **Buy**), **Sell**, **My auctions** (undercuts + split **Yours**/**Other** postings ladder), **Sniper** (deals vs Market Value with inline buying), and **Prices** (coexists cleanly with Auctionator), plus an **Offline Auction House** (`/crafto ah`) to search cached realm prices from anywhere and add to your Shopping list
 - **Works alone or with addons**: 60-day scan & mailbox sale rate, **TSM**, **Auctionator**, or **freshest** prices
 - **Patron orders**: order profits, knowledge & learned bag values, and one-click shopping/crafting
 
@@ -67,17 +67,25 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-6.3.0.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-6.4.0.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 6.3.0
+Craftonomics 6.4.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+6.4.0
+- **Offline Auction House (`/crafto ah` or `/crafto browse`):** browse and search cached auction house prices from anywhere in the world — combining Craftonomics' scans, Auctionator's database, and TSM's market data in an AH-style window.
+  - **Categories, search & filters:** expandable Auction House category/subcategory sidebar, multi-word search, item ID and Shift-click item pasting (including ad-hoc lookups for uncached items), quality picker, market comparison filters (`<= -20%`, `<= -40%`, `>= +20%`), listed-only/priced-only toggles, and sortable **Item**, **Price**, **Market**, **vs Mkt**, **Listed**, **Sale rate**, and **Seen** columns.
+  - **One-click shopping & details:** select any item for a full breakdown (**Price**, **Market**, **vs Mkt**, **Sold/day**, **Vendor**, **Craft** cost) and click **Add to Shopping** (left-click adds 1; right-click opens a quick amount box), or right-click any row to add a custom amount, link in chat, filter to its category, or jump straight to live listings while at the auction house. Open from the minimap right-click menu, the AH **Prices** tab (**Offline AH**), or `/crafto ah [search]`.
+- **Minimap button icon & cleaner Best crafts submenu:** updated the minimap button and addon icon to Craftonomics' logo, and grouped per-profession **Best crafts** entries into a single **Best crafts** submenu on the minimap right-click menu (clicking **Best crafts** directly opens your last-used profession).
+- **Non-disenchantable crafted gear excluded from Disenchant recommendations:** crafted items that cannot be disenchanted — including Enchanting wands (such as Lesser/Greater Magic and Mystic Wands), cosmetic gear, shirts, tabards, and fishing poles — no longer show Disenchant value or Disenchant recommendations on the crafting panel, recipe list, **Best crafts**, **All recipes**, or tooltips.
+- **Fixed Craft Session Log `Recipe #0` entries & missing icons (WoW Forever):** fixed crafts losing their recipe ID, name, icon, or input/output pricing when crafted without the crafting panel matching that recipe, repaired legacy `Recipe #0` titles automatically, and fixed missing item icons when the game returns `0` for a recipe icon.
+
 6.3.0
 - **Live Postings ladder in My auctions (Yours vs. Other):** added a full-width **Postings** pane beneath your auctions list in **My auctions**. Clicking any of your auctions (auto-selecting your top undercut or active listing on open) displays every live posting for that item at each price point in exact auction house order — showing **Unit Price**, **Qty**, **Owner** (**Yours** highlighted in gold vs. **Other**), and **Units ahead** — so you can inspect full price ladders and exact queue positions at a glance. Cancelling an auction automatically refreshes that item's postings.
 - **Fixed Sell tab & auction lookups failing on certain non-equipment items:** fixed an issue where non-stackable, non-equipment items (such as Gnomeregan access cards, keys, tools, crates, and recipes) could stall on *"Checking current auctions..."* or fail to return live listings even when auctions were up, and improved handling of uncached items and incomplete search responses.
