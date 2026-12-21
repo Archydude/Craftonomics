@@ -477,7 +477,7 @@ local function rowClick(row, mouseButton)
 	elseif IsModifiedClick() then
 		-- Shift-click links it in chat, as on any item.
 		local _, link = C_Item.GetItemInfo(data.itemID)
-		if link then HandleModifiedItemClick(link) end
+		if link and ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(link) end
 	elseif data.isOutput then
 		search(data.itemID, 1)
 	elseif data.atThisBank then

@@ -802,7 +802,7 @@ local function bagClick(row, mouseButton)
 	if mouseButton == "RightButton" then
 		bagMenu(row, entry)
 	elseif IsModifiedClick() then
-		HandleModifiedItemClick(entry.link)
+		if ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(entry.link) end
 	else
 		choose(entry)
 	end
@@ -1061,6 +1061,9 @@ local function post()
 		stopPosting()
 		return
 	end
+	if ns.AHTabs and ns.AHTabs.GuardStaleSellFrames then
+		ns.AHTabs.GuardStaleSellFrames(this.location)
+	end
 	-- The line that's next in the list right now is the one picked once the auction
 	-- is up: selling part of a stack can move this line first, in a list sorted by amount.
 	this.after = neighbor(this.key)
@@ -1072,6 +1075,9 @@ end
 local function posted()
 	local this = posting
 	posting = nil
+	if ns.AHTabs and ns.AHTabs.GuardStaleSellFrames then
+		ns.AHTabs.GuardStaleSellFrames(this and this.location)
+	end
 	if Search.Invalidate then
 		Search.Invalidate({ itemID = this.itemID, battlePetSpeciesID = this.speciesID or 0 }, this.commodity)
 	end
@@ -1083,11 +1089,14 @@ local function posted()
 	end
 end
 
+local postWarningShown = false
+
 StaticPopupDialogs["CRAFTONOMICS_POST_WARNING"] = {
 	text = "%s",
 	button1 = ACCEPT,
 	button2 = CANCEL,
 	OnAccept = function()
+		postWarningShown = false
 		local this = posting
 		if not this then return end
 		this.confirming = false
@@ -1096,9 +1105,16 @@ StaticPopupDialogs["CRAFTONOMICS_POST_WARNING"] = {
 		else
 			C_AuctionHouse.ConfirmPostItem(this.location, this.duration, this.qty, nil, this.price)
 		end
+		if ns.AHTabs and ns.AHTabs.GuardStaleSellFrames then
+			ns.AHTabs.GuardStaleSellFrames(this.location)
+		end
 		watch(this)
 	end,
-	OnCancel = function() stopPosting() end,
+	OnCancel = function()
+		postWarningShown = false
+		stopPosting()
+	end,
+	OnHide = function() postWarningShown = false end,
 	timeout = 0,
 	whileDead = true,
 	hideOnEscape = true,
@@ -1112,7 +1128,11 @@ local function askToConfirm()
 	if not posting then return end
 	if ns.TaintTrace then ns.TaintTrace("sell:askToConfirm") end
 	posting.confirming = true
-	StaticPopup_Hide("AUCTION_HOUSE_POST_WARNING")
+	local popupVisible = _G.StaticPopup_Visible
+	if not popupVisible or popupVisible("AUCTION_HOUSE_POST_WARNING") then
+		StaticPopup_Hide("AUCTION_HOUSE_POST_WARNING")
+	end
+	postWarningShown = true
 	StaticPopup_Show("CRAFTONOMICS_POST_WARNING", CONFIRM_AUCTION_POSTING_TEXT or "Post this auction?")
 end
 
@@ -1607,7 +1627,10 @@ events:SetScript("OnEvent", function(_, event, numPosted, total)
 		selected, pick, listings, posting, seenKey = nil, nil, nil, nil, nil
 		-- A search is as old as this visit to the auction house.
 		if searchBox then searchBox:SetText("") end
-		StaticPopup_Hide("CRAFTONOMICS_POST_WARNING")
+		if postWarningShown then
+			postWarningShown = false
+			StaticPopup_Hide("CRAFTONOMICS_POST_WARNING")
+		end
 	end
 	if event == "AUCTION_HOUSE_AUCTION_CREATED" then
 		-- Several of one item (not a stack) go up one at a time: the last one ends it.

@@ -1238,7 +1238,7 @@ local function buildTable(root)
 				end
 				if IsModifiedClick and IsModifiedClick() then
 					local _, link = C_Item.GetItemInfo(d.itemID)
-					if link and HandleModifiedItemClick then HandleModifiedItemClick(link) end
+					if link and ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(link) end
 					return
 				end
 				openInlineBuy(d)

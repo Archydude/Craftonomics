@@ -1206,7 +1206,6 @@ local function linkInChat(entry)
 	local chatUtil = _G.ChatFrameUtil
 	if chatUtil and chatUtil.InsertLink and chatUtil.InsertLink(link) then return end
 	if ChatEdit_InsertLink and ChatEdit_InsertLink(link) then return end
-	if HandleModifiedItemClick then HandleModifiedItemClick(link) end
 end
 
 local function popupEditBox(popup)
@@ -1470,7 +1469,7 @@ local function drawResultRow(row, entry)
 			end
 			if IsModifiedClick and IsModifiedClick() then
 				local link = entryLink(d)
-				if link and HandleModifiedItemClick then HandleModifiedItemClick(link) end
+				if link and ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(link) end
 				return
 			end
 			state.selectedKey = d.key

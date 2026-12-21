@@ -628,6 +628,7 @@ function Blizzard.ShowRecipesTab()
 	if not Blizzard.HasTabBar() then return end
 	if ProfessionsFrame.GetTab and ProfessionsFrame:GetTab() == ProfessionsFrame.recipesTabID then return end
 	if ProfessionsFrame.SetTab and ProfessionsFrame.recipesTabID then
+		if ns.TaintTrace then ns.TaintTrace("blizzard:ShowRecipesTab") end
 		ProfessionsFrame:SetTab(ProfessionsFrame.recipesTabID)
 	end
 end
@@ -971,6 +972,7 @@ function Blizzard.OpenRecipe(recipeID, professionID)
 		return Blizzard.ShowRecipe(recipeID)
 	end
 	if professionID then
+		if ns.TaintTrace then ns.TaintTrace("blizzard:OpenTradeSkill:" .. tostring(professionID)) end
 		if not C_TradeSkillUI.OpenTradeSkill(professionID) then return false end
 		local tries = 0
 		local function try()

@@ -133,6 +133,8 @@ end
 
 local draw, ask, drawLadder
 
+local cancelPopupShown = false
+
 -- Takes one auction down. Called from a click, which is what the game asks for.
 -- An auction someone bid on costs gold to cancel, so that one asks first.
 local function cancel(auction, confirmed)
@@ -144,6 +146,8 @@ local function cancel(auction, confirmed)
 	end
 	local cost = C_AuctionHouse.GetCancelCost(auction.id) or 0
 	if cost > 0 and not confirmed then
+		if ns.TaintTrace then ns.TaintTrace("auctions:cancelPopup") end
+		cancelPopupShown = true
 		StaticPopup_Show("CRAFTONOMICS_CANCEL_AUCTION", exact(cost), nil, auction)
 		return
 	end
@@ -183,7 +187,11 @@ StaticPopupDialogs["CRAFTONOMICS_CANCEL_AUCTION"] = {
 	text = "Someone has bid on this auction, so cancelling it costs %s.\n\nCancel it anyway?",
 	button1 = YES,
 	button2 = NO,
-	OnAccept = function(_, auction) cancel(auction, true) end,
+	OnAccept = function(_, auction)
+		cancelPopupShown = false
+		cancel(auction, true)
+	end,
+	OnHide = function() cancelPopupShown = false end,
 	timeout = 0,
 	whileDead = true,
 	hideOnEscape = true,
@@ -235,7 +243,7 @@ local function rowClick(row)
 	local auction = row.data
 	if not auction then return end
 	if auction.link and IsModifiedClick() then
-		HandleModifiedItemClick(auction.link)
+		if ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(auction.link) end
 		return
 	end
 	local rk = rowKeyOf(auction)
@@ -864,7 +872,10 @@ events:SetScript("OnEvent", function(_, event, auctionID)
 	if event == "AUCTION_HOUSE_CLOSED" then
 		-- What was read and asked is as old as this visit to the auction house.
 		auctions, checks, cancelling, gone, loaded, selectedKey, userPicked = {}, {}, {}, {}, false, nil, false
-		StaticPopup_Hide("CRAFTONOMICS_CANCEL_AUCTION")
+		if cancelPopupShown then
+			cancelPopupShown = false
+			StaticPopup_Hide("CRAFTONOMICS_CANCEL_AUCTION")
+		end
 	end
 	if not panel then return end
 	if event == "AUCTION_CANCELED" then

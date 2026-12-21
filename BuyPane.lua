@@ -466,7 +466,7 @@ local function buildUI(parent, anchorInset)
 	itemBtn:SetScript("OnClick", function()
 		if state.itemID and IsModifiedClick() then
 			local _, link = C_Item.GetItemInfo(state.itemID)
-			if link then HandleModifiedItemClick(link) end
+			if link and ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(link) end
 		end
 	end)
 	ui.itemIcon, ui.itemName = itemIcon, itemName
@@ -804,7 +804,7 @@ local function buildUI(parent, anchorInset)
 				local d = self.data
 				if not d then return end
 				if IsModifiedClick() and d.itemLink then
-					HandleModifiedItemClick(d.itemLink)
+					if ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(d.itemLink) end
 					return
 				end
 				state.selectedAuction = d

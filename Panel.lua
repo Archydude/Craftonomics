@@ -769,7 +769,9 @@ local function createHeader()
 	end)
 	icon:SetScript("OnLeave", GameTooltip_Hide)
 	icon:SetScript("OnClick", function(self)
-		if self.link and IsModifiedClick() then HandleModifiedItemClick(self.link) end
+		if self.link and IsModifiedClick() and ns.UI and ns.UI.HandleModifiedItemClick then
+			ns.UI.HandleModifiedItemClick(self.link)
+		end
 	end)
 	-- The panel can be dragged by it too.
 	icon:RegisterForDrag("LeftButton")

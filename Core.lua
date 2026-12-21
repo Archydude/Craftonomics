@@ -88,16 +88,39 @@ events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("ADDON_ACTION_FORBIDDEN")
 events:RegisterEvent("ADDON_ACTION_BLOCKED")
+events:RegisterEvent("AUCTION_HOUSE_SHOW")
+events:RegisterEvent("AUCTION_HOUSE_CLOSED")
+events:RegisterEvent("BANKFRAME_OPENED")
+events:RegisterEvent("BANKFRAME_CLOSED")
+events:RegisterEvent("TRADE_SKILL_SHOW")
 
--- Lightweight taint tracer: keeps the last 40 Craftonomics UI/AH breadcrumbs in
+-- Lightweight taint tracer: keeps the last 60 Craftonomics UI/AH breadcrumbs in
 -- memory and, on ADDON_ACTION_FORBIDDEN/BLOCKED (or /crafto taint), scans Blizzard
 -- frames with read-only issecurevariable() and saves the snapshot to ns.db.taintLog.
-local TAINT_MAX_TRACE, TAINT_MAX_LOGS = 40, 10
+local TAINT_MAX_TRACE, TAINT_MAX_LOGS, TAINT_MAX_KEYS = 60, 10, 120
 local taintTrace = {}
 
 function ns.TaintTrace(tag)
 	if #taintTrace >= TAINT_MAX_TRACE then table.remove(taintTrace, 1) end
 	taintTrace[#taintTrace + 1] = string.format("%.2f %s", GetTime and GetTime() or 0, tostring(tag))
+end
+
+local function fieldTaintTag(tbl, key)
+	local isSecVar = _G.issecurevariable
+	if type(tbl) ~= "table" or not isSecVar then return "none" end
+	local ok, sec, by = pcall(isSecVar, tbl, key)
+	if not ok then return "?" end
+	return sec and "sec" or ("TAINT:" .. tostring(by))
+end
+
+local function taintStatusTag()
+	local bp = _G.BankFrame and _G.BankFrame.BankPanel
+	local mgr = _G.ContainerFrameSettingsManager
+	return "bt=" .. fieldTaintTag(bp, "bankType") .. " bs=" .. fieldTaintTag(mgr, "bagsShown")
+end
+
+local function isNoisyTooltipGlobal(ks)
+	return ks:find("TooltipTextLeft%d+$") ~= nil or ks:find("TooltipTextRight%d+$") ~= nil
 end
 
 local function scanTableTaint(out, label, tbl, onlyMine)
@@ -108,9 +131,37 @@ local function scanTableTaint(out, label, tbl, onlyMine)
 		if ok and not sec and by then
 			if not onlyMine or by == ADDON_NAME then
 				local ks = tostring(k)
-				if not (onlyMine and label == "_G" and (ks:find("^Craftonomics") or ks:find("^SLASH_CRAFTONOMICS") or ks:find("^LibAHFrame"))) then
+				if not (onlyMine and label == "_G" and (ks:find("^Craftonomics")
+					or ks:find("^SLASH_CRAFTONOMICS") or ks:find("^LibAHFrame") or isNoisyTooltipGlobal(ks))) then
 					out[#out + 1] = string.format("%s.%s (%s)", label, ks, tostring(by))
-					if #out >= 80 then return end
+					if #out >= TAINT_MAX_KEYS then return end
+				end
+			end
+		end
+	end
+end
+
+local function scanBagButtonsTaint(out)
+	local isSecVar = _G.issecurevariable
+	if not isSecVar then return end
+	local frames = { _G.ContainerFrameCombinedBags }
+	for i = 1, 6 do frames[#frames + 1] = _G["ContainerFrame" .. i] end
+	local seen = {}
+	for _, cf in ipairs(frames) do
+		if type(cf) == "table" and type(cf.Items) == "table" then
+			for _, btn in ipairs(cf.Items) do
+				if type(btn) == "table" then
+					for k in pairs(btn) do
+						local ok, sec, by = pcall(isSecVar, btn, k)
+						if ok and not sec and by == ADDON_NAME then
+							local ks = tostring(k)
+							if not seen[ks] then
+								seen[ks] = true
+								out[#out + 1] = string.format("BagBtn.%s (%s)", ks, tostring(by))
+								if #out >= TAINT_MAX_KEYS then return end
+							end
+						end
+					end
 				end
 			end
 		end
@@ -143,7 +194,11 @@ local function captureTaint(reason, blockedFunc)
 		{ "AH.Browse", _G.AuctionHouseFrame and _G.AuctionHouseFrame.BrowseResultsFrame },
 		{ "Bank", _G.BankFrame },
 		{ "Bank.Panel", _G.BankFrame and _G.BankFrame.BankPanel },
+		{ "Bank.TabMap", _G.BankFrame and _G.BankFrame.TabIDToBankType },
 		{ "Bags", _G.ContainerFrameCombinedBags },
+		{ "BagMgr", _G.ContainerFrameSettingsManager },
+		{ "ItemBtnUtil", _G.ItemButtonUtil },
+		{ "StackSplit", _G.StackSplitFrame },
 		{ "Bag1", _G.ContainerFrame1 },
 		{ "Bag2", _G.ContainerFrame2 },
 		{ "Popup1", _G.StaticPopup1 },
@@ -159,10 +214,11 @@ local function captureTaint(reason, blockedFunc)
 		end
 	end
 	for _, pair in ipairs(targets) do
-		if #tainted >= 80 then break end
+		if #tainted >= TAINT_MAX_KEYS then break end
 		scanTableTaint(tainted, pair[1], pair[2], false)
 	end
-	if #tainted < 80 then scanTableTaint(tainted, "_G", _G, true) end
+	if #tainted < TAINT_MAX_KEYS then scanBagButtonsTaint(tainted) end
+	if #tainted < TAINT_MAX_KEYS then scanTableTaint(tainted, "_G", _G, true) end
 	local traceCopy = {}
 	for i = 1, #taintTrace do traceCopy[i] = taintTrace[i] end
 	local snap = {
@@ -173,6 +229,7 @@ local function captureTaint(reason, blockedFunc)
 		bankOpen = _G.BankFrame and _G.BankFrame.IsShown and _G.BankFrame:IsShown() or false,
 		merchantOpen = _G.MerchantFrame and _G.MerchantFrame.IsShown and _G.MerchantFrame:IsShown() or false,
 		inCombat = InCombatLockdown and InCombatLockdown() or false,
+		bankType = fieldTaintTag(_G.BankFrame and _G.BankFrame.BankPanel, "bankType"),
 		tainted = tainted,
 		trace = traceCopy,
 	}
@@ -195,10 +252,26 @@ local function reportTaint(snap)
 	if count > 10 then say(string.format("  ...and %d more (see SavedVariables).", count - 10)) end
 end
 
+local TRACE_EVENTS = {
+	AUCTION_HOUSE_SHOW = "ah:open",
+	AUCTION_HOUSE_CLOSED = "ah:close",
+	BANKFRAME_OPENED = "bank:open",
+	BANKFRAME_CLOSED = "bank:close",
+	TRADE_SKILL_SHOW = "prof:open",
+}
+
 events:SetScript("OnEvent", function(self, event, ...)
 	if event == "ADDON_ACTION_FORBIDDEN" or event == "ADDON_ACTION_BLOCKED" then
 		local addon, func = ...
 		if addon == ADDON_NAME then captureTaint(event, func) end
+		return
+	end
+	local traceTag = TRACE_EVENTS[event]
+	if traceTag then
+		ns.TaintTrace(traceTag .. " " .. taintStatusTag())
+		if event == "BANKFRAME_OPENED" and C_Timer and C_Timer.After then
+			C_Timer.After(0, function() ns.TaintTrace("bank:open+0 " .. taintStatusTag()) end)
+		end
 		return
 	end
 	if event == "PLAYER_ENTERING_WORLD" then

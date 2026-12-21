@@ -67,17 +67,21 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-6.5.1.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-6.5.2.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 6.5.1
+Craftonomics 6.5.2
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+6.5.2
+- **Fixed `ADDON_ACTION_FORBIDDEN` (`UseContainerItem`) after using the Auction House and Bank:** stopped calling `StackSplitFrame:Hide()` when Shift-clicking stackable bag items into Craftonomics search bars (which could taint bag buttons and carry over into Bank and bag opens), replaced direct `HandleModifiedItemClick` calls with a taint-safe helper that avoids calling `ShowUIPanel(DressUpFrame)`, and guarded `StaticPopup_Hide` on Auction House close.
+- **Fixed `C_Item.GetItemID` Lua error in Blizzard's Sell frame after posting items:** paused Blizzard's underlying `CommoditiesSellFrame` and `ItemSellFrame` search/multisell events (without writing to Blizzard frames) while Craftonomics' Auction House overlay covers them or while their stored bag slot has been emptied by a Craftonomics post, restoring them cleanly when returning to Blizzard's Sell tab with a valid item.
+
 6.5.1
 - **Fixed inline Buy pane showing wrong bought quantity for non-commodity items:** buying a single non-commodity item (such as a bag, piece of gear, or recipe) from a price point with multiple identical listings now displays **`Bought 1x!`** (and checks off `1` on your shopping list) instead of reporting the total grouped available count, and renamed the column header from **Qty** to **Avail.** for clarity.
 - **Fixed Buyout button getting stuck disabled after a failed purchase:** if someone buys a non-commodity auction right before you (`Item not found` or another AH error), Craftonomics now immediately unlocks **Buyout**, shows what happened, and refreshes the listings automatically (and clicking **Refresh** or a 6-second timeout also clears any stuck purchase state).

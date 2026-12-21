@@ -108,28 +108,68 @@ local function onInsertLink(text)
 	for _, entry in ipairs(searchBoxes) do
 		local box = entry.box
 		if box and box.IsVisible and box:IsVisible() and box.HasFocus and box:HasFocus() then
+			if ns.TaintTrace then ns.TaintTrace("ui:insertLink") end
 			if entry.onLink then pcall(entry.onLink, text, name) end
-			local splitFrame = _G.StackSplitFrame
-			local splitWasOpen = splitFrame and splitFrame.IsShown and splitFrame:IsShown() or false
 			if not box.GetText or box:GetText() ~= name then
 				box:SetText(name)
 			end
 			if box.SetCursorPosition then box:SetCursorPosition(#name) end
-			-- Because hooksecurefunc cannot alter ChatEdit_InsertLink's return value,
-			-- Shift-clicking a stackable bag item can fall through to StackSplitFrame.
-			-- Dismiss it on the next tick if it just popped up and restore search focus.
-			if not splitWasOpen and C_Timer and C_Timer.After then
+			-- Never call StackSplitFrame:Hide()/Cancel() from addon code: StackSplitMixin:OnHide
+			-- writes `self.owner.hasStackSplit = 0` tainted onto the bag ItemButton, which later
+			-- taints ContainerFrameItemButtonMixin:OnHide -> ContainerFrameSettingsManager.bagsShown
+			-- -> BankFrame:OnShow -> BankPanel.bankType, breaking UseContainerItem.
+			if C_Timer and C_Timer.After then
 				C_Timer.After(0, function()
-					local sf = _G.StackSplitFrame
-					if sf and sf.IsShown and sf:IsShown() then
-						if sf.Cancel then sf:Cancel() else sf:Hide() end
-						if box:IsVisible() and box.SetFocus then box:SetFocus() end
-					end
+					if box:IsVisible() and box.SetFocus then box:SetFocus() end
 				end)
 			end
 			return
 		end
 	end
+end
+
+local function insertLinkInChat(link)
+	local chatUtil = _G.ChatFrameUtil
+	if chatUtil and chatUtil.InsertLink and chatUtil.InsertLink(link) then return true end
+	if _G.ChatEdit_InsertLink and _G.ChatEdit_InsertLink(link) then return true end
+	return false
+end
+
+-- Taint-safe replacement for HandleModifiedItemClick(link):
+-- - CHATLINK (Shift-click) inserts directly via ChatFrameUtil/ChatEdit_InsertLink.
+-- - DRESSUP (Ctrl-click) previews via SideDressUpFrame (no UIPanelLayout area,
+--   so ShowUIPanel never touches FramePositionDelegate) or an already-open
+--   DressUpFrame in player mode (DressUpItemLink updates in place without
+--   ShowUIPanel). Never calls ShowUIPanel(DressUpFrame), which taints
+--   FramePositionDelegate.left and later taints BankFrame:OnShow -> bankType.
+function UI.HandleModifiedItemClick(link)
+	if not link then return false end
+	if ns.TaintTrace then ns.TaintTrace("ui:modclick") end
+	local mod = _G.IsModifiedClick
+	if mod and mod("CHATLINK") then
+		return insertLinkInChat(link)
+	end
+	if mod and mod("DRESSUP") then
+		local side = _G.SideDressUpFrame
+		local parent = side and side.parentFrame
+		local sideReady = parent ~= nil and (
+			(parent.ShouldAcceptDressUp and parent:ShouldAcceptDressUp())
+			or (not parent.ShouldAcceptDressUp and parent.IsShown and parent:IsShown())
+		)
+		if sideReady then
+			local dress = _G.DressUpLink or _G.DressUpItemLink
+			if dress then return dress(link) and true or false end
+			return false
+		end
+		local main = _G.DressUpFrame
+		local mainReady = main and main.IsShown and main:IsShown()
+			and (not main.GetMode or main:GetMode() == "player")
+		if mainReady and _G.DressUpItemLink then
+			return _G.DressUpItemLink(link) and true or false
+		end
+		return false
+	end
+	return insertLinkInChat(link)
 end
 
 local function ensureSearchLinkHook()

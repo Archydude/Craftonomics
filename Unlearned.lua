@@ -843,7 +843,7 @@ local function ensureDetailFrame()
 		btn:SetScript("OnClick", function(self)
 			if not (self.itemID and IsModifiedClick and IsModifiedClick()) then return end
 			local link = select(2, C_Item.GetItemInfo(self.itemID)) or ("item:" .. self.itemID)
-			HandleModifiedItemClick(link)
+			if ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(link) end
 		end)
 		reagentBtns[i] = btn
 	end
@@ -867,7 +867,7 @@ local function ensureDetailFrame()
 		elseif C_Spell and C_Spell.GetSpellLink then
 			link = C_Spell.GetSpellLink(selectedEntry.recipeID)
 		end
-		if link then HandleModifiedItemClick(link) end
+		if link and ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(link) end
 	end)
 
 	scrollBtn:SetScript("OnEnter", function(self)
@@ -880,7 +880,7 @@ local function ensureDetailFrame()
 	scrollBtn:SetScript("OnClick", function(self)
 		if not (self.itemID and IsModifiedClick and IsModifiedClick()) then return end
 		local link = select(2, C_Item.GetItemInfo(self.itemID)) or ("item:" .. self.itemID)
-		HandleModifiedItemClick(link)
+		if ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(link) end
 	end)
 
 	detailFrame = f
@@ -1129,7 +1129,7 @@ function Unlearned.BindRow(frame, node)
 			elseif C_Spell and C_Spell.GetSpellLink then
 				link = C_Spell.GetSpellLink(info.recipeID)
 			end
-			if link then HandleModifiedItemClick(link) end
+			if link and ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(link) end
 		else
 			Unlearned.Select(info)
 			if PlaySound and SOUNDKIT and SOUNDKIT.UI_90_BLACKSMITHING_TREEITEMCLICK then

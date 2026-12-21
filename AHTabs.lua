@@ -252,6 +252,84 @@ end
 
 local sellStayToken = 0
 
+-- Events on Blizzard's native sell frames that error in Blizzard_AuctionHouseUI
+-- (C_Item.GetItemID / GetCurrentItemLevel / GetItemIcon on an emptied bag slot)
+-- when Craftonomics posts the item directly without calling ClearPost().
+-- Paused via pure C++ UnregisterEvent / RegisterEvent (zero Lua writes, zero taint).
+local BLIZZARD_SELL_EVENTS = {
+	CommoditiesSellFrame = { "COMMODITY_SEARCH_RESULTS_UPDATED" },
+	ItemSellFrame = {
+		"ITEM_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_ADDED",
+		"AUCTION_MULTISELL_START", "AUCTION_MULTISELL_UPDATE", "AUCTION_MULTISELL_FAILURE",
+	},
+}
+local pausedSellEvents = {} -- sellFrame -> { [event] = true }
+
+local function sameLocation(a, b)
+	if not (a and b and a.GetBagAndSlot and b.GetBagAndSlot) then return false end
+	local okA, bagA, slotA = pcall(a.GetBagAndSlot, a)
+	local okB, bagB, slotB = pcall(b.GetBagAndSlot, b)
+	return okA and okB and bagA ~= nil and bagA == bagB and slotA == slotB
+end
+
+local function sellFrameItemStale(sf, postedLoc)
+	if not (sf and sf.GetItem) then return false end
+	local ok, loc = pcall(sf.GetItem, sf)
+	if not (ok and loc) then return false end
+	if postedLoc and sameLocation(loc, postedLoc) then return true end
+	if loc.IsValid then
+		local okV, valid = pcall(loc.IsValid, loc)
+		if okV and not valid then return true end
+	end
+	if C_Item and C_Item.DoesItemExist then
+		local okE, exists = pcall(C_Item.DoesItemExist, loc)
+		if okE and not exists then return true end
+	end
+	return false
+end
+
+local function pauseBlizzardSellEvents(ah, onlyStale, postedLoc)
+	ah = ah or (Search and Search.GameWindow and Search.GameWindow()) or _G.AuctionHouseFrame
+	if not ah then return end
+	for sellName, evList in pairs(BLIZZARD_SELL_EVENTS) do
+		local sf = ah[sellName]
+		if sf and sf.UnregisterEvent and (not onlyStale or sellFrameItemStale(sf, postedLoc)) then
+			local saved = pausedSellEvents[sf]
+			for _, ev in ipairs(evList) do
+				local reg = not sf.IsEventRegistered or sf:IsEventRegistered(ev)
+				if reg then
+					sf:UnregisterEvent(ev)
+					if not saved then
+						saved = {}
+						pausedSellEvents[sf] = saved
+					end
+					saved[ev] = true
+				end
+			end
+		end
+	end
+end
+
+local function restoreBlizzardSellEvents(ah)
+	ah = ah or (Search and Search.GameWindow and Search.GameWindow()) or _G.AuctionHouseFrame
+	if not ah then return end
+	for sellName in pairs(BLIZZARD_SELL_EVENTS) do
+		local sf = ah[sellName]
+		local saved = sf and pausedSellEvents[sf]
+		if saved then
+			local shown = sf.IsShown and sf:IsShown()
+			if not shown then
+				pausedSellEvents[sf] = nil
+			elseif not sellFrameItemStale(sf) then
+				if sf.RegisterEvent then
+					for ev in pairs(saved) do sf:RegisterEvent(ev) end
+				end
+				pausedSellEvents[sf] = nil
+			end
+		end
+	end
+end
+
 local function restoreBlizzardTabAlpha(holder)
 	local catcher = holder and holder.blizzTabCatcher
 	if catcher and catcher.hiddenTarget then
@@ -267,6 +345,7 @@ local function hideCraftonomicsHolders()
 	sellStayToken = sellStayToken + 1
 	activeKey = nil
 	restoreBlizzardTabAlpha(mainHolder)
+	restoreBlizzardSellEvents()
 	if mainHolder then mainHolder:Hide() end
 	if leaveCurrentMode then leaveCurrentMode() end
 	lightSideTab(mainButton, false)
@@ -374,6 +453,7 @@ end
 
 local function raiseActiveOverlay(ah)
 	if not (activeKey and mainHolder and mainHolder:IsShown()) then return end
+	pauseBlizzardSellEvents(ah, false)
 	syncOverlayLevels(mainHolder, ah)
 	syncBlizzardTabCatcher(mainHolder, ah)
 end
@@ -431,6 +511,11 @@ local function hookBlizzardTabs(ah)
 			if hooksecurefunc and sf.SetItem then
 				hooksecurefunc(sf, "SetItem", function(_, itemLocation)
 					if ns.TaintTrace then ns.TaintTrace("ahtab:" .. sellName .. ".SetItem hasLoc=" .. tostring(itemLocation ~= nil)) end
+					if activeKey ~= nil then
+						pauseBlizzardSellEvents(ah, false)
+					elseif not sellFrameItemStale(sf) then
+						restoreBlizzardSellEvents(ah)
+					end
 					-- Right-clicking a bag item calls SetItem(itemLocation): open
 					-- Craftonomics - Sell when Craftonomics is already open or when
 					-- Craftonomics owns selling (never hijack Auctionator's Selling tab).
@@ -443,10 +528,14 @@ local function hookBlizzardTabs(ah)
 			if sf.HookScript then
 				sf:HookScript("OnShow", function()
 					if activeKey == nil then return end
+					pauseBlizzardSellEvents(ah, false)
 					raiseActiveOverlay(ah)
 					if C_Timer and C_Timer.After then
 						C_Timer.After(0, function() raiseActiveOverlay(ah) end)
 					end
+				end)
+				sf:HookScript("OnHide", function()
+					pausedSellEvents[sf] = nil
 				end)
 			end
 		end
@@ -1107,7 +1196,7 @@ local function buildShoppingPane(parent)
 					ns.Shopping.RemoveOwn(d.listName, d.itemID)
 				elseif IsModifiedClick() then
 					local _, link = C_Item.GetItemInfo(d.itemID)
-					if link then HandleModifiedItemClick(link) end
+					if link and ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(link) end
 				else
 					shopUI.selectedList = d.listName
 					if shopUI.drawLists then shopUI.drawLists() end
@@ -1302,7 +1391,7 @@ local function buildShoppingPane(parent)
 				if not (d and d.itemID) then return end
 				if IsModifiedClick() then
 					local _, link = C_Item.GetItemInfo(d.itemID)
-					if link then HandleModifiedItemClick(link) end
+					if link and ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(link) end
 					return
 				end
 				openInlineBuy(d.itemID, (d.need and d.need > 0) and d.need or 1, d.itemKey)
@@ -1724,6 +1813,7 @@ selectCraftonomicsTab = function(key)
 	end
 	local title = tabTitle(key)
 	activeKey = key
+	pauseBlizzardSellEvents(ah, false)
 	lightSideTab(mainButton, true)
 	setHolderTitle(mainHolder, title)
 	syncOverlayLevels(mainHolder, ah)
@@ -1759,6 +1849,7 @@ local function ensureCreated()
 			self:Hide()
 			return
 		end
+		pauseBlizzardSellEvents(ah, false)
 		lightSideTab(mainButton, true)
 		syncOverlayLevels(self, ah)
 		syncBlizzardTabCatcher(self, ah)
@@ -1768,6 +1859,7 @@ local function ensureCreated()
 		restoreBlizzardTabAlpha(self)
 		leaveCurrentMode()
 		activeKey = nil
+		restoreBlizzardSellEvents(ah)
 		lightSideTab(mainButton, false)
 	end)
 	mainHolder = holder
@@ -1789,6 +1881,12 @@ end
 
 function AHTabs.HideActive()
 	deactivateToBlizzard()
+end
+
+-- Pauses Blizzard's native sell-frame search/multisell events when their stored
+-- itemLocation matches `postedLoc` or has become invalid (empty bag slot).
+function AHTabs.GuardStaleSellFrames(postedLoc)
+	pauseBlizzardSellEvents(nil, activeKey == nil, postedLoc)
 end
 
 function AHTabs.Sync()
@@ -1846,6 +1944,7 @@ events:RegisterEvent("ITEM_KEY_ITEM_INFO_RECEIVED")
 events:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 events:SetScript("OnEvent", function(_, event)
 	if event == "AUCTION_HOUSE_CLOSED" then
+		wipe(pausedSellEvents)
 		closeInlineBuy(true)
 		stopShopSearch()
 		shopUI.results = {}
