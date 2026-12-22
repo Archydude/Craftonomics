@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\AddOns\\Craftonomics\\Media\\logo",
-	version = "6.5.2",
+	version = "6.5.3",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "6.5.3",
+			"|cffffd100Fixed vendor purchases not checking off shopping lists:|r buying materials from a vendor (either by clicking |cffffd100Buy here|r in Craftonomics' Shopping list or buying directly from Blizzard's merchant window) now reliably checks them off — including when buying for another character's list, within 5 seconds of a loading screen or |cffffd100/reload|r, or after recently using the mailbox. Failed vendor buys (such as full bags or not enough gold) are ignored, stale mailbox credits are drained when looting mail, and WoW Forever First Aid lists are now included in automatic check-off.",
+		},
 		{ "6.5.2",
 			"|cffffd100Fixed |cffffd100ADDON_ACTION_FORBIDDEN|r (|cffffd100UseContainerItem|r) after using the Auction House and Bank:|r stopped calling |cffffd100StackSplitFrame:Hide()|r when Shift-clicking stackable bag items into Craftonomics search bars (which could taint bag buttons and carry over into Bank and bag opens), replaced direct |cffffd100HandleModifiedItemClick|r calls with a taint-safe helper that avoids calling |cffffd100ShowUIPanel(DressUpFrame)|r, and guarded |cffffd100StaticPopup_Hide|r on Auction House close.",
 			"|cffffd100Fixed |cffffd100C_Item.GetItemID|r Lua error in Blizzard's Sell frame after posting items:|r paused Blizzard's underlying |cffffd100CommoditiesSellFrame|r and |cffffd100ItemSellFrame|r search/multisell events (without writing to Blizzard frames) while Craftonomics' Auction House overlay covers them or while their stored bag slot has been emptied by a Craftonomics post, restoring them cleanly when returning to Blizzard's Sell tab with a valid item.",
@@ -51,9 +54,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		{ "6.0.6",
 			"|cffffd100Fixed Craft Queue live price scans with |cffffd100Cheapest way|r / |cffffd100Craft myself|r chains (WoW Forever):|r |cffffd100Scan prices|r now scans and prices the underlying raw materials you actually buy for crafted intermediates instead of comparing the auction buyout price of finished intermediates against your crafted baseline cost, keeping live queue profit and |cffffd100Shop for queue|r buy costs accurate.",
 			"|cffffd100Clearer live price tooltips in Craft Queue:|r both the top |cffffd100Live:|r summary tooltip and per-recipe row tooltips now list a |cffffd100Live material impact|r breakdown whenever scanned material prices differ from baseline, showing exactly which materials moved or crossed price tiers.",
-		},
-		{ "6.0.5",
-			"|cffffd100Fixed Craft Session Log and session totals pricing Vendor and Disenchant crafts as auctions:|r completed crafts (and disenchant loot) now use the same auction house, vendor sell, disenchant (when opted in), Bind on Pickup, and fee rules as the crafting panel instead of always taking auction price minus 5%. Received items valued at vendor or disenchant show |cffffd100(Vendor)|r / |cffffd100(DE)|r tags and tooltip details, and the Session Log's |cffffd100Output value|r summary reflects the valuation methods in view.",
 		},
 	},
 })

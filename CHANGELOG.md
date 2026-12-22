@@ -1,5 +1,8 @@
 # Changelog
 
+## 6.5.3
+- **Fixed vendor purchases not checking off shopping lists:** buying materials from a vendor (either by clicking **Buy here** in Craftonomics' Shopping list or buying directly from Blizzard's merchant window) now reliably checks them off — including when buying for another character's list, within 5 seconds of a loading screen or `/reload`, or after recently using the mailbox. Failed vendor buys (such as full bags or not enough gold) are ignored, stale mailbox credits are drained when looting mail, and WoW Forever First Aid lists are now included in automatic check-off.
+
 ## 6.5.2
 - **Fixed `ADDON_ACTION_FORBIDDEN` (`UseContainerItem`) after using the Auction House and Bank:** stopped calling `StackSplitFrame:Hide()` when Shift-clicking stackable bag items into Craftonomics search bars (which could taint bag buttons and carry over into Bank and bag opens), replaced direct `HandleModifiedItemClick` calls with a taint-safe helper that avoids calling `ShowUIPanel(DressUpFrame)`, and guarded `StaticPopup_Hide` on Auction House close.
 - **Fixed `C_Item.GetItemID` Lua error in Blizzard's Sell frame after posting items:** paused Blizzard's underlying `CommoditiesSellFrame` and `ItemSellFrame` search/multisell events (without writing to Blizzard frames) while Craftonomics' Auction House overlay covers them or while their stored bag slot has been emptied by a Craftonomics post, restoring them cleanly when returning to Blizzard's Sell tab with a valid item.

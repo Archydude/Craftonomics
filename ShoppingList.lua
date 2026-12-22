@@ -297,6 +297,9 @@ local function scanMerchant()
 		if info and itemID and not info.hasExtendedCost and (info.price or 0) > 0 and info.numAvailable ~= 0 then
 			local stackCount = math.max(info.stackCount or 1, 1)
 			local itemMax = C_Item.GetItemInfo and select(8, C_Item.GetItemInfo(itemID))
+			if type(itemMax) ~= "number" and _G.GetMerchantItemMaxStack then
+				itemMax = _G.GetMerchantItemMaxStack(index)
+			end
 			local maxStack = math.max((type(itemMax) == "number" and itemMax) or stackCount, 1)
 			merchantItems[itemID] = {
 				index = index,
@@ -402,7 +405,7 @@ local function withdrawFromBank(itemID, qty)
 	end
 end
 
-local function buyFromMerchant(itemID, qty)
+local function buyFromMerchant(itemID, qty, listName)
 	if not (atMerchant and BuyMerchantItem) then return end
 	local entry = merchantItems[itemID]
 	if not entry or qty <= 0 then return end
@@ -410,10 +413,16 @@ local function buyFromMerchant(itemID, qty)
 	if entry.numAvailable and entry.numAvailable > 0 then
 		remaining = math.min(remaining, entry.numAvailable * entry.stackCount)
 	end
+	if ns.Shopping and ns.Shopping.NoteMerchantBuy then
+		ns.Shopping.NoteMerchantBuy(listName, itemID)
+	end
 	while remaining > 0 do
 		local chunk = math.min(remaining, entry.maxStack)
 		BuyMerchantItem(entry.index, chunk)
 		remaining = remaining - chunk
+	end
+	if ns.Shopping and ns.Shopping.NoteMerchantBuy then
+		ns.Shopping.NoteMerchantBuy(nil, nil)
 	end
 end
 
@@ -485,7 +494,7 @@ local function rowClick(row, mouseButton)
 	elseif data.buyQty == 0 then
 		return
 	elseif data.vendor then
-		if data.atThisVendor then buyFromMerchant(data.itemID, data.buyQty) end
+		if data.atThisVendor then buyFromMerchant(data.itemID, data.buyQty, data.listName) end
 	else
 		search(data.itemID, data.buyQty)
 	end

@@ -109,6 +109,29 @@ function Shopping.ListPhrase(listName)
 		or "the \"%s\" shopping list", listName or Shopping.ListName())
 end
 
+-- The professions this character knows (using ns.OwnProfessions so WoW Forever's
+-- First Aid fallback is included, plus GetProfessions directly).
+local function characterProfessions()
+	local names, seen = {}, {}
+	local function add(name)
+		if name and name ~= "" and not seen[name] then
+			seen[name] = true
+			names[#names + 1] = name
+		end
+	end
+	if ns.OwnProfessions then
+		for _, prof in ipairs(ns.OwnProfessions()) do
+			add(prof and prof.name)
+		end
+	end
+	if GetProfessions and GetProfessionInfo then
+		for _, index in pairs({ GetProfessions() }) do
+			add(GetProfessionInfo(index))
+		end
+	end
+	return names
+end
+
 -- The lists Clear empties: `listName` when given; else the current one, or with
 -- one list per profession and no profession window open, the lists of all this
 -- character's professions.
@@ -116,9 +139,8 @@ local function listsToClear(listName)
 	if listName then return { listName } end
 	local names = {}
 	if ns.db.listPerProfession and not openProfession() then
-		for _, index in pairs({ GetProfessions() }) do
-			local name = GetProfessionInfo(index)
-			if name then names[#names + 1] = Shopping.ListName(name) end
+		for _, name in ipairs(characterProfessions()) do
+			names[#names + 1] = Shopping.ListName(name)
 		end
 	end
 	if #names == 0 then names[1] = Shopping.ListName() end
@@ -561,14 +583,26 @@ local activeAuctionatorTempList
 local activeAuctionatorTempItems
 local MAIL_CREDIT_TTL = 7 * 86400 -- prune uncollected mail credits after 7 days
 local MAIL_GRACE_SECONDS = 2
+local MERCHANT_PENDING_TTL = 8
 local atMailbox, mailboxUntil = false, 0
 local pendingCommodity
 local pendingBids = {}
 local pendingBuyouts = {}
 local itemSearchAuctions = {}
+local pendingMerchant = {}
+local pendingMerchantList, pendingMerchantItemID
+local merchantHooked = false
 
 local function inMailboxWindow()
-	return atMailbox or GetTime() <= mailboxUntil
+	if _G.MerchantFrame and _G.MerchantFrame.IsShown and _G.MerchantFrame:IsShown() then return false end
+	if atMailbox then
+		if _G.MailFrame and _G.MailFrame.IsShown and not _G.MailFrame:IsShown() then
+			atMailbox = false
+		else
+			return true
+		end
+	end
+	return GetTime() <= mailboxUntil
 end
 
 local function mailCreditStore()
@@ -625,15 +659,20 @@ local function addCreditToMap(store, itemID, qty)
 	end
 end
 
+local function addSharedMailCredit(itemID, qty, listName)
+	if not (itemID and qty and qty > 0 and listName) then return end
+	local shared = sharedMailCreditStore()
+	if shared then
+		shared[listName] = shared[listName] or {}
+		addCreditToMap(shared[listName], itemID, qty)
+	end
+end
+
 local function addMailCredit(itemID, qty, listName, isMine)
 	if not (itemID and qty and qty > 0) then return end
 	addCreditToMap(mailCreditStore(), itemID, qty)
 	if listName and not isMine then
-		local shared = sharedMailCreditStore()
-		if shared then
-			shared[listName] = shared[listName] or {}
-			addCreditToMap(shared[listName], itemID, qty)
-		end
+		addSharedMailCredit(itemID, qty, listName)
 	end
 end
 
@@ -685,19 +724,36 @@ end
 local function myLists()
 	local names, seen = {}, {}
 	local function add(name)
-		if not seen[name] then
+		if name and not seen[name] then
 			seen[name] = true
 			names[#names + 1] = name
 		end
 	end
 	if ns.db.listPerProfession then
-		for _, index in pairs({ GetProfessions() }) do
-			local profession = GetProfessionInfo(index)
-			if profession then add(Shopping.ListName(profession)) end
+		for _, profession in ipairs(characterProfessions()) do
+			add(Shopping.ListName(profession))
 		end
 		add(Shopping.ListName("Craft queue"))
 	end
 	add(Shopping.ListName())
+	-- Also include any saved list already prefixed with this character's name
+	-- (e.g. if GetProfessions() hadn't loaded yet or a profession name differed).
+	if ns.db and ns.db.listPerCharacter then
+		local me = playerName()
+		if me and me ~= "" then
+			local prefix = me .. " - "
+			local function addMatching(tbl)
+				if type(tbl) ~= "table" then return end
+				for name in pairs(tbl) do
+					if type(name) == "string" and (name == me or name:sub(1, #prefix) == prefix) then
+						add(name)
+					end
+				end
+			end
+			addMatching(ns.db.ownLists)
+			addMatching(ns.db.listItems)
+		end
+	end
 	return names
 end
 
@@ -900,15 +956,107 @@ local function checkOffPurchased(itemID, qty)
 	end
 end
 
+-- Checks off verified vendor purchases tracked via BuyMerchantItem: bypasses
+-- post-login settling and mailbox credits, checks the clicked ShoppingList row
+-- first, then this character's lists, then other characters' lists (for alt/bank
+-- vendor runs).
+local function processPendingMerchant(api)
+	if not next(pendingMerchant) then return end
+	local nowTime = GetTime()
+	local mine = checkOffLists(myLists())
+	local isMine = {}
+	for _, name in ipairs(mine) do isMine[name] = true end
+	local extras
+	local function getExtras()
+		if extras then return extras end
+		extras = {}
+		local seenExtra = {}
+		for name in pairs(ns.db.ownLists or {}) do
+			if not isMine[name] and not seenExtra[name] then
+				seenExtra[name] = true
+				extras[#extras + 1] = name
+			end
+		end
+		for name in pairs(api and ns.db.listItems or {}) do
+			if not isMine[name] and not seenExtra[name] then
+				seenExtra[name] = true
+				extras[#extras + 1] = name
+			end
+		end
+		table.sort(extras)
+		return extras
+	end
+	for itemID, entry in pairs(pendingMerchant) do
+		if (nowTime - (entry.at or 0)) > MERCHANT_PENDING_TTL then
+			pendingMerchant[itemID] = nil
+		else
+			local now = countForCheckOff(itemID)
+			local delta = now - (entry.before or now)
+			if delta > 0 then
+				entry.before = now
+				lastCount[itemID] = now
+				entry.expected = (entry.expected or 0) - delta
+				if entry.expected <= 0 then pendingMerchant[itemID] = nil end
+				local lists, seen = {}, {}
+				if entry.listName then appendUnique(lists, seen, entry.listName) end
+				for _, name in ipairs(mine) do appendUnique(lists, seen, name) end
+				for _, name in ipairs(getExtras()) do appendUnique(lists, seen, name) end
+				local gained = { [itemID] = delta }
+				for _, listName in ipairs(lists) do
+					if (gained[itemID] or 0) <= 0 then break end
+					local before = gained[itemID]
+					checkOffOwn(listName, gained)
+					if api and (gained[itemID] or 0) > 0 then
+						local tracked = ns.db.listItems[listName]
+						if tracked then checkOffList(api, listName, tracked, gained) end
+						if listName == activeAuctionatorTempList and activeAuctionatorTempItems
+							and next(activeAuctionatorTempItems) and (gained[itemID] or 0) > 0 then
+							checkOffList(api, listName, activeAuctionatorTempItems, gained, true)
+						end
+					end
+					local checkedHere = before - (gained[itemID] or 0)
+					if checkedHere > 0 and not isMine[listName] then
+						addSharedMailCredit(itemID, checkedHere, listName)
+					end
+				end
+			elseif now < (entry.before or 0) then
+				entry.before = now
+			end
+		end
+	end
+end
+
+-- Seeds lastCount for items with pending mail credits when opening the mailbox,
+-- so looting already-checked-off AH buys still drains their credits.
+local function seedMailCreditCounts()
+	if not ns.db then return end
+	local lists = checkOffLists(myLists())
+	local function seedMap(store)
+		if type(store) ~= "table" then return end
+		for itemID, entry in pairs(store) do
+			if type(entry) == "table" and (entry.qty or 0) > 0 and lastCount[itemID] == nil then
+				lastCount[itemID] = countForCheckOff(itemID)
+			end
+		end
+	end
+	seedMap(CraftonomicsCharDB and CraftonomicsCharDB.shoppingMailCredit)
+	local shared = ns.db.shoppingMailCredit
+	if type(shared) == "table" then
+		for _, listName in ipairs(lists) do seedMap(shared[listName]) end
+	end
+end
+
 -- Checks off what you got since the last count, on this character's lists:
 -- Craftonomics' own, and Auctionator's when it's loaded. `settling`: only take
 -- the counts.
 local function checkOff(settling)
 	if not (ns.db and ns.db.checkOff) then
 		lastCount = {} -- start over when it's turned back on
+		wipe(pendingMerchant)
 		return
 	end
 	local api = auctionatorAPI()
+	processPendingMerchant(api)
 	settling = settling or GetTime() < settledAt
 	local lists = checkOffLists(myLists())
 	local gained, anyGained = {}, false
@@ -929,6 +1077,25 @@ local function checkOff(settling)
 		for itemID in pairs(api and ns.db.listItems[listName] or {}) do count(itemID) end
 		if api and listName == activeAuctionatorTempList and activeAuctionatorTempItems then
 			for itemID in pairs(activeAuctionatorTempItems) do count(itemID) end
+		end
+	end
+	if absorbMail then
+		local function drainMap(store)
+			if type(store) ~= "table" then return end
+			for itemID, entry in pairs(store) do
+				if type(entry) == "table" and (entry.qty or 0) > 0 and gained[itemID] == nil then
+					local now, before = countForCheckOff(itemID), lastCount[itemID]
+					lastCount[itemID] = now
+					if before and now > before then
+						consumeMailCredit(itemID, now - before, lists)
+					end
+				end
+			end
+		end
+		drainMap(CraftonomicsCharDB and CraftonomicsCharDB.shoppingMailCredit)
+		local shared = ns.db.shoppingMailCredit
+		if type(shared) == "table" then
+			for _, listName in ipairs(lists) do drainMap(shared[listName]) end
 		end
 	end
 	if not anyGained then return end
@@ -1126,16 +1293,13 @@ local function moveForeverLists()
 	end
 
 	local ownMoved = false
-	for _, index in pairs({ GetProfessions() }) do
-		local prof = GetProfessionInfo(index)
-		if prof and prof ~= "" then
-			local oldName = first .. " - " .. prof
-			local newName = full .. " - " .. prof
-			if moveOwnList(oldName, newName) then ownMoved = true end
-			if api and (auctExisting[oldName] or (ns.db.listItems and ns.db.listItems[oldName])) then
-				moveList(api, oldName, newName)
-				mergeListSources("auctionator", oldName, newName)
-			end
+	for _, prof in ipairs(characterProfessions()) do
+		local oldName = first .. " - " .. prof
+		local newName = full .. " - " .. prof
+		if moveOwnList(oldName, newName) then ownMoved = true end
+		if api and (auctExisting[oldName] or (ns.db.listItems and ns.db.listItems[oldName])) then
+			moveList(api, oldName, newName)
+			mergeListSources("auctionator", oldName, newName)
 		end
 	end
 	if ownMoved then ownChanged() end
@@ -1233,9 +1397,54 @@ if C_AuctionHouse and hooksecurefunc then
 	end
 end
 
+local function recordMerchantPurchase(index, qty)
+	if not (ns.db and ns.db.checkOff and index) then return end
+	local link = GetMerchantItemLink and GetMerchantItemLink(index)
+	local itemID = (link and C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(link))
+		or (_G.GetMerchantItemID and _G.GetMerchantItemID(index))
+		or pendingMerchantItemID
+	if not itemID then return end
+	local info = C_MerchantFrame and C_MerchantFrame.GetItemInfo and C_MerchantFrame.GetItemInfo(index)
+	local stack = math.max((info and info.stackCount) or 1, 1)
+	local bought = (type(qty) == "number" and qty > 0) and math.floor(qty) or stack
+	local now = GetTime()
+	local cur = countForCheckOff(itemID)
+	local listName = (pendingMerchantItemID == itemID) and pendingMerchantList or nil
+	local entry = pendingMerchant[itemID]
+	if not entry or (now - (entry.at or 0)) > MERCHANT_PENDING_TTL then
+		pendingMerchant[itemID] = {
+			before = cur,
+			expected = bought,
+			at = now,
+			listName = listName,
+		}
+	else
+		entry.before = math.min(entry.before or cur, cur)
+		entry.expected = (entry.expected or 0) + bought
+		entry.at = now
+		if listName then entry.listName = listName end
+	end
+end
+
+local function ensureMerchantHook()
+	if merchantHooked or not (hooksecurefunc and _G.BuyMerchantItem) then return end
+	merchantHooked = true
+	hooksecurefunc("BuyMerchantItem", recordMerchantPurchase)
+end
+ensureMerchantHook()
+
+-- Called by ShoppingList.lua right before clicking a row's BuyMerchantItem so
+-- the clicked list is checked off first when multiple lists want the same item.
+function Shopping.NoteMerchantBuy(listName, itemID)
+	ensureMerchantHook()
+	pendingMerchantList = listName
+	pendingMerchantItemID = itemID
+end
+
 local counter = CreateFrame("Frame")
 counter:RegisterEvent("PLAYER_ENTERING_WORLD")
 counter:RegisterEvent("BAG_UPDATE_DELAYED")
+counter:RegisterEvent("MERCHANT_SHOW")
 counter:RegisterEvent("MAIL_SHOW")
 counter:RegisterEvent("MAIL_CLOSED")
 counter:RegisterEvent("COMMODITY_PURCHASE_SUCCEEDED")
@@ -1244,8 +1453,13 @@ counter:RegisterEvent("AUCTION_HOUSE_PURCHASE_COMPLETED")
 counter:RegisterEvent("ITEM_SEARCH_RESULTS_UPDATED")
 counter:RegisterEvent("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION")
 counter:SetScript("OnEvent", function(_, event, arg1, arg2)
-	if event == "MAIL_SHOW" then
+	if event == "MERCHANT_SHOW" then
+		ensureMerchantHook()
+		return
+	elseif event == "MAIL_SHOW" then
 		atMailbox = true
+		wipe(pendingMerchant)
+		seedMailCreditCounts()
 		return
 	elseif event == "MAIL_CLOSED" then
 		atMailbox = false
