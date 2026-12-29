@@ -272,7 +272,8 @@ function Options.Create()
 		{ "own", "Craftonomics' scan only" },
 		{ "fresh", "Freshest prices" },
 	}, "Where prices come from. Automatic uses TSM, falls back to Auctionator for items TSM has no price for, " ..
-		"and to Craftonomics' own scan of the auction house for what neither prices. With neither installed, " ..
+		"and to Craftonomics' own scan of the auction house for what neither prices — preferring Craftonomics' scan " ..
+		"or a live auction house check whenever it is newer than Auctionator's price. With neither installed, " ..
 		"Craftonomics' scan prices everything.\n\n" ..
 		"Freshest prices uses whichever is newest: TSM (its desktop app's last download), Auctionator's last " ..
 		"scan, or Craftonomics' last full scan. An item the newest one didn't see takes the next newest's price. " ..

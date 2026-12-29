@@ -1,5 +1,10 @@
 # Changelog
 
+## 6.5.4
+- **Fresher Craftonomics prices now override stale Auctionator prices in Automatic mode:** when TSM doesn't price an item, a live faction auction house lookup or a newer Craftonomics full scan (or when Auctionator missed the item in its latest scan) now beats older Auctionator prices — preventing stale or Neutral-AH-skewed Auctionator data from inflating material costs. Live AH refresh overrides now persist for 15 minutes after closing the auction house, Auctionator price-write hooks retry on auction house open and ignore Goblin Neutral AH writes, and Auctionator fallback items now report their price age even when TSM is loaded.
+- **Fixed uncached unlearned recipes and removed broken/NYI recipes (WoW Forever):** filtered out 5 broken or NYI WoW Forever recipes with missing reagents or placeholder outputs (`EZ-Thro Magnetic Displacer`, `SAF-T Nitro Boosts`, `SAF-T Teleport`, `Gnomish Weather Machine NYI`, and `Darkclaw Bisque`), and fixed unlearned recipe list rows staying unpriced when their output item isn't cached yet (automatically loading item data and refreshing).
+- **Fixed Recommended line showing Auction House on Disenchant-priced items with no AH price:** when an item has no auction house price and is valued by Disenchanting, the crafting panel now recommends **Disenchant** (with **Vendor** fallback when applicable) instead of **Auction House**.
+
 ## 6.5.3
 - **Fixed vendor purchases not checking off shopping lists:** buying materials from a vendor (either by clicking **Buy here** in Craftonomics' Shopping list or buying directly from Blizzard's merchant window) now reliably checks them off — including when buying for another character's list, within 5 seconds of a loading screen or `/reload`, or after recently using the mailbox. Failed vendor buys (such as full bags or not enough gold) are ignored, stale mailbox credits are drained when looting mail, and WoW Forever First Aid lists are now included in automatic check-off.
 

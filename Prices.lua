@@ -128,7 +128,7 @@ local historyCache, historyCacheStamp
 local auctionatorSeenAt = {}
 local auctionatorHooked, auctionatorRefreshDue = false, false
 -- ItemID -> time() explicitly refreshed at the AH via Refresh AH prices (wins over
--- stale TSM/Auctionator prices during this AH visit, up to LIVE_REFRESH_TTL seconds).
+-- stale TSM/Auctionator prices for up to LIVE_REFRESH_TTL seconds, even after leaving the AH).
 local LIVE_REFRESH_TTL = 900
 local liveRefreshed = {}
 
@@ -140,17 +140,25 @@ function Prices.MarkLiveRefresh(itemID)
 	Prices.ClearCache()
 end
 
-local function liveRefreshMaterial(itemID)
+local function liveRefreshStillFresh(itemID)
 	local at = itemID and liveRefreshed[itemID]
-	if not (at and time() - at <= LIVE_REFRESH_TTL) then return end
+	if not (at and time() - at <= LIVE_REFRESH_TTL) then return false end
+	local auctSeen = auctionatorSeenAt[tostring(itemID)]
+	if auctSeen and auctSeen > at then return false end
+	local auctScan = auctionatorScanned()
+	if auctScan and auctScan > at then return false end
+	return true
+end
+
+local function liveRefreshMaterial(itemID)
+	if not liveRefreshStillFresh(itemID) then return end
 	local value = ns.PriceScan and ns.PriceScan.Material and ns.PriceScan.Material(itemID)
 	if value then return value, "own" end
 end
 
 local function liveRefreshSale(link, itemID)
 	local id = itemID or (type(link) == "string" and tonumber(link:match("item:(%d+)")))
-	local at = id and liveRefreshed[id]
-	if not (at and time() - at <= LIVE_REFRESH_TTL) then return end
+	if not liveRefreshStillFresh(id) then return end
 	local value = ns.PriceScan and ns.PriceScan.Sale and ns.PriceScan.Sale(link, itemID)
 	if value then return value, "own" end
 end
@@ -189,7 +197,9 @@ function Prices.HookAuctionator()
 	if not (hooksecurefunc and db and db.SetPrice) then return end
 	auctionatorHooked = true
 	hooksecurefunc(db, "SetPrice", function(_, dbKey)
-		if dbKey ~= nil then auctionatorSeenAt[tostring(dbKey)] = time() end
+		if dbKey ~= nil and not (ns.AuctionSearch and ns.AuctionSearch.IsNeutral and ns.AuctionSearch.IsNeutral()) then
+			auctionatorSeenAt[tostring(dbKey)] = time()
+		end
 		freshAt = nil
 		historyCache, historyCacheStamp = nil, nil
 		if not auctionatorRefreshDue and C_Timer and C_Timer.After then
@@ -206,7 +216,7 @@ hookEvents:RegisterEvent("AUCTION_HOUSE_SHOW")
 hookEvents:RegisterEvent("AUCTION_HOUSE_CLOSED")
 hookEvents:SetScript("OnEvent", function(_, event, arg1)
 	if event == "AUCTION_HOUSE_SHOW" or event == "AUCTION_HOUSE_CLOSED" then
-		if event == "AUCTION_HOUSE_CLOSED" then wipe(liveRefreshed) end
+		if event == "AUCTION_HOUSE_SHOW" then Prices.HookAuctionator() end
 		Prices.ClearCache()
 	elseif event == "PLAYER_LOGIN" or arg1 == "Auctionator" then
 		Prices.HookAuctionator()
@@ -423,6 +433,74 @@ function Prices.Vendor(itemID)
 		or (itemID == ns.VELLUM_ITEM and ns.VELLUM_PRICE or nil)
 end
 
+-- Whether Craftonomics' own scan or a live AH lookup during this session saw
+-- `itemID`/`link` more recently than Auctionator, so Automatic mode doesn't
+-- serve a stale Auctionator price over a fresher faction AH scan or lookup.
+local function ownFresherThanAuctionator(api, own, itemID, link)
+	if not (api and own) then return false end
+	local id = itemID or (type(link) == "string" and tonumber(link:match("item:(%d+)")))
+	local auctAgeDays, ageFn, ageArg
+	if link and api.GetAuctionAgeByItemLink then
+		local ok, age = pcall(api.GetAuctionAgeByItemLink, ADDON_NAME, link)
+		if ok and type(age) == "number" then auctAgeDays, ageFn, ageArg = age, api.GetAuctionAgeByItemLink, link end
+	end
+	if auctAgeDays == nil and id and api.GetAuctionAgeByItemID then
+		local ok, age = pcall(api.GetAuctionAgeByItemID, ADDON_NAME, id)
+		if ok and type(age) == "number" then auctAgeDays, ageFn, ageArg = age, api.GetAuctionAgeByItemID, id end
+	end
+	local auctChecked = auctionatorCheckedSeconds(id)
+	local auctScanAt = auctionatorScanned()
+	local auctScanSec = auctScanAt and math.max(time() - auctScanAt, 0) or nil
+	local auctSawInScan = auctScanAt ~= nil and ageFn ~= nil
+		and auctionatorSaw(ageFn, ageArg, { at = auctScanAt, seconds = auctScanSec })
+
+	-- 1. Live single-item faction AH lookup during this session.
+	local ownChecked
+	if link then
+		ownChecked = own.SaleChecked and own.SaleChecked(link, id) or nil
+	else
+		ownChecked = own.MaterialChecked and own.MaterialChecked(id) or nil
+	end
+	if type(ownChecked) == "number" then
+		if (not auctChecked or ownChecked < auctChecked)
+			and (not (auctSawInScan and auctScanSec) or ownChecked < auctScanSec) then
+			return true
+		end
+	end
+
+	-- 2. Verified full Craftonomics faction AH scan that saw this item.
+	local ownScanSec = own.Seconds and own.Seconds()
+	local ownInLast = false
+	if type(ownScanSec) == "number" then
+		if link then
+			ownInLast = own.SaleInLastScan ~= nil and own.SaleInLastScan(link, id) == true
+		else
+			ownInLast = own.MaterialInLastScan ~= nil and own.MaterialInLastScan(id) == true
+		end
+	end
+	if not ownInLast then return false end
+	if auctChecked and auctChecked <= ownScanSec then return false end
+	local rawOwnAge
+	if link then
+		rawOwnAge = own.SaleAge and own.SaleAge(link) or nil
+	else
+		rawOwnAge = own.MaterialAge and own.MaterialAge(id) or nil
+	end
+	local ownAgeDays = type(rawOwnAge) == "number" and rawOwnAge or math.floor(ownScanSec / 86400)
+
+	if not auctScanSec or ownScanSec < auctScanSec then
+		-- Yield if Auctionator passively saw the item on a strictly newer day
+		-- (allowing 1 day for UTC vs Auctionator's local SCAN_DAY_0 rollover).
+		if auctAgeDays ~= nil and (auctAgeDays + 1) < ownAgeDays then return false end
+		return true
+	end
+	-- Auctionator scanned more recently, but did not see this item in that scan.
+	if not auctSawInScan and (auctAgeDays == nil or ownAgeDays < auctAgeDays) then
+		return true
+	end
+	return false
+end
+
 -- What a material costs on the auction house, in copper, and where that price came
 -- from ("tsm" | "saved" | "auctionator" | "own"). Nil if nobody knows.
 local function auctionPriceFrom(itemID)
@@ -438,6 +516,10 @@ local function auctionPriceFrom(itemID)
 	elseif savedPrices() then
 		local value = ns.SavedPrices.Material(itemID)
 		if value then return value, "saved" end
+	end
+	if api and own and ns.db.provider == "auto" and ownFresherThanAuctionator(api, own, itemID) then
+		local ownValue = own.Material(itemID)
+		if ownValue then return ownValue, "own" end
 	end
 	local value = api and auctionatorValue(api.GetAuctionPriceByItemID, itemID)
 	if value then return value, "auctionator" end
@@ -571,6 +653,10 @@ function Prices.SaleFrom(link, itemID)
 		if value then return value, "saved" end
 	end
 	local api, own = auctionatorAPI(), ownScan()
+	if api and own and ns.db.provider == "auto" and ownFresherThanAuctionator(api, own, itemID, link) then
+		local ownValue = own.Sale(link, itemID)
+		if ownValue then return applyScanSaleMode(ownValue, link, itemID), "own" end
+	end
 	if api then
 		local value = auctionatorValue(api.GetAuctionPriceByItemLink, link)
 			or (itemID and auctionatorValue(api.GetAuctionPriceByItemID, itemID))
@@ -1257,6 +1343,10 @@ local function currentLowest(link, itemID)
 		end
 		return value, "auctionator"
 	end
+	if api and own and ns.db.provider == "auto" and ownFresherThanAuctionator(api, own, itemID, link) then
+		local ownValue, ownFrom = ownLowest()
+		if ownValue then return ownValue, ownFrom end
+	end
 	local value, from = auctLowest()
 	if value then return value, from end
 	return ownLowest()
@@ -1335,10 +1425,9 @@ function Prices.LowestVsMarket(link, itemID)
 end
 
 -- How many days ago Auctionator last saw an item on the auction house (0 is
--- today), or false when it's over three weeks or never. nil when prices don't
--- come from Auctionator (TSM keeps its own data).
+-- today), or false when it's over three weeks or never. Nil when Auctionator
+-- isn't available.
 local function auctionAge(fnName, arg)
-	if tsmAvailable() or Prices.SavedAge() then return end
 	local api = auctionatorAPI()
 	local fn = api and api[fnName]
 	if not fn then return end
@@ -1380,10 +1469,21 @@ function Prices.MaterialAge(itemID)
 	end
 end
 
--- A crafted item's price age (see auctionAge).
-function Prices.SaleAge(link)
-	if Prices.Scanner() == "own" then return ns.PriceScan.SaleAge(link) end
-	return auctionAge("GetAuctionAgeByItemLink", link)
+-- A crafted item's price age (see auctionAge), matching whichever source priced it.
+function Prices.SaleAge(link, itemID)
+	local _, from = Prices.SaleFrom(link, itemID)
+	if from == "own" then return ns.PriceScan and ns.PriceScan.SaleAge and ns.PriceScan.SaleAge(link) end
+	if from == "auctionator" then
+		local id = itemID or (type(link) == "string" and tonumber(link:match("item:(%d+)")))
+		local seen = auctionatorCheckedSeconds(id)
+		if seen then return math.floor(seen / 86400) end
+		local age = auctionAge("GetAuctionAgeByItemLink", link)
+		if age == false and id then
+			local idAge = auctionAge("GetAuctionAgeByItemID", id)
+			if idAge ~= nil then return idAge end
+		end
+		return age
+	end
 end
 
 -- "today", "yesterday", "3 days ago" or "over 3 weeks ago" for a price age, or nil.

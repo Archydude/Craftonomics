@@ -1786,7 +1786,9 @@ local function drawDisenchant(model)
 	if not (output and output.link) then return end
 	local info, made = output.saleInfo, output.made or 1
 	local isBoP = output.bop == true or (info and info.bop == true)
-	local ahNet = not isBoP and ((info and info.ahNet) or (output.sale and (output.sale - (output.ahCut or 0) - (output.expectedDeposit or 0)))) or nil
+	local ahNet = not isBoP and (info and info.ahNet
+		or (not info and not output.soldToVendor and not output.soldToDisenchant and output.sale
+			and (output.sale - (output.ahCut or 0) - (output.expectedDeposit or 0)))) or nil
 	local vendor = info and info.vendorProceeds
 	if not vendor and ns.Prices and ns.Prices.VendorSell then
 		local v = ns.Prices.VendorSell(output.link, output.itemID)

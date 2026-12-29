@@ -296,6 +296,14 @@ function Unlearned.PriceRow(recipeID)
 	local entry = bySpell[recipeID]
 	if not entry then return nil end
 
+	local itemLoaded = true
+	if entry.itemID > 0 and C_Item and C_Item.GetItemInfo then
+		if not C_Item.GetItemInfo(entry.itemID) then
+			itemLoaded = false
+			if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(entry.itemID) end
+		end
+	end
+
 	local cost, unpriced = 0, 0
 	for _, mat in ipairs(entry.materials) do
 		local p = ns.Prices and ns.Prices.Material and ns.Prices.Material(mat.itemID)
@@ -369,7 +377,9 @@ function Unlearned.PriceRow(recipeID)
 		entry = { recipeID = recipeID, schematic = { quantityMin = entry.made, quantityMax = entry.made } },
 		skillup = skillup,
 	}
-	priceCache[recipeID] = { row = row, at = now }
+	if itemLoaded then
+		priceCache[recipeID] = { row = row, at = now }
+	end
 	return row
 end
 
@@ -1212,6 +1222,7 @@ function Unlearned.Init()
 		end)
 	end
 
+	local listRefreshDue = false
 	local events = CreateFrame("Frame")
 	events:RegisterEvent("NEW_RECIPE_LEARNED")
 	events:RegisterEvent("TRADE_SKILL_DATA_SOURCE_CHANGED")
@@ -1229,6 +1240,20 @@ function Unlearned.Init()
 			if savedScrollProf and savedScrollProf ~= profNow then clearSavedScroll() end
 			if selectedID and selectedProfID ~= profNow then
 				Unlearned.ClearSelection()
+			end
+		elseif event == "GET_ITEM_INFO_RECEIVED" then
+			if detailFrame and detailFrame:IsShown() and selectedEntry then
+				renderDetail(selectedEntry)
+				if ns.Panel and ns.Panel.Refresh then ns.Panel.Refresh() end
+			end
+			if Unlearned.IsShown() and ProfessionsFrame and ProfessionsFrame:IsVisible()
+				and not listRefreshDue and C_Timer and C_Timer.After then
+				listRefreshDue = true
+				C_Timer.After(0.25, function()
+					listRefreshDue = false
+					Unlearned.InvalidatePrices()
+					if ns.RecipeProfit and ns.RecipeProfit.Refresh then ns.RecipeProfit.Refresh() end
+				end)
 			end
 		elseif detailFrame and detailFrame:IsShown() and selectedEntry then
 			renderDetail(selectedEntry)

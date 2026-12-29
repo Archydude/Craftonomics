@@ -2,10 +2,15 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\AddOns\\Craftonomics\\Media\\logo",
-	version = "6.5.3",
+	version = "6.5.4",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "6.5.4",
+			"|cffffd100Fresher Craftonomics prices now override stale Auctionator prices in Automatic mode:|r when TSM doesn't price an item, a live faction auction house lookup or a newer Craftonomics full scan (or when Auctionator missed the item in its latest scan) now beats older Auctionator prices — preventing stale or Neutral-AH-skewed Auctionator data from inflating material costs. Live AH refresh overrides now persist for 15 minutes after closing the auction house, Auctionator price-write hooks retry on auction house open and ignore Goblin Neutral AH writes, and Auctionator fallback items now report their price age even when TSM is loaded.",
+			"|cffffd100Fixed uncached unlearned recipes and removed broken/NYI recipes (WoW Forever):|r filtered out 5 broken or NYI WoW Forever recipes with missing reagents or placeholder outputs (|cffffd100EZ-Thro Magnetic Displacer|r, |cffffd100SAF-T Nitro Boosts|r, |cffffd100SAF-T Teleport|r, |cffffd100Gnomish Weather Machine NYI|r, and |cffffd100Darkclaw Bisque|r), and fixed unlearned recipe list rows staying unpriced when their output item isn't cached yet (automatically loading item data and refreshing).",
+			"|cffffd100Fixed Recommended line showing Auction House on Disenchant-priced items with no AH price:|r when an item has no auction house price and is valued by Disenchanting, the crafting panel now recommends |cffffd100Disenchant|r (with |cffffd100Vendor|r fallback when applicable) instead of |cffffd100Auction House|r.",
+		},
 		{ "6.5.3",
 			"|cffffd100Fixed vendor purchases not checking off shopping lists:|r buying materials from a vendor (either by clicking |cffffd100Buy here|r in Craftonomics' Shopping list or buying directly from Blizzard's merchant window) now reliably checks them off — including when buying for another character's list, within 5 seconds of a loading screen or |cffffd100/reload|r, or after recently using the mailbox. Failed vendor buys (such as full bags or not enough gold) are ignored, stale mailbox credits are drained when looting mail, and WoW Forever First Aid lists are now included in automatic check-off.",
 		},
@@ -50,10 +55,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		},
 		{ "6.0.7",
 			"|cffffd100Fixed multi-item crafts double-counting when crossing a bag stack cap:|r when a single craft produces multiple items (such as 2–4x bombs, bars, or Retail Multicraft procs) and splits across two bag slots, Craftonomics now merges the split results into one craft instead of counting two separate casts, charging material costs twice, or decrementing the Craft Queue twice.",
-		},
-		{ "6.0.6",
-			"|cffffd100Fixed Craft Queue live price scans with |cffffd100Cheapest way|r / |cffffd100Craft myself|r chains (WoW Forever):|r |cffffd100Scan prices|r now scans and prices the underlying raw materials you actually buy for crafted intermediates instead of comparing the auction buyout price of finished intermediates against your crafted baseline cost, keeping live queue profit and |cffffd100Shop for queue|r buy costs accurate.",
-			"|cffffd100Clearer live price tooltips in Craft Queue:|r both the top |cffffd100Live:|r summary tooltip and per-recipe row tooltips now list a |cffffd100Live material impact|r breakdown whenever scanned material prices differ from baseline, showing exactly which materials moved or crossed price tiers.",
 		},
 	},
 })
