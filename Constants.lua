@@ -206,10 +206,10 @@ ns.DEFAULTS = {
 	listPerProfession = true,  -- and/or for each profession
 	checkOff = true,           -- take materials off the shopping list as you get them
 	checkOffWhen = "buy",      -- when auction purchases come off the list: "buy" (immediately on AH purchase) | "mailbox" (when looted from mailbox)
-	-- Which addon handles each auction house role: "auctionator" | "own" (and "blizzard" for ahSell without Auctionator; see ns.UsesOwn)
-	ahSell = "auctionator",    -- bag right-click selling: "own" opens Craftonomics Sell; "auctionator"/"blizzard" leaves it alone
+	-- Which addon handles each auction house role: "auctionator" | "own" (and "blizzard" for ahSell; see ns.UsesOwn)
+	ahSell = "blizzard",       -- bag right-click selling: "own" opens Craftonomics Sell; "blizzard"/"auctionator" leaves it to Blizzard/Auctionator
 	ahPrice = "auctionator",   -- auto price scans: "own" lets Craftonomics' scan start by itself at the auction house
-	auctionWindow = true,    -- jump straight to Craftonomics' AH tab when opening the auction house with items to buy
+	auctionWindow = false,     -- jump straight to Craftonomics' AH tab when opening the auction house with items to buy
 	auctionTab = "sell",       -- the mode it was last on at the auction house: "shop" | "sell" | "auctions" | "sniper" | "prices"
 	sniperCategory = "all",    -- Sniper scan category ("all" | "tradegoods" | "consumable" | "recipe" | ...)
 	sniperCurrentExp = ns.QUALITY_CRAFTING == true, -- Retail Sniper: filter to Current Expansion only by default
@@ -506,9 +506,12 @@ ns.AH_CHOICES = {
 }
 
 -- Whether Craftonomics does that part of the auction house itself: it's the one
--- picked, or Auctionator isn't installed to do it (unless left to Blizzard).
+-- picked, or (for shopping lists and auto price scans) Auctionator isn't
+-- installed to do it. Bag right-click selling (ahSell) is always opt-in so
+-- Craftonomics never hijacks Blizzard's Sell tab by default.
 function ns.UsesOwn(part)
 	local value = ns.db[part]
+	if part == "ahSell" then return value == "own" end
 	if value == "blizzard" then return false end
 	return value == "own" or not Auctionator
 end

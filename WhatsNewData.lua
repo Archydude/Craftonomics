@@ -2,10 +2,15 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\AddOns\\Craftonomics\\Media\\logo",
-	version = "6.5.4",
+	version = "6.5.5",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "6.5.5",
+			"|cffffd100Stopped forcing Craftonomics' Auction House panels over Blizzard's UI by default:|r",
+			"\t|cffffd100Bag right-click selling is now opt-in:|r right-clicking an item in your bags at the auction house now leaves Blizzard's Sell tab (or Auctionator's) in charge by default — even when Auctionator isn't installed, and even if you're currently viewing Craftonomics' Shopping, My auctions, Sniper, or Prices mode (which cleanly hides so Blizzard's Sell tab opens with the item). Right-clicking a bag item while already on Craftonomics' Sell tab still selects it there, and you can opt in to opening Craftonomics' Sell tab on bag right-click under |cffffd100Options → Craftonomics → Auction house → Sell tab|r.",
+			"\t|cffffd100Auto-opening Craftonomics' Shopping tab at the auction house now defaults off:|r opening the auction house stays on Blizzard's window unless you click Craftonomics' logo side tab or enable |cffffd100Open automatically at the auction house|r under |cffffd100Options → Craftonomics → Auction house|r.",
+		},
 		{ "6.5.4",
 			"|cffffd100Fresher Craftonomics prices now override stale Auctionator prices in Automatic mode:|r when TSM doesn't price an item, a live faction auction house lookup or a newer Craftonomics full scan (or when Auctionator missed the item in its latest scan) now beats older Auctionator prices — preventing stale or Neutral-AH-skewed Auctionator data from inflating material costs. Live AH refresh overrides now persist for 15 minutes after closing the auction house, Auctionator price-write hooks retry on auction house open and ignore Goblin Neutral AH writes, and Auctionator fallback items now report their price age even when TSM is loaded.",
 			"|cffffd100Fixed uncached unlearned recipes and removed broken/NYI recipes (WoW Forever):|r filtered out 5 broken or NYI WoW Forever recipes with missing reagents or placeholder outputs (|cffffd100EZ-Thro Magnetic Displacer|r, |cffffd100SAF-T Nitro Boosts|r, |cffffd100SAF-T Teleport|r, |cffffd100Gnomish Weather Machine NYI|r, and |cffffd100Darkclaw Bisque|r), and fixed unlearned recipe list rows staying unpriced when their output item isn't cached yet (automatically loading item data and refreshing).",
@@ -52,9 +57,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 		{ "6.1.0",
 			"|cffffd100|cffffd100vs Mkt|r in Market details on the crafting panel:|r added a |cffffd100|cffffd100vs Mkt|r|r line right under |cffffd100Trend|r in |cffffd100Market details|r showing how far the current lowest auction sits above or below the 14-day market value, with a hover breakdown of the exact lowest auction price, market value, and difference. Above-market |cffffd100vs Mkt|r values (|cffffd100+10%|r and up) are now colored light blue (matching |cffffd100Expensive|r in item tooltips) across Market details, |cffffd100My crafts|r, and |cffffd100All recipes|r instead of red/amber.",
 			"|cffffd100Resizable Craft Session Log window:|r the |cffffd100Craft Session Log|r can now be resized from its bottom-right grip (from |cffffd100720×360|r up to |cffffd1001600×1100|r), automatically refits its summary tiles, columns, and footer as you drag, remembers its size and position across sessions, and includes a |cffffd100Reset|r button under |cffffd100Options → Craftonomics|r.",
-		},
-		{ "6.0.7",
-			"|cffffd100Fixed multi-item crafts double-counting when crossing a bag stack cap:|r when a single craft produces multiple items (such as 2–4x bombs, bars, or Retail Multicraft procs) and splits across two bag slots, Craftonomics now merges the split results into one craft instead of counting two separate casts, charging material costs twice, or decrementing the Craft Queue twice.",
 		},
 	},
 })

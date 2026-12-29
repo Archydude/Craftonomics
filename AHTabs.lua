@@ -459,7 +459,8 @@ local function raiseActiveOverlay(ah)
 end
 
 local function ownsSell()
-	return not ns.UsesOwn or ns.UsesOwn("ahSell")
+	if ns.UsesOwn then return ns.UsesOwn("ahSell") end
+	return ns.db ~= nil and ns.db.ahSell == "own"
 end
 
 local function scheduleKeepSell(ah)
@@ -485,11 +486,13 @@ local function hookBlizzardTabs(ah)
 		hooksecurefunc(ah, "SetDisplayMode", function(self, mode)
 			if ns.TaintTrace then ns.TaintTrace("ahtab:SetDisplayMode active=" .. tostring(activeKey)) end
 			if activeKey == nil or mode == nil or #mode == 0 then return end
-			-- Right-clicking a bag item while Craftonomics is already open fires
+			-- Right-clicking a bag item while Craftonomics is open fires
 			-- SetDisplayMode(CommoditiesSell / ItemSell) from ContainerFrame.
-			-- Defer re-selecting Craftonomics - Sell by 0s so it runs AFTER any
-			-- external LibAHTab-1-0 SetDisplayMode hook hides tab.frameRef.
-			if isSellDisplayMode(mode) and tabEnabled("sell") and not blizzardTabHovered(self) then
+			-- Stay on Craftonomics - Sell only if the player is already on Sell
+			-- mode or opted into Craftonomics bag-click selling; otherwise yield
+			-- cleanly to Blizzard's Sell tab.
+			if isSellDisplayMode(mode) and tabEnabled("sell") and (activeKey == "sell" or ownsSell())
+				and not blizzardTabHovered(self) then
 				scheduleKeepSell(self)
 				return
 			end
@@ -511,17 +514,23 @@ local function hookBlizzardTabs(ah)
 			if hooksecurefunc and sf.SetItem then
 				hooksecurefunc(sf, "SetItem", function(_, itemLocation)
 					if ns.TaintTrace then ns.TaintTrace("ahtab:" .. sellName .. ".SetItem hasLoc=" .. tostring(itemLocation ~= nil)) end
+					-- Right-clicking a bag item calls SetItem(itemLocation): keep or open
+					-- Craftonomics - Sell only when already on Craftonomics' Sell mode or
+					-- when the player opted into Craftonomics bag-click selling (ahSell == "own").
+					-- Otherwise hide Craftonomics' overlay so Blizzard's Sell tab opens cleanly.
+					if itemLocation ~= nil and AHTabs.IsActive() and tabEnabled("sell") then
+						if activeKey == "sell" or ownsSell() then
+							pauseBlizzardSellEvents(ah, false)
+							scheduleKeepSell(ah)
+							return
+						elseif activeKey ~= nil then
+							deactivateToBlizzard()
+						end
+					end
 					if activeKey ~= nil then
 						pauseBlizzardSellEvents(ah, false)
 					elseif not sellFrameItemStale(sf) then
 						restoreBlizzardSellEvents(ah)
-					end
-					-- Right-clicking a bag item calls SetItem(itemLocation): open
-					-- Craftonomics - Sell when Craftonomics is already open or when
-					-- Craftonomics owns selling (never hijack Auctionator's Selling tab).
-					if itemLocation ~= nil and AHTabs.IsActive() and tabEnabled("sell")
-						and (activeKey ~= nil or ownsSell()) then
-						scheduleKeepSell(ah)
 					end
 				end)
 			end

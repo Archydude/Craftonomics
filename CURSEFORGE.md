@@ -67,17 +67,22 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-6.5.4.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-6.5.5.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 6.5.4
+Craftonomics 6.5.5
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+6.5.5
+- **Stopped forcing Craftonomics' Auction House panels over Blizzard's UI by default:**
+  - **Bag right-click selling is now opt-in:** right-clicking an item in your bags at the auction house now leaves Blizzard's Sell tab (or Auctionator's) in charge by default — even when Auctionator isn't installed, and even if you're currently viewing Craftonomics' Shopping, My auctions, Sniper, or Prices mode (which cleanly hides so Blizzard's Sell tab opens with the item). Right-clicking a bag item while already on Craftonomics' Sell tab still selects it there, and you can opt in to opening Craftonomics' Sell tab on bag right-click under **Options → Craftonomics → Auction house → Sell tab**.
+  - **Auto-opening Craftonomics' Shopping tab at the auction house now defaults off:** opening the auction house stays on Blizzard's window unless you click Craftonomics' logo side tab or enable **Open automatically at the auction house** under **Options → Craftonomics → Auction house**.
+
 6.5.4
 - **Fresher Craftonomics prices now override stale Auctionator prices in Automatic mode:** when TSM doesn't price an item, a live faction auction house lookup or a newer Craftonomics full scan (or when Auctionator missed the item in its latest scan) now beats older Auctionator prices — preventing stale or Neutral-AH-skewed Auctionator data from inflating material costs. Live AH refresh overrides now persist for 15 minutes after closing the auction house, Auctionator price-write hooks retry on auction house open and ignore Goblin Neutral AH writes, and Auctionator fallback items now report their price age even when TSM is loaded.
 - **Fixed uncached unlearned recipes and removed broken/NYI recipes (WoW Forever):** filtered out 5 broken or NYI WoW Forever recipes with missing reagents or placeholder outputs (`EZ-Thro Magnetic Displacer`, `SAF-T Nitro Boosts`, `SAF-T Teleport`, `Gnomish Weather Machine NYI`, and `Darkclaw Bisque`), and fixed unlearned recipe list rows staying unpriced when their output item isn't cached yet (automatically loading item data and refreshing).

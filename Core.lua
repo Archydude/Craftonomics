@@ -39,9 +39,9 @@ local function loadSettings()
 	-- The Ledger's "All time" was gone before it was ever released.
 	if db.ledgerRange == 0 then db.ledgerRange = 90 end
 	-- Up to 4.1 only where missing materials go was a choice. With Craftonomics
-	-- picked for that, it does the rest of the auction house too.
-	if db.ahSell == nil and db.listAddon == "own" then
-		db.ahSell, db.ahPrice = "own", "own"
+	-- picked for that, price scans follow too (bag right-click selling stays opt-in).
+	if db.ahPrice == nil and db.listAddon == "own" then
+		db.ahPrice = "own"
 	end
 	db.ahScan = nil -- a choice of its own before release, now part of ahPrice
 	db.ahCancel = nil -- My auctions is always available on Craftonomics' side tab

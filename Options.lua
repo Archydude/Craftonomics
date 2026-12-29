@@ -537,20 +537,21 @@ function Options.Create()
 	dropdown("ahSell", "Sell tab", function()
 		if hasAuctionator then
 			return {
-				{ db.ahSell == "blizzard" and "blizzard" or "auctionator", "Auctionator" },
+				{ db.ahSell == "own" and "auctionator" or db.ahSell, "Auctionator / Blizzard" },
 				{ "own", "Craftonomics" },
 			}
 		end
 		return {
-			{ db.ahSell ~= "blizzard" and db.ahSell or "own", "Craftonomics" },
-			{ "blizzard", "Blizzard" },
+			{ db.ahSell == "own" and "blizzard" or db.ahSell, "Blizzard" },
+			{ "own", "Craftonomics" },
 		}
 	end,
 		"Which sell tab opens when you right-click an item in your bags at the auction house.\n\n" ..
-		"Craftonomics: right-clicking a bag item jumps straight to Craftonomics' Sell mode with that item picked.\n\n" ..
 		(hasAuctionator
-			and "Auctionator: Craftonomics leaves bag right-clicks to Auctionator (or Blizzard's Sell tab), unless Craftonomics' side tab is already open."
-			or "Blizzard: Craftonomics leaves bag right-clicks on Blizzard's Sell tab, unless Craftonomics' side tab is already open."))
+			and "Auctionator / Blizzard (default): leaves bag right-clicks to Auctionator or Blizzard's Sell tab (unless Craftonomics' Sell mode is already open)."
+			or "Blizzard (default): leaves bag right-clicks on Blizzard's Sell tab (unless Craftonomics' Sell mode is already open).") .. "\n\n" ..
+		"Craftonomics: right-clicking a bag item jumps straight to Craftonomics' Sell mode with that item picked. " ..
+		"You can always open Craftonomics' Sell mode from the Craftonomics side tab either way.")
 	if hasAuctionator then
 		dropdown("ahPrice", "Price scans", ns.AH_CHOICES,
 			"Craftonomics: with Scan when I open the auction house on, Craftonomics' price scan starts by itself " ..
