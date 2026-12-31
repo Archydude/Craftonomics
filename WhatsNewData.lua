@@ -2,10 +2,13 @@
 ArchdudeWhatsNew:Register("Craftonomics", {
 	title = "Craftonomics",
 	icon = "Interface\\AddOns\\Craftonomics\\Media\\logo",
-	version = "6.5.5",
+	version = "6.5.6",
 	seen = "CraftonomicsWhatsNew",
 	saved = { "CraftonomicsDB", "CraftonomicsCharDB" },
 	changes = {
+		{ "6.5.6",
+			"|cffffd100Shopping tab auto-advances to the next ingredient after buying:|r when buying from a Craftonomics shopping list in the embedded |cffffd100Shopping|r tab, finishing an ingredient's needed quantity (commodities or non-commodity items) now automatically opens the next needed auction house ingredient with its quantity pre-filled and highlights it on the left list (showing a green |cffffd100|cffffd100Bought <qty>x <item>!|r|r confirmation). Partial purchases keep you on the current item with the remaining quantity pre-filled; vendor items, bank-covered items, and crafted output rows are skipped automatically; and once the last auction house ingredient is bought, the buy pane closes with a completion summary. Free-text browse searches and |cffffd100Sniper|r stay on the current item.",
+		},
 		{ "6.5.5",
 			"|cffffd100Stopped forcing Craftonomics' Auction House panels over Blizzard's UI by default:|r",
 			"\t|cffffd100Bag right-click selling is now opt-in:|r right-clicking an item in your bags at the auction house now leaves Blizzard's Sell tab (or Auctionator's) in charge by default — even when Auctionator isn't installed, and even if you're currently viewing Craftonomics' Shopping, My auctions, Sniper, or Prices mode (which cleanly hides so Blizzard's Sell tab opens with the item). Right-clicking a bag item while already on Craftonomics' Sell tab still selects it there, and you can opt in to opening Craftonomics' Sell tab on bag right-click under |cffffd100Options → Craftonomics → Auction house → Sell tab|r.",
@@ -53,10 +56,6 @@ ArchdudeWhatsNew:Register("Craftonomics", {
 			"\t|cffffd100Sale rate (TSM)|r under |cffffd100Market details|r on the crafting panel now displays TSM's region-wide daily sales inline (e.g. |cffffd10048% · 2.1/day|r), with a hover breakdown and a gold days-of-supply callout when crafting multiple items exceeds a day's region-wide sales.",
 			"\tAdded |cffffd100Show sold per day|r under |cffffd100Options → Craftonomics → Tooltips|r (on by default), showing daily sales inline alongside |cffffd100TSM Sale Rate|r (or on its own |cffffd100TSM Sold/Day|r line when |cffffd100Show sale rate|r is off or personal sale rate is shown).",
 			"|cffffd100Clearer Competition column in My auctions:|r shortened the embedded |cffffd100Competition|r text (e.g. |cffffd10083s 7c · 1 ahead|r and |cffffd1001 ahead (same price)|r), widened the column so it no longer truncates, and added a full |cffffd100Competition|r breakdown (|cffffd100Lowest other|r and |cffffd100Ahead of yours|r) when hovering any checked auction row.",
-		},
-		{ "6.1.0",
-			"|cffffd100|cffffd100vs Mkt|r in Market details on the crafting panel:|r added a |cffffd100|cffffd100vs Mkt|r|r line right under |cffffd100Trend|r in |cffffd100Market details|r showing how far the current lowest auction sits above or below the 14-day market value, with a hover breakdown of the exact lowest auction price, market value, and difference. Above-market |cffffd100vs Mkt|r values (|cffffd100+10%|r and up) are now colored light blue (matching |cffffd100Expensive|r in item tooltips) across Market details, |cffffd100My crafts|r, and |cffffd100All recipes|r instead of red/amber.",
-			"|cffffd100Resizable Craft Session Log window:|r the |cffffd100Craft Session Log|r can now be resized from its bottom-right grip (from |cffffd100720×360|r up to |cffffd1001600×1100|r), automatically refits its summary tiles, columns, and footer as you drag, remembers its size and position across sessions, and includes a |cffffd100Reset|r button under |cffffd100Options → Craftonomics|r.",
 		},
 	},
 })

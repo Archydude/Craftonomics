@@ -32,7 +32,10 @@ local state = {
 	maxQty = 0,
 	selectedQty = 1,
 	needQty = 0,
+	initialNeed = 0,
+	boughtThisVisit = 0,
 	hadNeed = false,
+	carryStatus = nil,
 	waitingQuote = false,
 	confirmPending = false,
 	purchasing = false,
@@ -315,8 +318,14 @@ local function fetchListings(invalidate, keepStatus)
 				if state.selectedQty > totalQty then state.selectedQty = totalQty end
 			end
 		end
-		if not keepStatus then
-			setStatus(#state.rows == 0 and Color("muted", "No auctions listed right now.") or "")
+		if #state.rows == 0 then
+			if keepStatus and state.carryStatus then
+				setStatus(state.carryStatus .. Color("muted", " · No auctions listed."))
+			else
+				setStatus(Color("muted", "No auctions listed right now."))
+			end
+		elseif not keepStatus then
+			setStatus("")
 		end
 		if ui.itemName then ui.itemName:SetText(itemDisplayName(state.itemID, state.itemKey)) end
 		if ui.itemIcon then ui.itemIcon:SetTexture(itemDisplayIcon(state.itemID, state.itemKey)) end
@@ -848,6 +857,48 @@ local function buildUI(parent, anchorInset)
 	end)
 end
 
+local function finishPurchaseSuccess(boughtQty)
+	state.purchaseGen = (state.purchaseGen or 0) + 1
+	state.purchasing = false
+	state.selectedAuction = nil
+	state.itemConfirming = false
+	state.syncQtyAfterBuy = true
+	state.boughtThisVisit = (state.boughtThisVisit or 0) + (boughtQty or 1)
+	local msg = Color("profit", format("Bought %sx!", BreakUpLargeNumbers(boughtQty or 1)))
+	state.carryStatus = msg
+	setStatus(msg)
+	if not (callbacks and callbacks.onItemBought) then
+		fetchListings(true, true)
+		if C_Timer and C_Timer.After then
+			C_Timer.After(0, function() BuyPane.RefreshNeed(true) end)
+		else
+			BuyPane.RefreshNeed(true)
+		end
+		return
+	end
+	local boughtID, boughtName, gen = state.itemID, itemDisplayName(state.itemID, state.itemKey), state.gen
+	local function afterCheckOff()
+		if not (state.open and state.itemID == boughtID and state.gen == gen) then return end
+		BuyPane.RefreshNeed(true)
+		local checkOnBuy = not (ns.db and (ns.db.checkOff == false or (ns.db.checkOffWhen or "buy") ~= "buy"))
+		local fulfilled = state.hadNeed and (
+			(state.needQty or 0) <= 0
+			or (not checkOnBuy and (state.initialNeed or 0) > 0 and (state.boughtThisVisit or 0) >= state.initialNeed)
+		)
+		if fulfilled and callbacks and callbacks.onItemBought then
+			if callbacks.onItemBought(boughtID, boughtQty or 1, boughtName) then
+				return
+			end
+		end
+		fetchListings(true, true)
+	end
+	if C_Timer and C_Timer.After then
+		C_Timer.After(0, afterCheckOff)
+	else
+		afterCheckOff()
+	end
+end
+
 local events = CreateFrame("Frame")
 events:RegisterEvent("COMMODITY_PRICE_UPDATED")
 events:RegisterEvent("COMMODITY_PRICE_UNAVAILABLE")
@@ -882,13 +933,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
 		end
 	elseif event == "COMMODITY_PURCHASE_SUCCEEDED" then
 		if state.purchasing and state.isCommodity then
-			local boughtQty = state.lastBoughtQty or state.selectedQty or 1
-			state.purchaseGen = (state.purchaseGen or 0) + 1
-			state.purchasing = false
-			state.syncQtyAfterBuy = true
-			setStatus(Color("profit", format("Bought %sx!", BreakUpLargeNumbers(boughtQty))))
-			fetchListings(true, true)
-			C_Timer.After(0, function() BuyPane.RefreshNeed(true) end)
+			finishPurchaseSuccess(state.lastBoughtQty or state.selectedQty or 1)
 		end
 	elseif event == "COMMODITY_PURCHASE_FAILED" then
 		if state.purchasing or state.waitingQuote or state.confirmPending then
@@ -923,14 +968,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
 			and Enum and Enum.AuctionHouseNotification
 			and arg1 == Enum.AuctionHouseNotification.AuctionWon) then
 		if state.purchasing and not state.isCommodity then
-			local boughtQty = state.lastBoughtQty or 1
-			state.purchaseGen = (state.purchaseGen or 0) + 1
-			state.purchasing = false
-			state.selectedAuction = nil
-			state.itemConfirming = false
-			setStatus(Color("profit", format("Bought %sx!", BreakUpLargeNumbers(boughtQty))))
-			fetchListings(true, true)
-			C_Timer.After(0, function() BuyPane.RefreshNeed(true) end)
+			finishPurchaseSuccess(state.lastBoughtQty or 1)
 		end
 	end
 end)
@@ -949,7 +987,7 @@ function BuyPane.Attach(parent, anchorInset, cbs)
 	end
 end
 
-function BuyPane.Open(itemID, qty, itemKey)
+function BuyPane.Open(itemID, qty, itemKey, initialStatus)
 	if not (root and itemID) then return false end
 	cancelQuote()
 	state.open = true
@@ -962,13 +1000,17 @@ function BuyPane.Open(itemID, qty, itemKey)
 	state.itemConfirming = false
 	local need = (callbacks and callbacks.getNeed) and (callbacks.getNeed(itemID) or 0) or 0
 	state.needQty = need
+	state.initialNeed = need
+	state.boughtThisVisit = 0
 	state.hadNeed = need > 0
+	state.carryStatus = initialStatus
 	local want = (qty and qty > 0) and qty or (need > 0 and need or 1)
 	state.selectedQty = want
 	if ui.itemIcon then ui.itemIcon:SetTexture(itemDisplayIcon(itemID, state.itemKey)) end
 	if ui.itemName then ui.itemName:SetText(itemDisplayName(itemID, state.itemKey)) end
+	if initialStatus then setStatus(initialStatus) end
 	root:Show()
-	fetchListings(true)
+	fetchListings(true, initialStatus ~= nil)
 	return true
 end
 
@@ -980,6 +1022,7 @@ function BuyPane.Close(silent)
 	state.loading = false
 	state.itemConfirming = false
 	state.selectedAuction = nil
+	state.carryStatus = nil
 	Search.Drop(BUY_OWNER)
 	if root then root:Hide() end
 	if wasOpen and not silent and callbacks and callbacks.onClose then

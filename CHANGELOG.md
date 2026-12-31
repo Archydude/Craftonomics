@@ -1,5 +1,8 @@
 # Changelog
 
+## 6.5.6
+- **Shopping tab auto-advances to the next ingredient after buying:** when buying from a Craftonomics shopping list in the embedded **Shopping** tab, finishing an ingredient's needed quantity (commodities or non-commodity items) now automatically opens the next needed auction house ingredient with its quantity pre-filled and highlights it on the left list (showing a green **`Bought <qty>x <item>!`** confirmation). Partial purchases keep you on the current item with the remaining quantity pre-filled; vendor items, bank-covered items, and crafted output rows are skipped automatically; and once the last auction house ingredient is bought, the buy pane closes with a completion summary. Free-text browse searches and **Sniper** stay on the current item.
+
 ## 6.5.5
 - **Stopped forcing Craftonomics' Auction House panels over Blizzard's UI by default:**
   - **Bag right-click selling is now opt-in:** right-clicking an item in your bags at the auction house now leaves Blizzard's Sell tab (or Auctionator's) in charge by default — even when Auctionator isn't installed, and even if you're currently viewing Craftonomics' Shopping, My auctions, Sniper, or Prices mode (which cleanly hides so Blizzard's Sell tab opens with the item). Right-clicking a bag item while already on Craftonomics' Sell tab still selects it there, and you can opt in to opening Craftonomics' Sell tab on bag right-click under **Options → Craftonomics → Auction house → Sell tab**.

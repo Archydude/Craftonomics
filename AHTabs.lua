@@ -822,15 +822,88 @@ local function stopShopSearch(message)
 	drawResults()
 end
 
-local function openInlineBuy(itemID, qty, itemKey)
+local function isBuyableAHItem(itemID, listName)
+	if not itemID then return false, 0 end
+	if ns.Prices and ns.Prices.BuysAtVendor and ns.Prices.BuysAtVendor(itemID) then return false, 0 end
+	local lists = ns.db and ns.db.ownLists or {}
+	local listQty = 0
+	if listName then
+		if not (ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(listName, itemID)) then
+			listQty = (lists[listName] and lists[listName][itemID]) or 0
+		end
+	else
+		for name, items in pairs(lists) do
+			if not (ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(name, itemID)) then
+				listQty = listQty + (items[itemID] or 0)
+			end
+		end
+	end
+	local inBank = (not ns.Model.CRAFTS_FROM_BANK) and select(2, ns.Model.InBags(itemID)) or 0
+	local need = math.max(0, listQty - math.min(inBank, listQty))
+	return need > 0, need
+end
+
+-- Snapshots the current display order of buyable AH ingredients so that after
+-- an item is bought and removed from ownLists, we still know which ingredient
+-- sat immediately after it.
+local function snapshotBuyOrder(source, listName)
+	local order, seen = {}, {}
+	local function add(itemID, itemKey)
+		if not itemID or seen[itemID] then return end
+		seen[itemID] = true
+		order[#order + 1] = { itemID = itemID, itemKey = itemKey }
+	end
+	if source == "results" and shopUI.mode == "list" and shopUI.results then
+		for _, row in ipairs(shopUI.results) do
+			if not row.isOutput then
+				add(row.itemID, row.itemKey)
+			end
+		end
+		return order
+	end
+	local lists = ns.Shopping and ns.Shopping.OwnLists and ns.Shopping.OwnLists() or {}
+	for _, list in ipairs(lists) do
+		if not listName or list.name == listName then
+			for _, item in ipairs(list.items) do
+				local isOutput = ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(list.name, item.itemID) or false
+				if not isOutput then add(item.itemID) end
+			end
+		end
+	end
+	return order
+end
+
+local function clearBuyWalk()
+	shopUI.buySource = nil
+	shopUI.buyListName = nil
+	shopUI.buyOrder = nil
+	shopUI.boughtInWalk = nil
+end
+
+local function openInlineBuy(itemID, qty, itemKey, opts)
 	if not itemID then return end
+	if not (opts and opts.keepWalk) then
+		local source = opts and opts.source or nil
+		if source == "left" or source == "results" then
+			local listName = opts and opts.listName
+			shopUI.buySource = source
+			shopUI.buyListName = listName
+			shopUI.buyOrder = snapshotBuyOrder(source, listName)
+			shopUI.boughtInWalk = {}
+		else
+			clearBuyWalk()
+		end
+	end
 	if ns.BuyPane and ns.BuyPane.Open then
 		if ns.BuyPane.Attach and modeUI.panes.shop and shopUI.rightInset and shopUI.buyCallbacks then
 			ns.BuyPane.Attach(modeUI.panes.shop, shopUI.rightInset, shopUI.buyCallbacks)
 		end
 		stopShopSearch()
 		setResultsShown(false)
-		if ns.BuyPane.Open(itemID, qty, itemKey) then return end
+		if ns.BuyPane.Open(itemID, qty, itemKey, opts and opts.initialStatus or nil) then
+			if shopUI.drawLists then shopUI.drawLists() end
+			return
+		end
 		setResultsShown(true)
 	end
 	if ns.ShoppingList and ns.ShoppingList.BuyItem then
@@ -838,6 +911,55 @@ local function openInlineBuy(itemID, qty, itemKey)
 		returnToShop = true
 		ns.ShoppingList.BuyItem(itemID, qty or 1, itemKey)
 	end
+end
+
+-- Picks the next remaining AH ingredient after `boughtItemID` in the active
+-- shopping list walk (wrapping around to earlier still-needed items), or nil
+-- when every AH ingredient in the list has been bought.
+local function nextShoppingIngredient(boughtItemID)
+	if shopUI.buySource ~= "left" and shopUI.buySource ~= "results" then return nil end
+	local listName = shopUI.buyListName
+	local walked = shopUI.boughtInWalk or {}
+	shopUI.boughtInWalk = walked
+	if boughtItemID then walked[boughtItemID] = true end
+
+	local order = shopUI.buyOrder or {}
+	local curIdx = 0
+	for i, entry in ipairs(order) do
+		if entry.itemID == boughtItemID then
+			curIdx = i
+			break
+		end
+	end
+	local function pickFrom(entry)
+		if not entry or not entry.itemID or walked[entry.itemID] then return nil end
+		local ok, need = isBuyableAHItem(entry.itemID, listName)
+		if ok and need > 0 then
+			return entry.itemID, need, entry.itemKey
+		end
+	end
+	for i = curIdx + 1, #order do
+		local id, need, key = pickFrom(order[i])
+		if id then return id, need, key end
+	end
+	for i = 1, curIdx - 1 do
+		local id, need, key = pickFrom(order[i])
+		if id then return id, need, key end
+	end
+	-- Fallback: pick any newly added AH item in the active list not yet in buyOrder.
+	local lists = ns.Shopping and ns.Shopping.OwnLists and ns.Shopping.OwnLists() or {}
+	for _, list in ipairs(lists) do
+		if not listName or list.name == listName then
+			for _, item in ipairs(list.items) do
+				local isOutput = ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(list.name, item.itemID) or false
+				if not isOutput and not walked[item.itemID] then
+					local ok, need = isBuyableAHItem(item.itemID, listName)
+					if ok and need > 0 then return item.itemID, need end
+				end
+			end
+		end
+	end
+	return nil
 end
 
 local function formatRowName(data)
@@ -1208,9 +1330,9 @@ local function buildShoppingPane(parent)
 					if link and ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(link) end
 				else
 					shopUI.selectedList = d.listName
-					if shopUI.drawLists then shopUI.drawLists() end
 					local want = (d.buyQty and d.buyQty > 0) and d.buyQty or (d.qty or 1)
-					openInlineBuy(d.itemID, want)
+					openInlineBuy(d.itemID, want, nil, { source = "left", listName = d.listName })
+					if shopUI.drawLists then shopUI.drawLists() end
 				end
 			end)
 			row:SetScript("OnEnter", function(self)
@@ -1238,9 +1360,13 @@ local function buildShoppingPane(parent)
 		end
 		row.data = data
 		local header = data.header == true
+		local activeBuyID = buyPaneOpen() and ns.BuyPane and ns.BuyPane.CurrentItemID and ns.BuyPane.CurrentItemID() or nil
+		local isSelectedRow = (header and shopUI.selectedList == data.name)
+			or (not header and activeBuyID ~= nil and activeBuyID == data.itemID
+				and (not shopUI.selectedList or shopUI.selectedList == data.listName))
 		row.headerBg:SetShown(header)
-		row.selBg:SetShown(header and shopUI.selectedList == data.name)
-		row.stripe:SetShown(not header and data.stripe == true)
+		row.selBg:SetShown(isSelectedRow)
+		row.stripe:SetShown(not header and not isSelectedRow and data.stripe == true)
 		row.clear:SetShown(header)
 		row.scan:SetShown(header)
 		row.tag:SetShown(not header)
@@ -1403,7 +1529,10 @@ local function buildShoppingPane(parent)
 					if link and ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(link) end
 					return
 				end
-				openInlineBuy(d.itemID, (d.need and d.need > 0) and d.need or 1, d.itemKey)
+				local buyOpts = shopUI.mode == "list"
+					and { source = "results", listName = shopUI.selectedList }
+					or { source = "browse" }
+				openInlineBuy(d.itemID, (d.need and d.need > 0) and d.need or 1, d.itemKey, buyOpts)
 			end)
 			row:SetScript("OnEnter", function(self)
 				local d = self.data
@@ -1482,11 +1611,55 @@ local function buildShoppingPane(parent)
 	shopUI.resultBox, shopUI.resultEmpty, shopUI.status = resultBox, resultEmpty, status
 	shopUI.buyCallbacks = {
 		onClose = function()
+			clearBuyWalk()
 			setResultsShown(true)
 			syncResultNeeds()
 			drawResults()
+			if shopUI.drawLists then shopUI.drawLists() end
 		end,
 		getNeed = needForItem,
+		onItemBought = function(boughtItemID, boughtQty, boughtName)
+			if shopUI.buySource ~= "left" and shopUI.buySource ~= "results" then return false end
+			syncResultNeeds()
+			local nextID, nextNeed, nextKey = nextShoppingIngredient(boughtItemID)
+			local boughtLabel = boughtName and (BreakUpLargeNumbers(boughtQty or 1) .. "x " .. boughtName)
+				or (BreakUpLargeNumbers(boughtQty or 1) .. "x")
+			if nextID then
+				openInlineBuy(nextID, nextNeed, nextKey, {
+					keepWalk = true,
+					initialStatus = Color("profit", format("Bought %s!", boughtLabel)),
+				})
+				return true
+			end
+			-- All AH ingredients in this shopping list walk have been bought.
+			local listName = shopUI.buyListName
+			local walked = shopUI.boughtInWalk or {}
+			local remainingNonAH = false
+			local lists = ns.db and ns.db.ownLists or {}
+			local function hasUnwalkedNonOutput(name, items)
+				for id in pairs(items or {}) do
+					local isOutput = ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(name, id) or false
+					if not isOutput and not walked[id] then return true end
+				end
+				return false
+			end
+			if listName then
+				remainingNonAH = hasUnwalkedNonOutput(listName, lists[listName])
+				if not lists[listName] then shopUI.selectedList = nil end
+			else
+				for name, items in pairs(lists) do
+					if hasUnwalkedNonOutput(name, items) then remainingNonAH = true; break end
+				end
+			end
+			closeInlineBuy(true)
+			clearBuyWalk()
+			syncResultNeeds()
+			shopUI.statusMessage = Color("profit", format("Bought %s — %s", boughtLabel,
+				remainingNonAH and "all auction house items bought!" or "shopping list complete!"))
+			drawResults()
+			if shopUI.drawLists then shopUI.drawLists() end
+			return true
+		end,
 	}
 	if ns.BuyPane and ns.BuyPane.Attach then
 		ns.BuyPane.Attach(parent, rightInset, shopUI.buyCallbacks)
@@ -1660,6 +1833,7 @@ leaveCurrentMode = function()
 	modeUI.shown = nil
 	if prev == "shop" then
 		closeInlineBuy(true)
+		clearBuyWalk()
 		stopShopSearch()
 	elseif prev == "sniper" then
 		if ns.Sniper and ns.Sniper.Stop then ns.Sniper.Stop() end
@@ -1955,6 +2129,7 @@ events:SetScript("OnEvent", function(_, event)
 	if event == "AUCTION_HOUSE_CLOSED" then
 		wipe(pausedSellEvents)
 		closeInlineBuy(true)
+		clearBuyWalk()
 		stopShopSearch()
 		shopUI.results = {}
 		shopUI.selectedList = nil
