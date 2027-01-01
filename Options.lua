@@ -562,15 +562,16 @@ function Options.Create()
 			"TSM, then Auctionator, then Craftonomics' scan).")
 	end
 	header("Auction house tab")
-	checkbox("auctionWindow", "Open automatically at the auction house",
-		"When you open the auction house with items on Craftonomics' shopping list, jumps straight to the " ..
-		"Craftonomics side tab in Shopping mode.\n\n" ..
-		"Craftonomics adds a Craftonomics logo side tab on Blizzard's auction house window with Shopping, Sell, " ..
-		"My auctions, Sniper, and Prices modes across the top.\n\n" ..
-		"Away from the auction house (and at vendors or banks), /crafto shop still opens the standalone Shopping " ..
-		"list window.\n\n" ..
-		"Off: the Craftonomics side tab still sits on the auction house window; click it or use " ..
-		"/crafto shop, sell, auctions, sniper, or prices to open a mode.")
+	dropdown("ahOpenTab", "Open auction house on", ns.AH_OPEN_CHOICES,
+		"Which tab opens automatically when you talk to an auctioneer.\n\n" ..
+		"Blizzard (default): opens on Blizzard's normal auction house window; click the Craftonomics side tab " ..
+		"whenever you want to switch.\n\n" ..
+		"Craftonomics — Last used tab: opens straight into Craftonomics on whichever mode you used last " ..
+		"(Shopping, Sell, My auctions, Sniper, or Prices).\n\n" ..
+		"Craftonomics — Shopping / Sell / My auctions / Sniper / Prices: always opens straight into that Craftonomics mode.\n\n" ..
+		"Craftonomics — Shopping (only when list has items): jumps straight to Craftonomics' Shopping mode only " ..
+		"when you have items on Craftonomics' shopping list.\n\n" ..
+		"Away from the auction house (and at vendors or banks), /crafto shop still opens the standalone Shopping list window.")
 	dropdown("sellDefault", "Default posting time", ns.SELL_DEFAULT_CHOICES,
 		"How long an auction lasts when you pick an item on the Sell tab. You can still change it there for " ..
 		"the item you're posting.\n\n" ..

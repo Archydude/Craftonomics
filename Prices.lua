@@ -52,7 +52,7 @@ end
 -- Short-TTL caches for expensive TSM API calls (`GetCustomPriceValue` and
 -- `ToItemString`), wiped whenever prices may have changed or after 5 seconds.
 local TSM_CACHE_TTL = 5
-local TSM_CACHE_MAX = 4000
+local TSM_CACHE_MAX = 40000
 local tsmCache, tsmCacheCount, tsmCacheAt, tsmCacheFn = {}, 0, 0, nil
 local tsmStringCache, tsmStringCount, tsmStringFn = {}, 0, nil
 

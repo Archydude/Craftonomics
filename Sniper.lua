@@ -15,6 +15,9 @@ local C = {
 	OWNER = "sniper",
 	REPEAT_DELAY = 5,
 	MAX_DEALS = 500,
+	FRAME_BUDGET = 4,          -- max ms per frame while processing browse pages or refiltering
+	SCAN_DRAW_INTERVAL = 0.75, -- throttle full table sort/redraw while a scan is running
+	METRICS_TTL = 300,         -- cache MarketValue & SaleRate per itemID across refilters/passes (5 min)
 	INSET_PAD = 4,
 	SCROLLBAR_ROOM = 22,
 	HEADER_HEIGHT = 22,
@@ -37,7 +40,28 @@ local C = {
 		{ key = "enhancement", label = "Enhancements", classes = { "ItemEnhancement" } },
 		{ key = "gem", label = "Gems", classes = { "Gem" } },
 		{ key = "gear", label = "Weapons & Armor", classes = { "Weapon", "Armor" } },
+		{ key = "armor", label = "Armor", classes = { "Armor" } },
+		{ key = "weapon", label = "Weapons", classes = { "Weapon" } },
 		{ key = "container", label = "Containers", classes = { "Container" } },
+	},
+	MAX_BUYOUTS = ns.QUALITY_CRAFTING and {
+		{ value = 0, label = "Any buyout" },
+		{ value = 1000000, label = "Up to 100g" },
+		{ value = 5000000, label = "Up to 500g" },
+		{ value = 10000000, label = "Up to 1,000g" },
+		{ value = 50000000, label = "Up to 5,000g" },
+		{ value = 100000000, label = "Up to 10,000g" },
+		{ value = 250000000, label = "Up to 25,000g" },
+		{ value = 500000000, label = "Up to 50,000g" },
+	} or {
+		{ value = 0, label = "Any buyout" },
+		{ value = 10000, label = "Up to 1g" },
+		{ value = 50000, label = "Up to 5g" },
+		{ value = 100000, label = "Up to 10g" },
+		{ value = 250000, label = "Up to 25g" },
+		{ value = 500000, label = "Up to 50g" },
+		{ value = 1000000, label = "Up to 100g" },
+		{ value = 5000000, label = "Up to 500g" },
 	},
 	QUALITIES = {
 		{ value = 0, label = "Any quality" },
@@ -72,11 +96,17 @@ local state = {
 	scanning = false,
 	waitingNext = false,
 	gen = 0,
+	refilterGen = 0,
+	refiltering = false,
 	pass = 0,
 	pages = 0,
 	scannedItems = 0,
 	rawMap = {},
 	lastRaw = {},
+	metricsCache = {},
+	metricsCacheAt = 0,
+	lastScanDraw = 0,
+	dealCount = 0,
 	dealsByKey = {},
 	deals = {},
 	passSeen = {},
@@ -131,6 +161,10 @@ local function currentConfig()
 		continuous = db.sniperContinuous == true,
 		sound = db.sniperSound ~= false,
 		skipGear = db.sniperSkipGear == true,
+		transmog = db.sniperTransmog or "all",
+		usableOnly = db.sniperUsableOnly == true,
+		maxBuyout = math.max(0, math.floor((tonumber(db.sniperMaxBuyout) or 0) + 0.5)),
+		collectorMode = db.sniperCollectorMode == true,
 	}
 end
 
@@ -151,19 +185,28 @@ local function browsePriceSorts()
 	return sorts
 end
 
-local function buildBrowseQuery(cfg, skipCurrentExp, skipQuality)
+local function buildBrowseQuery(cfg, skipCurrentExp, skipQuality, skipTransmog)
 	cfg = cfg or currentConfig()
 	local filters = {}
 	local ahFilter = Enum and Enum.AuctionHouseFilter
 	local wantCurrentExp = cfg.currentExp and not skipCurrentExp and ahFilter and ahFilter.CurrentExpansionOnly ~= nil
+	local wantUncollected = cfg.transmog == "uncollected" and not skipTransmog
+		and ahFilter and ahFilter.UncollectedOnly ~= nil
+	local wantUsable = cfg.usableOnly and not skipTransmog and ahFilter and ahFilter.UsableOnly ~= nil
 	-- In WoW's C_AuctionHouse.SendBrowseQuery, passing any non-empty `filters`
 	-- array without quality flags results in 0 matching qualities (0 items).
 	-- Always include quality filters from minQuality..ArtifactQuality whenever
 	-- `filters` is non-empty.
 	local wantQuality = not skipQuality and ahFilter and ahFilter.CommonQuality ~= nil
-		and (wantCurrentExp or cfg.minQuality > 0)
+		and (wantCurrentExp or wantUncollected or wantUsable or cfg.minQuality > 0)
 	if wantCurrentExp then
 		filters[#filters + 1] = ahFilter.CurrentExpansionOnly
+	end
+	if wantUncollected then
+		filters[#filters + 1] = ahFilter.UncollectedOnly
+	end
+	if wantUsable then
+		filters[#filters + 1] = ahFilter.UsableOnly
 	end
 	if wantQuality then
 		local startQ = math.max(0, math.min(6, cfg.minQuality or 0))
@@ -213,7 +256,7 @@ local function cachedItemName(itemID)
 	return (name and name ~= "") and name or nil
 end
 
-local function resolveDealInfo(deal)
+local function resolveDealInfo(deal, requestLoad)
 	if not deal then return false end
 	local info = deal.itemKey and C_AuctionHouse and C_AuctionHouse.GetItemKeyInfo
 		and C_AuctionHouse.GetItemKeyInfo(deal.itemKey)
@@ -232,7 +275,8 @@ local function resolveDealInfo(deal)
 			deal.unnamed = false
 		else
 			deal.unnamed = true
-			if C_Item and C_Item.RequestLoadItemDataByID then
+			if requestLoad and not deal.loadRequested and C_Item and C_Item.RequestLoadItemDataByID then
+				deal.loadRequested = true
 				C_Item.RequestLoadItemDataByID(deal.itemID)
 			end
 		end
@@ -244,6 +288,48 @@ local function resolveDealInfo(deal)
 		deal.icon = C_Item.GetItemIconByID(deal.itemID)
 	end
 	return not deal.unnamed
+end
+
+local function getCachedMarket(itemID, link)
+	local now = GetTime and GetTime() or 0
+	if state.metricsCacheAt == 0 or (now - state.metricsCacheAt) >= C.METRICS_TTL then
+		wipe(state.metricsCache)
+		state.metricsCacheAt = now
+	end
+	local entry = state.metricsCache[itemID]
+	if entry and entry.marketChecked then
+		return entry.market, entry.mktSource
+	end
+	local market, mktSource
+	if ns.Prices and ns.Prices.MarketValue then
+		market, mktSource = ns.Prices.MarketValue(link, itemID)
+	end
+	if not entry then
+		entry = {}
+		state.metricsCache[itemID] = entry
+	end
+	entry.marketChecked = true
+	entry.market = market or nil
+	entry.mktSource = mktSource
+	return entry.market, entry.mktSource
+end
+
+local function getCachedSaleRate(itemID, link)
+	local entry = state.metricsCache[itemID]
+	if entry and entry.rateChecked then
+		return entry.saleRate
+	end
+	local rate
+	if ns.Prices and ns.Prices.SaleRate then
+		rate = ns.Prices.SaleRate(link, itemID)
+	end
+	if not entry then
+		entry = {}
+		state.metricsCache[itemID] = entry
+	end
+	entry.rateChecked = true
+	entry.saleRate = rate or nil
+	return entry.saleRate
 end
 
 -- Pure evaluation of one AH browse result against active Sniper thresholds.
@@ -261,69 +347,86 @@ function Sniper.EvaluateResult(res, cfg)
 	if not rowKey or state.ignored[rowKey] then return nil end
 
 	cfg = cfg or currentConfig()
+	local itemID = key.itemID
 	local itemLevel = key.itemLevel or 0
 	if cfg.skipGear and itemLevel > 0 then return nil end
+	if cfg.maxBuyout > 0 and price > cfg.maxBuyout then return nil end
+
+	-- Fast quality pre-check before touching TSM or Transmog APIs.
+	local quality = C_Item and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(itemID) or nil
+	if cfg.minQuality > 0 and quality ~= nil and quality < cfg.minQuality then
+		return nil
+	end
 
 	-- When server-side CurrentExpansionOnly fell back to a full scan, filter
 	-- cached items to the current expansion client-side.
 	if state.clientExpFilter and cfg.currentExp and C_Item and C_Item.GetItemInfo then
 		local curExp = _G.LE_EXPANSION_LEVEL_CURRENT or (_G.GetExpansionLevel and _G.GetExpansionLevel())
 		if curExp ~= nil then
-			local expacID = select(15, C_Item.GetItemInfo(key.itemID))
+			local expacID = select(15, C_Item.GetItemInfo(itemID))
 			if expacID ~= nil and expacID ~= curExp then return nil end
 		end
 	end
 
-	if not (ns.Prices and ns.Prices.MarketValue) then return nil end
-	local link = "item:" .. key.itemID
-	local market, mktSource = ns.Prices.MarketValue(link, key.itemID)
-	if not (market and market > 0) then return nil end
+	local tmog = ns.Transmog
+	local tmogStatus
+	if cfg.transmog and cfg.transmog ~= "all" and tmog and tmog.MatchesFilter then
+		if not tmog.MatchesFilter(cfg.transmog, itemID, key) then return nil end
+		tmogStatus = tmog.Status and tmog.Status(itemID, key) or nil
+	end
+	if cfg.usableOnly and tmog and tmog.IsUsable then
+		if not tmog.IsUsable(itemID) then return nil end
+	end
 
-	local vsMkt = math.floor((price - market) * 100 / market + 0.5)
-	if vsMkt > cfg.maxVsMarket then return nil end
-
+	local link = "item:" .. itemID
+	local market, mktSource = getCachedMarket(itemID, link)
+	local vsMkt, pctOfMkt, profit
 	local cut = cutRate()
-	local netMarket = math.floor(market * (1 - cut) + 0.5)
-	local profit = netMarket - price
-	if profit < cfg.minProfitCopper then return nil end
+	if market and market > 0 then
+		vsMkt = math.floor((price - market) * 100 / market + 0.5)
+		pctOfMkt = math.max(0, 100 + vsMkt)
+		local netMarket = math.floor(market * (1 - cut) + 0.5)
+		profit = netMarket - price
+	end
+	if not cfg.collectorMode then
+		if not (market and market > 0) then return nil end
+		if vsMkt > cfg.maxVsMarket then return nil end
+		if profit < cfg.minProfitCopper then return nil end
+	end
 
-	local hasRates = ns.Prices.HasSaleRate and ns.Prices.HasSaleRate() or false
+	local hasRates = ns.Prices and ns.Prices.HasSaleRate and ns.Prices.HasSaleRate() or false
 	local saleRate
 	if hasRates and ns.Prices.SaleRate then
-		saleRate = ns.Prices.SaleRate(link, key.itemID)
+		saleRate = getCachedSaleRate(itemID, link)
 		if cfg.minSaleRate > 0 and (not saleRate or saleRate < cfg.minSaleRate) then
 			return nil
 		end
 	end
 
 	-- Only resolve item metadata after cheap numeric filters pass.
+	-- Never call RequestLoadItemDataByID here during bulk scanning (it floods
+	-- GET_ITEM_INFO_RECEIVED for all addons); visible rows request it lazily.
 	local info = C_AuctionHouse and C_AuctionHouse.GetItemKeyInfo and C_AuctionHouse.GetItemKeyInfo(key)
-	local quality = info and info.quality
-	if quality == nil and C_Item and C_Item.GetItemQualityByID then
-		quality = C_Item.GetItemQualityByID(key.itemID)
-	end
+	if info and info.quality ~= nil then quality = info.quality end
 	if cfg.minQuality > 0 and quality ~= nil and quality < cfg.minQuality then
 		return nil
 	end
 
-	local name = (info and info.itemName and info.itemName ~= "") and info.itemName or cachedItemName(key.itemID)
+	local name = (info and info.itemName and info.itemName ~= "") and info.itemName or cachedItemName(itemID)
 	local unnamed = not (name and name ~= "")
-	if unnamed and C_Item and C_Item.RequestLoadItemDataByID then
-		C_Item.RequestLoadItemDataByID(key.itemID)
-	end
 	local icon = (info and info.iconFileID)
-		or (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(key.itemID))
+		or (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(itemID))
 
 	return {
 		rowKey = rowKey,
-		itemID = key.itemID,
+		itemID = itemID,
 		itemKey = key,
 		itemLevel = itemLevel,
 		price = price,
 		market = market,
 		mktSource = mktSource,
 		vsMkt = vsMkt,
-		pctOfMkt = math.max(0, 100 + vsMkt),
+		pctOfMkt = pctOfMkt,
 		profit = profit,
 		cut = cut,
 		saleRate = saleRate,
@@ -332,6 +435,8 @@ function Sniper.EvaluateResult(res, cfg)
 		unnamed = unnamed,
 		quality = quality,
 		icon = icon,
+		tmogStatus = tmogStatus,
+		tmogChecked = tmogStatus ~= nil,
 	}
 end
 
@@ -366,6 +471,10 @@ local function formatDealName(deal)
 	else
 		colored = (ns.Format and ns.Format.RarityColored) and ns.Format.RarityColored(deal.itemID, name) or name
 	end
+	local cfg = currentConfig()
+	local badge = deal.tmogStatus and ns.Transmog and ns.Transmog.Badge
+		and ns.Transmog.Badge(deal.tmogStatus, cfg.transmog == "source") or ""
+	if badge ~= "" then colored = badge .. " " .. colored end
 	if deal.itemLevel and deal.itemLevel > 0 then
 		return colored .. " " .. Color("muted", format("(%d)", deal.itemLevel))
 	end
@@ -391,12 +500,16 @@ local function rebuildSortedDeals()
 				if asc then return a.price < b.price else return a.price > b.price end
 			end
 		elseif col == "market" then
-			if a.market ~= b.market then
-				if asc then return a.market < b.market else return a.market > b.market end
+			local ma = a.market or (asc and math.huge or -1)
+			local mb = b.market or (asc and math.huge or -1)
+			if ma ~= mb then
+				if asc then return ma < mb else return ma > mb end
 			end
 		elseif col == "profit" then
-			if a.profit ~= b.profit then
-				if asc then return a.profit < b.profit else return a.profit > b.profit end
+			local pa = a.profit or (asc and math.huge or -math.huge)
+			local pb = b.profit or (asc and math.huge or -math.huge)
+			if pa ~= pb then
+				if asc then return pa < pb else return pa > pb end
 			end
 		elseif col == "rate" then
 			local ra = a.saleRate or (asc and math.huge or -1)
@@ -409,11 +522,15 @@ local function rebuildSortedDeals()
 				if asc then return a.available < b.available else return a.available > b.available end
 			end
 		else
-			if a.vsMkt ~= b.vsMkt then
-				if asc then return a.vsMkt < b.vsMkt else return a.vsMkt > b.vsMkt end
+			local va = a.vsMkt or (asc and math.huge or -math.huge)
+			local vb = b.vsMkt or (asc and math.huge or -math.huge)
+			if va ~= vb then
+				if asc then return va < vb else return va > vb end
 			end
 		end
-		if a.profit ~= b.profit then return a.profit > b.profit end
+		local pa, pb = a.profit or -math.huge, b.profit or -math.huge
+		if pa ~= pb then return pa > pb end
+		if a.price ~= b.price then return a.price < b.price end
 		return a.itemID < b.itemID
 	end)
 	if #rows > C.MAX_DEALS then
@@ -468,19 +585,22 @@ local function drawHeaders()
 end
 
 local function defaultEmptyText()
-	if not (ns.Prices and ns.Prices.HasTrend and ns.Prices.HasTrend()) then
+	local cfg = currentConfig()
+	if not cfg.collectorMode and not (ns.Prices and ns.Prices.HasTrend and ns.Prices.HasTrend()) then
 		return Color("muted",
 			"Sniper compares live auction prices against Market Value.\n\n"
-			.. "No Market Value data yet — install TSM, or run price scans over at least 2 days on the Prices tab.")
+			.. "No Market Value data yet — install TSM, run price scans on the Prices tab, or enable Collector mode in Filter.")
 	end
-	local cfg = currentConfig()
 	if state.pass > 0 then
+		if cfg.collectorMode then
+			return Color("muted", "No items found matching your active transmog and buyout filters.")
+		end
 		return Color("muted", format("No deals found matching vs Mkt <= %d%% and profit >= %s.",
 			cfg.maxVsMarket, exact(cfg.minProfitCopper)))
 	end
 	return Color("muted",
-		"Click Snipe to scan the auction house for items listed well below Market Value.\n\n"
-		.. "Click any deal to open the inline Buy pane, or right-click to ignore it for this session.")
+		"Click Snipe to scan the auction house for deals or uncollected transmog.\n\n"
+		.. "Click to buy  ·  Ctrl-click to preview on your character  ·  Right-click to ignore.")
 end
 
 local function drawDeals()
@@ -505,7 +625,7 @@ local function drawDeals()
 			ui.statusText:SetText(state.statusMessage)
 		elseif #rows > 0 then
 			ui.statusText:SetText(format("%d deal%s  ·  %s",
-				#rows, #rows == 1 and "" or "s", Color("muted", "Click to buy  ·  Right-click to ignore")))
+				#rows, #rows == 1 and "" or "s", Color("muted", "Click: buy  ·  Ctrl-click: preview  ·  Right-click: ignore")))
 		else
 			ui.statusText:SetText("")
 		end
@@ -524,8 +644,10 @@ end
 
 local function stopLoop(message)
 	state.gen = state.gen + 1
+	state.refilterGen = state.refilterGen + 1
 	state.scanning = false
 	state.waitingNext = false
+	state.refiltering = false
 	Search.Drop(C.OWNER)
 	if message ~= nil then state.statusMessage = message end
 	drawDeals()
@@ -543,19 +665,83 @@ function Sniper.Deals()
 	return state.deals
 end
 
+local function setDeal(rowKey, deal)
+	local had = state.dealsByKey[rowKey] ~= nil
+	if deal then
+		if not had then state.dealCount = state.dealCount + 1 end
+		state.dealsByKey[rowKey] = deal
+	elseif had then
+		state.dealCount = math.max(0, state.dealCount - 1)
+		state.dealsByKey[rowKey] = nil
+	end
+end
+
+local function drawDealsThrottled()
+	if ui.statusText and state.statusMessage then
+		ui.statusText:SetText(state.statusMessage)
+	end
+	local now = GetTime and GetTime() or 0
+	if (now - (state.lastScanDraw or 0)) >= C.SCAN_DRAW_INTERVAL then
+		state.lastScanDraw = now
+		drawDeals()
+	end
+end
+
 -- Re-evaluates all items from the most recent scan pass with current filters.
+-- Time-sliced to C.FRAME_BUDGET ms/frame in live WoW so filtering 30,000+ items
+-- never stalls a frame; runs synchronously in headless unit tests.
 function Sniper.Refilter()
+	state.refilterGen = state.refilterGen + 1
+	local rgen = state.refilterGen
 	local cfg = currentConfig()
 	wipe(state.dealsByKey)
+	state.dealCount = 0
 	state.hasUnnamed = false
+
+	local work = {}
 	for rowKey, res in pairs(state.lastRaw) do
-		local deal = Sniper.EvaluateResult(res, cfg)
-		if deal then
-			state.dealsByKey[rowKey] = deal
-			if deal.unnamed then state.hasUnnamed = true end
-		end
+		work[#work + 1] = { rowKey, res }
 	end
-	drawDeals()
+	local total = #work
+	if total == 0 then
+		state.refiltering = false
+		drawDeals()
+		return
+	end
+
+	local idx = 1
+	local profiler = _G.debugprofilestop
+	state.refiltering = true
+
+	local function step()
+		if state.refilterGen ~= rgen then return end
+		local deadline = profiler and (profiler() + C.FRAME_BUDGET) or nil
+		while idx <= total do
+			local pair = work[idx]
+			idx = idx + 1
+			local deal = Sniper.EvaluateResult(pair[2], cfg)
+			if deal then
+				setDeal(pair[1], deal)
+				if deal.unnamed then state.hasUnnamed = true end
+			end
+			if deadline and (idx % 32 == 0) and profiler() >= deadline then
+				if ui.statusText then
+					ui.statusText:SetText(Color("simulated", format("Filtering %s / %s items...",
+						BreakUpLargeNumbers(idx - 1), BreakUpLargeNumbers(total))))
+				end
+				C_Timer.After(0, step)
+				return
+			end
+		end
+		state.refiltering = false
+		if state.pass > 0 and not state.scanning and not state.waitingNext then
+			state.statusMessage = format("Scan done (%s items · %d deal%s).",
+				BreakUpLargeNumbers(total), state.dealCount, state.dealCount == 1 and "" or "s")
+		end
+		drawDeals()
+	end
+
+	step()
 end
 
 local function playDealSound()
@@ -581,7 +767,7 @@ local function finishPass(gen, problem)
 		-- Remove deals from earlier passes that disappeared from the AH.
 		for rowKey in pairs(state.dealsByKey) do
 			if not state.passSeen[rowKey] then
-				state.dealsByKey[rowKey] = nil
+				setDeal(rowKey, nil)
 			end
 		end
 		local dealCount = 0
@@ -590,6 +776,7 @@ local function finishPass(gen, problem)
 			state.prevPassDeals[rowKey] = true
 			dealCount = dealCount + 1
 		end
+		state.dealCount = dealCount
 		if state.passFoundNew and dealCount > 0 then
 			playDealSound()
 		end
@@ -619,28 +806,49 @@ local function finishPass(gen, problem)
 	drawDeals()
 end
 
-local function processSlice(results, fromIndex, cfg)
-	if type(results) ~= "table" then return end
-	for i = fromIndex or 1, #results do
-		local res = results[i]
-		local key = res and res.itemKey
-		local rowKey = makeRowKey(key)
-		if rowKey then
-			state.scannedItems = state.scannedItems + 1
-			state.rawMap[rowKey] = res
-			local deal = Sniper.EvaluateResult(res, cfg)
-			if deal then
-				state.passSeen[rowKey] = true
-				if not state.prevPassDeals[rowKey] and not state.dealsByKey[rowKey] then
-					state.passFoundNew = true
+-- Processes one AH browse page across 4ms frame slices so large 500-item pages
+-- never cause >50ms frame spikes; runs synchronously when debugprofilestop is nil.
+local function processSliceAsync(results, fromIndex, cfg, gen, onDone)
+	if type(results) ~= "table" then
+		if onDone then onDone() end
+		return
+	end
+	local i = fromIndex or 1
+	local n = #results
+	local profiler = _G.debugprofilestop
+
+	local function step()
+		if state.gen ~= gen then return end
+		local deadline = profiler and (profiler() + C.FRAME_BUDGET) or nil
+		while i <= n do
+			local res = results[i]
+			i = i + 1
+			local key = res and res.itemKey
+			local rowKey = makeRowKey(key)
+			if rowKey then
+				state.scannedItems = state.scannedItems + 1
+				state.rawMap[rowKey] = res
+				local deal = Sniper.EvaluateResult(res, cfg)
+				if deal then
+					state.passSeen[rowKey] = true
+					if not state.prevPassDeals[rowKey] and not state.dealsByKey[rowKey] then
+						state.passFoundNew = true
+					end
+					setDeal(rowKey, deal)
+					if deal.unnamed then state.hasUnnamed = true end
+				else
+					setDeal(rowKey, nil)
 				end
-				state.dealsByKey[rowKey] = deal
-				if deal.unnamed then state.hasUnnamed = true end
-			else
-				state.dealsByKey[rowKey] = nil
+			end
+			if deadline and (i % 24 == 0) and profiler() >= deadline then
+				C_Timer.After(0, step)
+				return
 			end
 		end
+		if onDone then onDone() end
 	end
+
+	step()
 end
 
 local requestNextPage
@@ -659,22 +867,24 @@ requestNextPage = function(gen, cfg, seenCount)
 			return finishPass(gen, "The auction house stopped answering.")
 		end
 		state.pages = state.pages + 1
+		local slice, startAt = nil, 1
 		if type(added) == "table" and #added > 0 then
-			processSlice(added, 1, cfg)
+			slice, startAt = added, 1
 			seenCount = seenCount + #added
 		elseif C_AuctionHouse and C_AuctionHouse.GetBrowseResults then
 			local all = C_AuctionHouse.GetBrowseResults()
 			if type(all) == "table" and #all > seenCount then
-				processSlice(all, seenCount + 1, cfg)
+				slice, startAt = all, seenCount + 1
 				seenCount = #all
 			end
 		end
-		local dealCount = 0
-		for _ in pairs(state.dealsByKey) do dealCount = dealCount + 1 end
-		state.statusMessage = Color("simulated", format("Scanning page %d (%s items · %d deal%s)...",
-			state.pages, BreakUpLargeNumbers(state.scannedItems), dealCount, dealCount == 1 and "" or "s"))
-		drawDeals()
-		requestNextPage(gen, cfg, seenCount)
+		processSliceAsync(slice, startAt, cfg, gen, function()
+			if state.gen ~= gen then return end
+			state.statusMessage = Color("simulated", format("Scanning page %d (%s items · %d deal%s)...",
+				state.pages, BreakUpLargeNumbers(state.scannedItems), state.dealCount, state.dealCount == 1 and "" or "s"))
+			drawDealsThrottled()
+			requestNextPage(gen, cfg, seenCount)
+		end)
 	end)
 end
 
@@ -682,30 +892,33 @@ local function runBrowsePass(gen, cfg, fallbackStep)
 	if state.gen ~= gen then return end
 	local skipCurrentExp = fallbackStep >= 1
 	local skipQuality = fallbackStep >= 2
+	local skipTransmog = fallbackStep >= 3
 	state.clientExpFilter = skipCurrentExp and cfg.currentExp == true
-	Search.BrowseFiltered(C.OWNER, buildBrowseQuery(cfg, skipCurrentExp, skipQuality), function(results)
+	Search.BrowseFiltered(C.OWNER, buildBrowseQuery(cfg, skipCurrentExp, skipQuality, skipTransmog), function(results)
 		if state.gen ~= gen then return end
 		if type(results) ~= "table" then
 			return finishPass(gen, "Couldn't query the auction house.")
 		end
 		local full = C_AuctionHouse and C_AuctionHouse.HasFullBrowseResults and C_AuctionHouse.HasFullBrowseResults()
 		-- Fallback if Blizzard's server returns 0 items for server-side
-		-- CurrentExpansionOnly / quality filter flags with an empty searchString.
+		-- CurrentExpansionOnly / quality / transmog filter flags with an empty searchString.
 		if #results == 0 and full then
 			if fallbackStep == 0 and cfg.currentExp then
 				return runBrowsePass(gen, cfg, 1)
 			elseif fallbackStep < 2 and (cfg.currentExp or cfg.minQuality > 0) then
 				return runBrowsePass(gen, cfg, 2)
+			elseif fallbackStep < 3 and (cfg.transmog == "uncollected" or cfg.usableOnly) then
+				return runBrowsePass(gen, cfg, 3)
 			end
 		end
 		state.pages = 1
-		processSlice(results, 1, cfg)
-		local dealCount = 0
-		for _ in pairs(state.dealsByKey) do dealCount = dealCount + 1 end
-		state.statusMessage = Color("simulated", format("Scanning page 1 (%s items · %d deal%s)...",
-			BreakUpLargeNumbers(state.scannedItems), dealCount, dealCount == 1 and "" or "s"))
-		drawDeals()
-		requestNextPage(gen, cfg, #results)
+		processSliceAsync(results, 1, cfg, gen, function()
+			if state.gen ~= gen then return end
+			state.statusMessage = Color("simulated", format("Scanning page 1 (%s items · %d deal%s)...",
+				BreakUpLargeNumbers(state.scannedItems), state.dealCount, state.dealCount == 1 and "" or "s"))
+			drawDealsThrottled()
+			requestNextPage(gen, cfg, #results)
+		end)
 	end)
 end
 
@@ -722,6 +935,7 @@ startPass = function(gen)
 	state.waitingNext = false
 	state.pages = 0
 	state.scannedItems = 0
+	state.lastScanDraw = GetTime and GetTime() or 0
 	state.passFoundNew = false
 	state.clientExpFilter = false
 	wipe(state.rawMap)
@@ -747,7 +961,7 @@ function Sniper.IgnoreItem(rowKey)
 	if not rowKey or state.ignored[rowKey] then return end
 	state.ignored[rowKey] = true
 	state.ignoredCount = state.ignoredCount + 1
-	state.dealsByKey[rowKey] = nil
+	setDeal(rowKey, nil)
 	drawDeals()
 end
 
@@ -758,11 +972,16 @@ function Sniper.ClearIgnored()
 end
 
 function Sniper.ClearResults()
+	state.refilterGen = state.refilterGen + 1
+	state.refiltering = false
 	wipe(state.dealsByKey)
+	state.dealCount = 0
 	wipe(state.deals)
 	wipe(state.lastRaw)
 	wipe(state.rawMap)
 	wipe(state.prevPassDeals)
+	wipe(state.metricsCache)
+	state.metricsCacheAt = 0
 	state.pass = 0
 	state.statusMessage = nil
 	drawDeals()
@@ -783,7 +1002,7 @@ local function updateDealFromLiveListings(itemID, itemKey, rows)
 		totalAvail = totalAvail + (r.qty or 0)
 	end
 	if not (bestPrice and totalAvail > 0) then
-		state.dealsByKey[rowKey] = nil
+		setDeal(rowKey, nil)
 		state.lastRaw[rowKey] = nil
 		drawDeals()
 		return
@@ -796,7 +1015,7 @@ local function updateDealFromLiveListings(itemID, itemKey, rows)
 	}
 	state.lastRaw[rowKey] = updatedRes
 	local deal = Sniper.EvaluateResult(updatedRes, currentConfig())
-	state.dealsByKey[rowKey] = deal
+	setDeal(rowKey, deal)
 	drawDeals()
 end
 
@@ -849,6 +1068,10 @@ local function filtersAreDefault()
 		and cfg.sound == true
 		and cfg.skipGear == false
 		and cfg.currentExp == defaultExp
+		and cfg.transmog == "all"
+		and cfg.usableOnly == false
+		and cfg.maxBuyout == 0
+		and cfg.collectorMode == false
 		and state.ignoredCount == 0
 end
 
@@ -860,6 +1083,10 @@ local function resetFilterMenu()
 	ns.db.sniperSound = true
 	ns.db.sniperSkipGear = false
 	ns.db.sniperCurrentExp = ns.QUALITY_CRAFTING == true
+	ns.db.sniperTransmog = "all"
+	ns.db.sniperUsableOnly = false
+	ns.db.sniperMaxBuyout = 0
+	ns.db.sniperCollectorMode = false
 	wipe(state.ignored)
 	state.ignoredCount = 0
 	Sniper.Refilter()
@@ -867,25 +1094,28 @@ local function resetFilterMenu()
 end
 
 local function populateFilterMenu(_, root)
+	local function validate()
+		if ui.filterBtn and ui.filterBtn.ValidateResetState then ui.filterBtn:ValidateResetState() end
+	end
 	root:CreateTitle("Sniper options")
 	root:CreateCheckbox("Repeat scan continuously",
 		function() return currentConfig().continuous end,
 		function()
 			ns.db.sniperContinuous = not currentConfig().continuous
-			if ui.filterBtn and ui.filterBtn.ValidateResetState then ui.filterBtn:ValidateResetState() end
+			validate()
 		end)
 	root:CreateCheckbox("Alert sound on new deals",
 		function() return currentConfig().sound end,
 		function()
 			ns.db.sniperSound = not currentConfig().sound
-			if ui.filterBtn and ui.filterBtn.ValidateResetState then ui.filterBtn:ValidateResetState() end
+			validate()
 		end)
 	if ns.QUALITY_CRAFTING then
 		root:CreateCheckbox("Current expansion only",
 			function() return currentConfig().currentExp end,
 			function()
 				ns.db.sniperCurrentExp = not currentConfig().currentExp
-				if ui.filterBtn and ui.filterBtn.ValidateResetState then ui.filterBtn:ValidateResetState() end
+				validate()
 			end)
 	end
 	root:CreateCheckbox("Hide gear (ilvl variants)",
@@ -893,10 +1123,55 @@ local function populateFilterMenu(_, root)
 		function()
 			ns.db.sniperSkipGear = not currentConfig().skipGear
 			Sniper.Refilter()
-			if ui.filterBtn and ui.filterBtn.ValidateResetState then ui.filterBtn:ValidateResetState() end
+			validate()
 		end)
 
+	if ns.Transmog and ns.Transmog.Supported and ns.Transmog.Supported() then
+		root:CreateDivider()
+		root:CreateTitle("Transmog & collecting")
+		local tmogMenu = root:CreateButton("Transmog")
+		for _, opt in ipairs(ns.Transmog.FILTERS) do
+			tmogMenu:CreateRadio(opt.label,
+				function() return currentConfig().transmog == opt.key end,
+				function()
+					ns.db.sniperTransmog = opt.key
+					Sniper.Refilter()
+					validate()
+				end)
+		end
+		root:CreateCheckbox("Collector mode (ignore vs Mkt & profit)",
+			function() return currentConfig().collectorMode end,
+			function()
+				local nextVal = not currentConfig().collectorMode
+				ns.db.sniperCollectorMode = nextVal
+				if nextVal and (state.sortCol == "vsMkt" or state.sortCol == "profit") then
+					state.sortCol = "price"
+					state.sortAsc = true
+				end
+				Sniper.Refilter()
+				validate()
+			end)
+		root:CreateCheckbox("Usable by this character only",
+			function() return currentConfig().usableOnly end,
+			function()
+				ns.db.sniperUsableOnly = not currentConfig().usableOnly
+				Sniper.Refilter()
+				validate()
+			end)
+	end
+
 	root:CreateDivider()
+	local maxMenu = root:CreateButton("Max buyout")
+	for _, b in ipairs(C.MAX_BUYOUTS) do
+		maxMenu:CreateRadio(b.label,
+			function() return currentConfig().maxBuyout == b.value end,
+			function()
+				ns.db.sniperMaxBuyout = b.value
+				Sniper.Refilter()
+				validate()
+			end)
+	end
+
 	local qualMenu = root:CreateButton("Min quality")
 	for _, q in ipairs(C.QUALITIES) do
 		qualMenu:CreateRadio(q.label,
@@ -904,7 +1179,7 @@ local function populateFilterMenu(_, root)
 			function()
 				ns.db.sniperMinQuality = q.value
 				Sniper.Refilter()
-				if ui.filterBtn and ui.filterBtn.ValidateResetState then ui.filterBtn:ValidateResetState() end
+				validate()
 			end)
 	end
 
@@ -916,7 +1191,7 @@ local function populateFilterMenu(_, root)
 				function()
 					ns.db.sniperMinSaleRate = r.value
 					Sniper.Refilter()
-					if ui.filterBtn and ui.filterBtn.ValidateResetState then ui.filterBtn:ValidateResetState() end
+					validate()
 				end)
 		end
 	end
@@ -925,7 +1200,7 @@ local function populateFilterMenu(_, root)
 		root:CreateDivider()
 		root:CreateButton(format("Clear ignored items (%d)", state.ignoredCount), function()
 			Sniper.ClearIgnored()
-			if ui.filterBtn and ui.filterBtn.ValidateResetState then ui.filterBtn:ValidateResetState() end
+			validate()
 		end)
 	end
 end
@@ -1238,7 +1513,9 @@ local function buildTable(root)
 				end
 				if IsModifiedClick and IsModifiedClick() then
 					local _, link = C_Item.GetItemInfo(d.itemID)
-					if link and ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(link) end
+					if ns.UI and ns.UI.HandleModifiedItemClick then
+						ns.UI.HandleModifiedItemClick(link or ("item:" .. d.itemID), d.itemKey)
+					end
 					return
 				end
 				openInlineBuy(d)
@@ -1249,17 +1526,31 @@ local function buildTable(root)
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 				GameTooltip:SetItemByID(d.itemID)
 				GameTooltip:AddLine(" ")
-				local src = d.mktSource and C.SOURCE_NAMES[d.mktSource] or "Market"
+				if not d.tmogChecked and ns.Transmog and ns.Transmog.Status then
+					d.tmogStatus = ns.Transmog.Status(d.itemID, d.itemKey)
+					d.tmogChecked = true
+				end
+				local tmogLine = d.tmogStatus and ns.Transmog and ns.Transmog.TooltipLine
+					and ns.Transmog.TooltipLine(d.tmogStatus)
+				if tmogLine then GameTooltip:AddLine(tmogLine) end
 				GameTooltip:AddDoubleLine(Color("muted", "Buyout:"), exact(d.price))
-				GameTooltip:AddDoubleLine(Color("muted", format("Market (%s):", src)), exact(d.market))
-				GameTooltip:AddDoubleLine(Color("muted", "vs Mkt:"),
-					formatVsMkt(d.vsMkt) .. Color("muted", format(" (%d%% of market)", d.pctOfMkt)))
-				local cutPct = math.floor((d.cut or 0) * 100 + 0.5)
-				local cutNote = cutPct > 0 and format(" (after %d%% cut)", cutPct) or ""
-				GameTooltip:AddDoubleLine(Color("muted", "Est. profit" .. cutNote .. ":"),
-					Color("profit", "+" .. exact(d.profit)))
+				if d.market and d.market > 0 then
+					local src = d.mktSource and C.SOURCE_NAMES[d.mktSource] or "Market"
+					GameTooltip:AddDoubleLine(Color("muted", format("Market (%s):", src)), exact(d.market))
+					if d.vsMkt ~= nil then
+						GameTooltip:AddDoubleLine(Color("muted", "vs Mkt:"),
+							formatVsMkt(d.vsMkt) .. Color("muted", format(" (%d%% of market)", d.pctOfMkt or 0)))
+					end
+					if d.profit ~= nil then
+						local cutPct = math.floor((d.cut or 0) * 100 + 0.5)
+						local cutNote = cutPct > 0 and format(" (after %d%% cut)", cutPct) or ""
+						local sign = d.profit >= 0 and "+" or "-"
+						GameTooltip:AddDoubleLine(Color("muted", "Est. profit" .. cutNote .. ":"),
+							Color(ns.AmountColor(d.profit), sign .. exact(math.abs(d.profit))))
+					end
+				end
 				GameTooltip:AddLine(" ")
-				GameTooltip:AddLine(Color("simulated", "Click: buy here  ·  Right-click: ignore this session"))
+				GameTooltip:AddLine(Color("simulated", "Click: buy here  ·  Ctrl-click: preview  ·  Right-click: ignore"))
 				GameTooltip:Show()
 			end)
 			row:SetScript("OnLeave", GameTooltip_Hide)
@@ -1274,15 +1565,24 @@ local function buildTable(root)
 			row.profit:SetPoint("RIGHT", showRates and row.rate or row.avail, "LEFT", -C.COL_GAP, 0)
 		end
 		if data.unnamed then
-			if not resolveDealInfo(data) then state.hasUnnamed = true end
+			if not resolveDealInfo(data, true) then state.hasUnnamed = true end
+		end
+		if not data.tmogChecked and ns.Transmog and ns.Transmog.Status then
+			data.tmogStatus = ns.Transmog.Status(data.itemID, data.itemKey)
+			data.tmogChecked = true
 		end
 		row.stripe:SetShown(data.stripe == true)
 		row.icon:SetTexture(data.icon or ns.SCROLL_ICON)
 		row.name:SetText(formatDealName(data))
 		row.price:SetText(exact(data.price))
-		row.market:SetText(Color("muted", exact(data.market)))
+		row.market:SetText(data.market and Color("muted", exact(data.market)) or Color("muted", "-"))
 		row.vsMkt:SetText(formatVsMkt(data.vsMkt))
-		row.profit:SetText(Color("profit", "+" .. exact(data.profit)))
+		if data.profit ~= nil then
+			local sign = data.profit >= 0 and "+" or "-"
+			row.profit:SetText(Color(ns.AmountColor(data.profit), sign .. exact(math.abs(data.profit))))
+		else
+			row.profit:SetText(Color("muted", "-"))
+		end
 		if showRates then row.rate:SetText(formatSaleRate(data.saleRate)) end
 		row.avail:SetText(BreakUpLargeNumbers(data.available or 0))
 	end, listInset, C.INSET_PAD + C.HEADER_HEIGHT, C.INSET_PAD, C.INSET_PAD, C.SCROLLBAR_ROOM)
@@ -1326,7 +1626,7 @@ function Sniper.Attach(parent)
 			drawDeals()
 		end)
 		panel:SetScript("OnHide", function()
-			if state.scanning or state.waitingNext then stopLoop() end
+			if state.scanning or state.waitingNext or state.refiltering then stopLoop() end
 			if ns.BuyPane and ns.BuyPane.Close and buyPaneOpen() then
 				ns.BuyPane.Close(true)
 			end
@@ -1352,10 +1652,13 @@ events:SetScript("OnEvent", function(_, event)
 	if event == "AUCTION_HOUSE_CLOSED" then
 		stopLoop()
 		wipe(state.dealsByKey)
+		state.dealCount = 0
 		wipe(state.deals)
 		wipe(state.lastRaw)
 		wipe(state.rawMap)
 		wipe(state.prevPassDeals)
+		wipe(state.metricsCache)
+		state.metricsCacheAt = 0
 		wipe(state.ignored)
 		state.ignoredCount = 0
 		state.pass = 0
@@ -1363,11 +1666,12 @@ events:SetScript("OnEvent", function(_, event)
 		state.hasUnnamed = false
 		return
 	end
+	if state.scanning or state.refiltering then return end
 	if not (panel and panel:IsShown() and state.hasUnnamed) or state.nameRefreshDue then return end
 	state.nameRefreshDue = true
-	C_Timer.After(0.15, function()
+	C_Timer.After(0.35, function()
 		state.nameRefreshDue = false
-		if not (panel and panel:IsShown()) then return end
+		if state.scanning or state.refiltering or not (panel and panel:IsShown()) then return end
 		local stillUnnamed, changed = false, false
 		local cfg = currentConfig()
 		for rowKey, deal in pairs(state.dealsByKey) do
@@ -1375,7 +1679,7 @@ events:SetScript("OnEvent", function(_, event)
 				if resolveDealInfo(deal) then
 					changed = true
 					if cfg.minQuality > 0 and deal.quality ~= nil and deal.quality < cfg.minQuality then
-						state.dealsByKey[rowKey] = nil
+						setDeal(rowKey, nil)
 					end
 				else
 					stillUnnamed = true
@@ -1386,3 +1690,16 @@ events:SetScript("OnEvent", function(_, event)
 		if changed then drawDeals() end
 	end)
 end)
+
+if ns.Transmog and ns.Transmog.Watch then
+	ns.Transmog.Watch(function()
+		if not (panel and panel:IsShown()) then return end
+		local cfg = currentConfig()
+		if cfg.transmog and cfg.transmog ~= "all" then
+			Sniper.Refilter()
+		else
+			for _, deal in pairs(state.dealsByKey) do deal.tmogChecked = false end
+			drawDeals()
+		end
+	end)
+end

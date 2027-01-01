@@ -467,7 +467,7 @@ Click the gear on the panel (or Craftonomics options in the gear menu under the 
 | Shopping list | **Auctionator**, **Craftonomics**, or **TSM search to copy**: where missing materials and **Search AH** go. Also under **Shop with** at the bottom of the Shopping list menus. |
 | Sell tab | Which sell tab opens when you right-click a bag item at the auction house: **Auctionator** / **Craftonomics** (or **Craftonomics** / **Blizzard** without Auctionator). |
 | Price scans | When Auctionator is installed: whether Craftonomics runs automatic price scans when opening the auction house (**Auctionator** or **Craftonomics**). |
-| Open automatically at the auction house | On by default. When you open the auction house with items on Craftonomics' shopping list, jumps straight to Craftonomics' side tab in Shopping mode. |
+| Open auction house on | **Blizzard (default)**, **Craftonomics — Last used tab**, a specific Craftonomics mode (**Shopping**, **Sell**, **My auctions**, **Sniper**, **Prices**), or **Shopping (only when list has items)**. |
 | Default posting time | How long an auction lasts when you pick an item on the Sell tab: the last one you used (default), or always the same one. |
 
 **Patron orders** (not on WoW Forever)

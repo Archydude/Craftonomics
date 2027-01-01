@@ -1129,6 +1129,458 @@ function Shopping.OwnLists()
 end
 
 ---------------------------------------------------------------------------
+-- Permanent shopping lists (account-wide or character-bound)
+---------------------------------------------------------------------------
+-- Permanent lists stay even after items are bought (check-off never touches
+-- them), default each added ingredient to quantity 1, and live either in
+-- CraftonomicsDB.permanentLists (account-wide) or CraftonomicsCharDB.permanentLists
+-- (character-bound).
+do
+	local function trim(s)
+		if type(s) ~= "string" then return "" end
+		return strtrim and strtrim(s) or s:match("^%s*(.-)%s*$") or ""
+	end
+
+	local function permStore(scope, create)
+		if scope == "char" then
+			if create then
+				CraftonomicsCharDB = CraftonomicsCharDB or {}
+				CraftonomicsCharDB.permanentLists = CraftonomicsCharDB.permanentLists or {}
+			end
+			return CraftonomicsCharDB and CraftonomicsCharDB.permanentLists or nil
+		end
+		if create and ns.db then
+			ns.db.permanentLists = ns.db.permanentLists or {}
+		end
+		return ns.db and ns.db.permanentLists or nil
+	end
+
+	local function byItemName(a, b)
+		local nameA, nameB = C_Item.GetItemNameByID(a.itemID) or "", C_Item.GetItemNameByID(b.itemID) or ""
+		if nameA ~= nameB then return nameA < nameB end
+		return a.itemID < b.itemID
+	end
+
+	-- Returns scope ("char" | "account"), itemsTable for a permanent list, or nil.
+	function Shopping.PermanentInfo(listName)
+		if type(listName) ~= "string" or listName == "" then return nil end
+		local cStore = permStore("char", false)
+		if cStore and type(cStore[listName]) == "table" then return "char", cStore[listName] end
+		local aStore = permStore("account", false)
+		if aStore and type(aStore[listName]) == "table" then return "account", aStore[listName] end
+		return nil
+	end
+
+	function Shopping.IsPermanent(listName)
+		return Shopping.PermanentInfo(listName) ~= nil
+	end
+
+	-- Permanent lists visible on this character (character-bound first, then
+	-- account-wide), including empty lists so newly created ones stay visible.
+	function Shopping.PermanentLists()
+		local lists, seen = {}, {}
+		local function collect(scope)
+			local store = permStore(scope, false)
+			if type(store) ~= "table" then return end
+			for name, amounts in pairs(store) do
+				if type(name) == "string" and type(amounts) == "table" and not seen[name] then
+					seen[name] = true
+					local items = {}
+					for itemID, qty in pairs(amounts) do
+						local id = tonumber(itemID)
+						local q = tonumber(qty) or 1
+						if id and id > 0 and q > 0 then
+							items[#items + 1] = { itemID = id, qty = math.floor(q + 0.5) }
+						end
+					end
+					table.sort(items, byItemName)
+					lists[#lists + 1] = {
+						name = name,
+						scope = scope,
+						permanent = true,
+						mine = scope == "char",
+						items = items,
+					}
+				end
+			end
+		end
+		collect("char")
+		collect("account")
+		table.sort(lists, function(a, b)
+			if a.scope ~= b.scope then return a.scope == "char" end
+			return a.name:lower() < b.name:lower()
+		end)
+		return lists
+	end
+
+	-- Regular crafting shopping lists followed by permanent lists.
+	function Shopping.AllLists()
+		local all = Shopping.OwnLists()
+		for _, plist in ipairs(Shopping.PermanentLists()) do
+			all[#all + 1] = plist
+		end
+		return all
+	end
+
+	function Shopping.CreatePermanent(name, scope)
+		name = trim(name)
+		if name == "" then return false, "Enter a name for the list." end
+		if Shopping.PermanentInfo(name) then return false, "A permanent list with that name already exists." end
+		scope = scope == "char" and "char" or "account"
+		local store = permStore(scope, true)
+		if not store then return false, "Settings are not ready yet." end
+		store[name] = {}
+		ownChanged()
+		return true
+	end
+
+	function Shopping.DeletePermanent(name)
+		local scope = Shopping.PermanentInfo(name)
+		if not scope then return false end
+		local store = permStore(scope, false)
+		if store then store[name] = nil end
+		ownChanged()
+		say(format("Deleted permanent shopping list \"%s\".", name))
+		return true
+	end
+
+	function Shopping.RenamePermanent(oldName, newName)
+		newName = trim(newName)
+		if newName == "" then return false, "Enter a name for the list." end
+		local scope, tbl = Shopping.PermanentInfo(oldName)
+		if not scope then return false, "List not found." end
+		if newName == oldName then return true end
+		if Shopping.PermanentInfo(newName) then return false, "A permanent list with that name already exists." end
+		local store = permStore(scope, true)
+		store[newName] = tbl
+		store[oldName] = nil
+		ownChanged()
+		return true
+	end
+
+	function Shopping.SetPermanentScope(name, newScope)
+		newScope = newScope == "char" and "char" or "account"
+		local curScope, tbl = Shopping.PermanentInfo(name)
+		if not curScope then return false, "List not found." end
+		if curScope == newScope then return true end
+		local fromStore = permStore(curScope, false)
+		local toStore = permStore(newScope, true)
+		if not (fromStore and toStore) then return false, "Settings are not ready yet." end
+		toStore[name] = tbl
+		fromStore[name] = nil
+		ownChanged()
+		return true
+	end
+
+	-- Adds an item to a permanent list with default quantity 1 (or updates qty if explicitly given).
+	function Shopping.AddToPermanent(listName, itemID, qty)
+		local id = tonumber(itemID)
+		if not (id and id > 0) then return false, "Pick a valid item." end
+		local _, tbl = Shopping.PermanentInfo(listName)
+		if not tbl then return false, "List not found." end
+		local n = tonumber(qty)
+		if n and n > 0 then
+			tbl[id] = math.floor(n + 0.5)
+		else
+			tbl[id] = tbl[id] or 1
+		end
+		ownChanged()
+		return true
+	end
+
+	function Shopping.SetPermanentQty(listName, itemID, qty)
+		local id = tonumber(itemID)
+		if not (id and id > 0) then return false end
+		local _, tbl = Shopping.PermanentInfo(listName)
+		if not tbl then return false end
+		local n = math.floor((tonumber(qty) or 1) + 0.5)
+		if n < 1 then
+			tbl[id] = nil
+		else
+			tbl[id] = n
+		end
+		ownChanged()
+		return true
+	end
+
+	function Shopping.RemoveFromPermanent(listName, itemID)
+		local id = tonumber(itemID)
+		local _, tbl = Shopping.PermanentInfo(listName)
+		if not (id and tbl and tbl[id]) then return false end
+		tbl[id] = nil
+		ownChanged()
+		return true
+	end
+
+	function Shopping.SaveOwnAsPermanent(ownListName, permName, scope, defaultQtyOne)
+		local src = ns.db and ns.db.ownLists and ns.db.ownLists[ownListName]
+		if type(src) ~= "table" then return false, "Source list is empty." end
+		local ok, err = Shopping.CreatePermanent(permName, scope)
+		if not ok then return false, err end
+		permName = trim(permName)
+		local _, dst = Shopping.PermanentInfo(permName)
+		if not dst then return false, "Could not create list." end
+		local outputs = listOutputs[ownListName]
+		for itemID, qty in pairs(src) do
+			local id = tonumber(itemID)
+			if id and id > 0 and not (outputs and outputs[id]) then
+				dst[id] = (defaultQtyOne == false) and math.max(1, math.floor((tonumber(qty) or 1) + 0.5)) or 1
+			end
+		end
+		ownChanged()
+		return true
+	end
+
+	-- Deterministic, cached item index built across ALL known local sources
+	-- (Offline AH saved names, PriceScan entries, Auctionator DB, scanned
+	-- profession recipes, static recipes, and vendors) — never randomly
+	-- truncated by pairs() order.
+	local searchIndex, searchIndexAt = nil, 0
+	local SEARCH_INDEX_TTL = 10
+
+	local function itemRankTier(id)
+		if not (id and C_TradeSkillUI) then return 0 end
+		local tier
+		if C_TradeSkillUI.GetItemReagentQualityByItemInfo then
+			tier = C_TradeSkillUI.GetItemReagentQualityByItemInfo(id)
+		end
+		if (not tier or tier == 0) and C_TradeSkillUI.GetItemCraftedQualityByItemInfo then
+			tier = C_TradeSkillUI.GetItemCraftedQualityByItemInfo(id)
+		end
+		return (type(tier) == "number" and tier > 0) and tier or 0
+	end
+
+	local function buildSearchIndex()
+		local index, seen = {}, {}
+		local getName = C_Item and C_Item.GetItemNameByID
+
+		local function addEntry(id, name)
+			if not (type(id) == "number" and id > 0) or seen[id] then return end
+			if not (type(name) == "string" and name ~= "" and name ~= "?") then
+				name = getName and getName(id) or nil
+			end
+			if not (type(name) == "string" and name ~= "" and name ~= "?") then return end
+			seen[id] = true
+			index[#index + 1] = {
+				itemID = id,
+				name = name,
+				nameLower = name:lower(),
+				tier = itemRankTier(id),
+			}
+		end
+
+		local function addKey(key)
+			if type(key) == "number" then
+				addEntry(key)
+			elseif type(key) == "string" then
+				local id = tonumber(key:match("^(%d+)"))
+				if id then addEntry(id) end
+			end
+		end
+
+		-- 1) Live session name cache from Offline AH (PriceBrowser)
+		if ns.PriceBrowser and ns.PriceBrowser.CachedNames then
+			local cached = ns.PriceBrowser.CachedNames()
+			if type(cached) == "table" then
+				for id, name in pairs(cached) do addEntry(id, name) end
+			end
+		end
+
+		-- 2) Persisted browserNames (both packed locale string "id=q:name;..." and legacy/test [id]=name map)
+		local bNames = ns.db and ns.db.browserNames
+		if type(bNames) == "table" then
+			local locale = (GetLocale and GetLocale()) or "enUS"
+			local packed = bNames[locale]
+			if type(packed) == "string" and packed ~= "" then
+				for idText, _, name in packed:gmatch("(%d+)=(%-?%d+):([^;]+)") do
+					addEntry(tonumber(idText), name)
+				end
+			end
+			for k, v in pairs(bNames) do
+				if type(k) == "number" and type(v) == "string" then
+					addEntry(k, v)
+				end
+			end
+		end
+
+		-- 3) Craftonomics PriceScan realm entries (full scan — no truncation!)
+		if ns.PriceScan and ns.PriceScan.Entries then
+			local prices = ns.PriceScan.Entries(false)
+			if type(prices) == "table" then
+				for key in pairs(prices) do addKey(key) end
+			end
+		end
+
+		-- 4) Auctionator scanned realm DB
+		if Auctionator and Auctionator.Database and type(Auctionator.Database.db) == "table" then
+			for key in pairs(Auctionator.Database.db) do addKey(key) end
+		end
+
+		-- 5) Scanned profession recipes (outputs + all reagent ranks)
+		if ns.Scans and ns.Scans.Mine then
+			for _, rec in ipairs(ns.Scans.Mine() or {}) do
+				if type(rec) == "table" then
+					for _, out in ipairs(rec.outputs or {}) do
+						if out and out.itemID then addEntry(out.itemID) end
+					end
+					for _, slot in ipairs(rec.others or {}) do
+						for _, id in ipairs(slot.itemIDs or {}) do addEntry(id) end
+					end
+					for _, slot in ipairs(rec.qualities or {}) do
+						for _, id in ipairs(slot.itemIDs or {}) do addEntry(id) end
+					end
+				end
+			end
+		end
+
+		-- 6) Static recipe catalogs & vendor items
+		if type(ns.VENDOR_PRICES) == "table" then
+			for id in pairs(ns.VENDOR_PRICES) do addEntry(id) end
+		end
+		if type(ns.RECIPE_META) == "table" then
+			for _, meta in pairs(ns.RECIPE_META) do
+				if type(meta) == "table" and type(meta.itemID) == "number" then addEntry(meta.itemID) end
+			end
+		end
+		if type(ns.RETAIL_RECIPES) == "table" then
+			for _, rec in pairs(ns.RETAIL_RECIPES) do
+				if type(rec) == "table" then
+					if rec.o then addEntry(rec.o) end
+					for _, r in ipairs(rec.r or {}) do
+						if type(r) == "table" and r[1] then addEntry(r[1]) end
+					end
+				end
+			end
+		end
+		if type(ns.ALL_RECIPES) == "table" then
+			for _, rec in pairs(ns.ALL_RECIPES) do
+				if type(rec) == "table" then
+					if rec.o then addEntry(rec.o) end
+					for _, r in ipairs(rec.r or {}) do
+						if type(r) == "table" and r[1] then addEntry(r[1]) end
+					end
+				end
+			end
+		end
+
+		-- 7) Items already on any regular or permanent shopping list
+		for _, items in pairs(ns.db and ns.db.ownLists or {}) do
+			for id in pairs(items) do addEntry(id) end
+		end
+		for _, plist in ipairs(Shopping.PermanentLists()) do
+			for _, item in ipairs(plist.items) do addEntry(item.itemID) end
+		end
+
+		return index
+	end
+
+	function Shopping.InvalidateItemSearchIndex()
+		searchIndex = nil
+		searchIndexAt = 0
+	end
+
+	-- Searches known cached items for autocomplete matches when adding to a
+	-- permanent list. Supports item links, numeric itemIDs, and multi-word
+	-- token matching, returning all quality ranks sorted cleanly.
+	function Shopping.SearchItemMatches(query, limit)
+		query = trim(query)
+		limit = limit or 100
+		if query == "" then return {} end
+		local linkID = tonumber(query:match("|Hitem:(%d+)")) or tonumber(query:match("^item:(%d+)$")) or tonumber(query:match("^(%d+)$"))
+		if linkID and linkID > 0 then
+			local name = (ns.Format and ns.Format.ItemName and ns.Format.ItemName(linkID))
+				or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(linkID))
+				or format("Item #%d", linkID)
+			return { { itemID = linkID, name = name, tier = itemRankTier(linkID), exact = true, prefix = true } }
+		end
+
+		local now = GetTime and GetTime() or 0
+		if not searchIndex or (now - searchIndexAt) > SEARCH_INDEX_TTL then
+			searchIndex = buildSearchIndex()
+			searchIndexAt = now
+		end
+
+		local lower = query:lower()
+		local tokens = {}
+		for tok in lower:gmatch("%S+") do tokens[#tokens + 1] = tok end
+		if #tokens == 0 then return {} end
+
+		local results, seen = {}, {}
+		local function addMatch(id, name, nl, tier)
+			if not (id and id > 0) or seen[id] then return end
+			seen[id] = true
+			results[#results + 1] = {
+				itemID = id,
+				name = name,
+				nameLower = nl,
+				tier = tier or 0,
+				exact = nl == lower,
+				prefix = nl:sub(1, #lower) == lower,
+			}
+		end
+
+		-- Exact lookup via GetItemInfo in case the client knows an item not yet in our index.
+		if C_Item and C_Item.GetItemInfo then
+			local ok, infoName, infoLink = pcall(C_Item.GetItemInfo, query)
+			if ok and infoLink and type(infoName) == "string" and infoName ~= "" then
+				local id = tonumber(infoLink:match("item:(%d+)"))
+				if id then addMatch(id, infoName, infoName:lower(), itemRankTier(id)) end
+			end
+		end
+
+		local nTokens = #tokens
+		for i = 1, #searchIndex do
+			local e = searchIndex[i]
+			local nl = e.nameLower
+			local ok = true
+			for t = 1, nTokens do
+				if not nl:find(tokens[t], 1, true) then
+					ok = false
+					break
+				end
+			end
+			if ok then
+				-- Refresh tier lazily if 0 (in case C_TradeSkillUI loaded after index build)
+				local tier = e.tier
+				if tier == 0 and ns.QUALITY_CRAFTING then
+					tier = itemRankTier(e.itemID)
+					e.tier = tier
+				end
+				addMatch(e.itemID, e.name, nl, tier)
+			end
+		end
+
+		table.sort(results, function(a, b)
+			if a.exact ~= b.exact then return a.exact end
+			if a.prefix ~= b.prefix then return a.prefix end
+			if #a.name ~= #b.name then return #a.name < #b.name end
+			if a.nameLower ~= b.nameLower then return a.nameLower < b.nameLower end
+			if a.tier ~= b.tier then return a.tier < b.tier end
+			return a.itemID < b.itemID
+		end)
+		if #results > limit then
+			local trimmed = {}
+			for i = 1, limit do trimmed[i] = results[i] end
+			return trimmed
+		end
+		return results
+	end
+
+	-- Resolves a Shift-clicked item link, numeric itemID, or item name into an itemID.
+	function Shopping.ResolveItemInput(text)
+		text = trim(text)
+		if text == "" then return nil end
+		local id = tonumber(text:match("|Hitem:(%d+)")) or tonumber(text:match("^item:(%d+)$")) or tonumber(text:match("^(%d+)$"))
+		if id and id > 0 then return id end
+		local matches = Shopping.SearchItemMatches(text, 2)
+		if matches[1] and (matches[1].exact or #matches == 1) then
+			return matches[1].itemID
+		end
+		return matches[1] and matches[1].itemID or nil
+	end
+end
+
+---------------------------------------------------------------------------
 -- Lists from before the rename
 ---------------------------------------------------------------------------
 -- Up to 1.18 the lists were named "Craft Profit - Snir - Blacksmithing", or just

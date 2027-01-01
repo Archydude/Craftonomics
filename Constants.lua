@@ -209,7 +209,8 @@ ns.DEFAULTS = {
 	-- Which addon handles each auction house role: "auctionator" | "own" (and "blizzard" for ahSell; see ns.UsesOwn)
 	ahSell = "blizzard",       -- bag right-click selling: "own" opens Craftonomics Sell; "blizzard"/"auctionator" leaves it to Blizzard/Auctionator
 	ahPrice = "auctionator",   -- auto price scans: "own" lets Craftonomics' scan start by itself at the auction house
-	auctionWindow = false,     -- jump straight to Craftonomics' AH tab when opening the auction house with items to buy
+	auctionWindow = false,     -- legacy boolean (migrated to ahOpenTab = "shopping_items")
+	ahOpenTab = "blizzard",    -- which tab opens automatically at the AH: "blizzard" | "last" | "shop" | "sell" | "auctions" | "sniper" | "prices" | "shopping_items"
 	auctionTab = "sell",       -- the mode it was last on at the auction house: "shop" | "sell" | "auctions" | "sniper" | "prices"
 	sniperCategory = "all",    -- Sniper scan category ("all" | "tradegoods" | "consumable" | "recipe" | ...)
 	sniperCurrentExp = ns.QUALITY_CRAFTING == true, -- Retail Sniper: filter to Current Expansion only by default
@@ -220,6 +221,10 @@ ns.DEFAULTS = {
 	sniperContinuous = false,  -- Sniper: automatically repeat scanning after a short pause
 	sniperSound = true,        -- Sniper: play an alert sound when new deals appear
 	sniperSkipGear = false,    -- Sniper: skip gear items with item levels
+	sniperTransmog = "all",    -- Sniper: transmog filter ("all" | "uncollected" | "source" | "collected")
+	sniperUsableOnly = false,  -- Sniper: usable by this character only
+	sniperMaxBuyout = 0,       -- Sniper: maximum buyout price per unit in copper (0 = any)
+	sniperCollectorMode = false, -- Sniper: collector mode ignores Market Value, vs Mkt and Min profit
 	sellDuration = 0,          -- how long auctions posted from the Sell tab last, by the game's number for it (0: not chosen yet, so the game's own choice)
 	sellDefault = "last",      -- what a newly picked item starts on: "last" | "1" | "2" | "3" (see ns.SELL_DEFAULT_CHOICES)
 	sellSort = "name",         -- the column the Sell tab's list is sorted by: "name" | "price" | "rate" | "amount"
@@ -503,6 +508,17 @@ ns.AH_PARTS = { "listAddon", "ahSell", "ahPrice" }
 ns.AH_CHOICES = {
 	{ "auctionator", "Auctionator" },
 	{ "own", "Craftonomics" },
+}
+-- Choices for which tab opens automatically when opening the auction house.
+ns.AH_OPEN_CHOICES = {
+	{ "blizzard", "Blizzard (default)" },
+	{ "last", "Craftonomics — Last used tab" },
+	{ "shop", "Craftonomics — Shopping" },
+	{ "sell", "Craftonomics — Sell" },
+	{ "auctions", "Craftonomics — My auctions" },
+	{ "sniper", "Craftonomics — Sniper" },
+	{ "prices", "Craftonomics — Prices" },
+	{ "shopping_items", "Craftonomics — Shopping (only when list has items)" },
 }
 
 -- Whether Craftonomics does that part of the auction house itself: it's the one

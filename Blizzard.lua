@@ -536,9 +536,12 @@ function Blizzard.ItemQualityMarkup(recipeID, quality)
 	return ok and info and qualityIcon(info) or nil
 end
 
--- Quality icon of a material, or nil if it has none.
+-- Quality icon of a material or quality-ranked crafted item, or nil if it has none.
 function Blizzard.ReagentQualityMarkup(itemID)
-	local info = C_TradeSkillUI.GetItemReagentQualityInfo(itemID)
+	local info = C_TradeSkillUI.GetItemReagentQualityInfo and C_TradeSkillUI.GetItemReagentQualityInfo(itemID)
+	if not info and C_TradeSkillUI.GetItemCraftedQualityInfo then
+		info = C_TradeSkillUI.GetItemCraftedQualityInfo(itemID)
+	end
 	return info and qualityIcon(info)
 end
 

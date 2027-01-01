@@ -37,15 +37,15 @@ Craftonomics answers in gold: **profit or loss?** A panel next to your professio
 - **My crafts & All recipes**: resizable tabbed window (`12pt`–`20pt`) for **My crafts** (per-profession including **First Aid**, **All my professions**, or **All characters**) and **All recipes** (uncapped columns + **trend heatmap**), with **Min Net Profit**, **Sale Rate**, and **Sell to** filters, **Profit/s**, **Gold/day**, **Sells/day**, Shift-click search, and one-click **Search AH**
 - **Recipe list metrics**: profit, **Profit/sec**, craft cost, or skill-up cost on every recipe with AH/Vendor/DE icons and **Sale Rate**, **Return**, **`vs Mkt`**, and **Sell to** filters
 - **Ledger & Craft Session Log**: crafted profit, owned **Cost each**, posted auctions, Retail **Processing** (Shattering, Prospecting, Milling, Crushing, Unraveling, Thaumaturgy), **Sales** charts, and live **Craft Session Log** (Summary, Activity, Materials)
-- **Auction house side tab, Sniper & Offline AH**: logo side tab on Blizzard's AH with **Shopping** (live search, **`vs Mkt`**, recipe profit bar, inline **Buy**), **Sell**, **My auctions** (undercuts + split **Yours**/**Other** postings ladder), **Sniper** (deals vs Market Value with inline buying), and **Prices** (coexists cleanly with Auctionator), plus an **Offline Auction House** (`/crafto ah`) to search cached realm prices from anywhere and add to your Shopping list
+- **Auction house side tab, Sniper, Transmog & Offline AH**: logo side tab on Blizzard's AH with **Shopping** (permanent Account/Character lists, live search, **`vs Mkt`**, recipe profit bar, inline **Buy** with auto-advance), **Sell**, **My auctions** (undercuts + **Yours**/**Other** postings ladder), **Sniper** (deals & **Collector mode** uncollected transmog scanning with Ctrl-click 3D character preview), and **Prices**, plus an **Offline Auction House** (`/crafto ah`) to browse cached realm prices and transmog from anywhere
 - **Works alone or with addons**: 60-day scan & mailbox sale rate, **TSM**, **Auctionator**, or **freshest** prices
 - **Patron orders**: order profits, knowledge & learned bag values, and one-click shopping/crafting
 
 ### Crafts, orders, and Best crafts
-Sale price minus AH cut, optional **expected deposit**, and materials — with **Recommended** AH/Vendor/DE disposal — plus **break-even**, **concentration strategy**, **disenchant value**, and **Craft**/**Max** buttons. **Craft Queue** tracks planned crafts, bank/warband readiness, quantity-aware live AH scanning, row **Search AH**, and queue shopping.
+Sale price minus AH cut, optional **expected deposit**, and materials — with **Recommended** AH/Vendor/DE disposal — plus **break-even**, **concentration strategy**, **disenchant value**, and **Craft**/**Max** buttons. **Craft Queue** tracks planned crafts, readiness, live AH scanning, row **Search AH**, and queue shopping.
 
 ### All recipes & Auction house
-**All recipes** adds **Sale Each**, **Station**, **Profit/s**, **Return**, **Gold/day**, **Exp. Deposit**, **Trend**, **Listed**, and a **trend heatmap**. In options, pick defaults for **Shopping list**, **Sell tab** bag right-clicks, and **Price scans** while keeping Craftonomics' side tab and **Sniper** one click away.
+**All recipes** adds **Sale Each**, **Station**, **Profit/s**, **Return**, **Gold/day**, **Exp. Deposit**, **Trend**, **Listed**, and a **trend heatmap**. In options, pick defaults for **Open auction house on**, **Shopping list**, **Sell tab** bag right-clicks, and **Price scans** while keeping Craftonomics' side tab one click away.
 
 ### WoW Forever
 **Unlearned** filter inside the profession window, **skill-up** cost (with **Working Overtime**), **bank** materials, **Craft myself** / **Cheapest way** chains, optional **Waylaid Crate** fill tooltips, and 15%-cut Neutral AH isolation.
@@ -67,17 +67,28 @@ This addon was made with AI.
 
 ## B. Upload File form
 
-**File:** `dist\Craftonomics-6.5.6.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
+**File:** `dist\Craftonomics-6.6.0.zip` (Retail `12.1.7`, WoW Forever `1.60.1`)
 
 **Display name**
 ```
-Craftonomics 6.5.6
+Craftonomics 6.6.0
 ```
 
 **Release type:** `Release`
 
 **Changelog** (paste only the newest part; paste older parts too if they never went up)
 ```markdown
+6.6.0
+- **Permanent Shopping Lists (Account-wide or Character-bound):** create reusable shopping lists that stay intact even after you buy their items so you can restock anytime.
+  - Click **+ New list** in the AH **Shopping** tab or `/crafto shop` window (or right-click any regular list header and choose **Save as permanent list...**), pick **Account-wide** or **Character-bound**, and switch scope, rename, or delete anytime from the list's right-click menu.
+  - Every added item defaults to quantity **`1`** (customizable via **Set quantity...**). The **Add Ingredient** dialog is resizable and scrollable with full realm search across cached prices, recipes, and Auctionator/Offline AH names, displays exact **quality rank** icons (Rank 1 / 2 / 3) and cached prices, and supports Shift-click links, item IDs, and double-click adding. You can also right-click any item in AH search results or the **Offline Auction House** → **Add to permanent list**.
+  - Automatic check-off never removes or decrements permanent lists, while the AH **Shopping** tab still walks through and auto-advances across the list cleanly during a buying run.
+- **Ctrl+click 3D character transmog preview & transmog collecting filters:**
+  - **Taint-free 3D Item Preview:** Ctrl-clicking any dressable armor, weapon, cosmetic, or transmog ensemble anywhere in Craftonomics (**Sniper**, **Shopping**, **Buy** listings, **Offline AH**, **Sell**, **My auctions**, **Shopping list**, and **Unlearned recipes**) opens Craftonomics' built-in 3D `DressUpModel` preview beside the window — with drag-to-rotate, scroll-to-zoom, **Reset**, **Undress**, **Draw / Sheathe**, full ensemble preview, exact bonus-ID listing support, and live collection status — without calling `ShowUIPanel(DressUpFrame)` or causing Bank/bag taint.
+  - **Transmog collecting in Sniper, Shopping, Buy pane & Offline AH:** added **Transmog** filters (**Uncollected appearances**, **Uncollected sources**, **Collected appearances**), **Usable by this character only**, uncollected purple transmog badges (including per-listing difficulty checks in the inline **Buy** pane), **Armor** and **Weapons** categories, **Max buyout** caps, and **Collector mode (ignore vs Mkt & profit)** in **Sniper** so you can hunt cheap uncollected transmog even without Market Value data. Lists update automatically when you collect an appearance.
+- **Sniper performance overhaul:** time-sliced AH browse page processing and `Refilter()` into 4 ms frame budgets, added a per-session Market Value & Sale Rate cache (zero extra TSM calls when refiltering or looping passes), expanded the TSM lookup cache to 40,000 entries, throttled table redraws during scans, added O(1) item-class pre-filtering for transmog checks, and made item-load requests and transmog badges lazy to visible rows only — eliminating frame spikes and stalls during 30,000+ item scans.
+- **Open auction house on option:** replaced the old auto-open checkbox under **Options → Craftonomics → Auction house → Auction house tab** with an **Open auction house on** dropdown — defaulting to **Blizzard (default)**, with options to jump straight into Craftonomics on your **Last used tab**, a specific mode (**Shopping**, **Sell**, **My auctions**, **Sniper**, or **Prices**), or **Shopping (only when list has items)** (automatically migrated for players who had the old checkbox enabled).
+
 6.5.6
 - **Shopping tab auto-advances to the next ingredient after buying:** when buying from a Craftonomics shopping list in the embedded **Shopping** tab, finishing an ingredient's needed quantity (commodities or non-commodity items) now automatically opens the next needed auction house ingredient with its quantity pre-filled and highlights it on the left list (showing a green **`Bought <qty>x <item>!`** confirmation). Partial purchases keep you on the current item with the remaining quantity pre-filled; vendor items, bank-covered items, and crafted output rows are skipped automatically; and once the last auction house ingredient is bought, the buy pane closes with a completion summary. Free-text browse searches and **Sniper** stay on the current item.
 

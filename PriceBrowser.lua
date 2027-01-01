@@ -126,6 +126,8 @@ local state = {
 	searchText = "",
 	qualityFilter = nil,   -- nil = any, or 0..5
 	marketFilter = nil,    -- nil | "below80" | "below60" | "above120"
+	transmogFilter = "all", -- "all" | "uncollected" | "source" | "collected"
+	usableOnly = false,
 	listedOnly = false,
 	pricedOnly = true,
 
@@ -199,6 +201,11 @@ local function saveSavedNames()
 	end
 	ns.db.browserNames = ns.db.browserNames or {}
 	ns.db.browserNames[currentLocale()] = table.concat(parts, ";")
+end
+
+function PriceBrowser.CachedNames()
+	loadSavedNames()
+	return nameCache
 end
 
 local ui = {
@@ -906,6 +913,16 @@ runFilter = function(sync)
 		if ok and state.listedOnly and not (e.listed and e.listed > 0) then
 			ok = false
 		end
+		if ok and state.transmogFilter and state.transmogFilter ~= "all" and ns.Transmog and ns.Transmog.MatchesFilter then
+			if e.speciesID or not ns.Transmog.MatchesFilter(state.transmogFilter, entryLink(e) or e.itemID) then
+				ok = false
+			end
+		end
+		if ok and state.usableOnly and ns.Transmog and ns.Transmog.IsUsable then
+			if not e.speciesID and not ns.Transmog.IsUsable(e.itemID, e.rawLink) then
+				ok = false
+			end
+		end
 		if ok and numericID then
 			ok = (e.itemID == numericID or e.speciesID == numericID)
 		elseif ok and tokens then
@@ -1272,6 +1289,14 @@ local function openRowMenu(owner, entry)
 		if not entry.speciesID and ns.Shopping and ns.Shopping.AddMissing then
 			root:CreateButton("Add to Shopping list...", function() promptShoppingQty(entry) end)
 		end
+		if not entry.speciesID and ns.ShoppingList and ns.ShoppingList.AddPermanentMenuItems then
+			ns.ShoppingList.AddPermanentMenuItems(root, entry.itemID)
+		end
+		if not entry.speciesID and ns.Transmog and ns.Transmog.IsDressable and ns.Transmog.IsDressable(entryLink(entry) or entry.itemID) then
+			root:CreateButton("Preview on character", function()
+				ns.Transmog.Preview(entryLink(entry) or entry.itemID)
+			end)
+		end
 		root:CreateButton("Link in chat", function() linkInChat(entry) end)
 		if entry.classID ~= nil then
 			root:CreateDivider()
@@ -1309,8 +1334,15 @@ local function showEntryTooltip(owner, entry)
 			GameTooltip:SetText(entry.name or ("Item #" .. tostring(entry.itemID or 0)))
 		end
 	end
+	local tmogSt = (not entry.speciesID) and ns.Transmog and ns.Transmog.Status
+		and ns.Transmog.Status(entryLink(entry) or entry.itemID)
+	local tmogLine = tmogSt and ns.Transmog.TooltipLine and ns.Transmog.TooltipLine(tmogSt)
+	if tmogLine then
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(tmogLine)
+	end
 	GameTooltip:AddLine(" ")
-	GameTooltip:AddLine("Click: select  ·  Shift-click: link  ·  Right-click: actions", 0.55, 0.55, 0.55)
+	GameTooltip:AddLine("Click: select  ·  Ctrl-click: preview  ·  Shift-click: link  ·  Right-click: actions", 0.55, 0.55, 0.55)
 	GameTooltip:Show()
 end
 
@@ -1318,6 +1350,8 @@ local function updateFilterButtonText()
 	if not ui.filterDropdown then return end
 	local active = 0
 	if state.marketFilter then active = active + 1 end
+	if state.transmogFilter and state.transmogFilter ~= "all" then active = active + 1 end
+	if state.usableOnly then active = active + 1 end
 	if state.listedOnly then active = active + 1 end
 	if not state.pricedOnly then active = active + 1 end
 	if ui.filterDropdown.OverrideText then
@@ -1468,7 +1502,7 @@ local function drawResultRow(row, entry)
 				return
 			end
 			if IsModifiedClick and IsModifiedClick() then
-				local link = entryLink(d)
+				local link = entryLink(d) or (d.itemID and ("item:" .. d.itemID))
 				if link and ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(link) end
 				return
 			end
@@ -1526,6 +1560,11 @@ local function drawResultRow(row, entry)
 		if col.key == "name" then
 			local display = entry.name and qualityColored(entry.quality, entry.name)
 				or Color("muted", format("Loading #%d...", entry.itemID or 0))
+			if not entry.speciesID and entry.itemID and ns.Transmog and ns.Transmog.Status then
+				local st = ns.Transmog.Status(entry.rawLink or entry.itemID)
+				local badge = st and ns.Transmog.Badge and ns.Transmog.Badge(st, state.transmogFilter == "source") or ""
+				if badge ~= "" then display = badge .. " " .. display end
+			end
 			if entry.ilvl and ns.QUALITY_CRAFTING then
 				display = display .. " " .. Color("muted", format("(i%d)", entry.ilvl))
 			end
@@ -1620,6 +1659,13 @@ renderDetail = function()
 	if entry.priceFrom and C.SOURCE_LABELS[entry.priceFrom] then
 		tags[#tags + 1] = C.SOURCE_LABELS[entry.priceFrom]
 	end
+	local detailTmog = (not entry.speciesID) and ns.Transmog and ns.Transmog.Status
+		and ns.Transmog.Status(entryLink(entry) or entry.itemID)
+	if detailTmog == "uncollected" then
+		tags[#tags + 1] = "|cffff80ffUncollected transmog|r"
+	elseif detailTmog == "source" then
+		tags[#tags + 1] = Color("simulated", "New source")
+	end
 	ui.detailTitle:SetText(name .. "  " .. Color("muted", table.concat(tags, " · ")))
 
 	local parts = {}
@@ -1705,6 +1751,8 @@ local function resetFilters()
 	state.searchText = ""
 	state.qualityFilter = nil
 	state.marketFilter = nil
+	state.transmogFilter = "all"
+	state.usableOnly = false
 	state.listedOnly = false
 	state.pricedOnly = true
 	state.adHocLink = nil
@@ -1782,6 +1830,22 @@ local function createTopBar(parent)
 			local val, label = opt[1], opt[2]
 			root:CreateRadio(label, function() return state.marketFilter == val end, function()
 				state.marketFilter = val
+				updateFilterButtonText()
+				runFilter(false)
+			end)
+		end
+		if ns.Transmog and ns.Transmog.Supported and ns.Transmog.Supported() then
+			root:CreateDivider()
+			root:CreateTitle("Transmog")
+			for _, opt in ipairs(ns.Transmog.FILTERS) do
+				root:CreateRadio(opt.label, function() return state.transmogFilter == opt.key end, function()
+					state.transmogFilter = opt.key
+					updateFilterButtonText()
+					runFilter(false)
+				end)
+			end
+			root:CreateCheckbox("Usable by this character only", function() return state.usableOnly end, function()
+				state.usableOnly = not state.usableOnly
 				updateFilterButtonText()
 				runFilter(false)
 			end)
@@ -2072,6 +2136,8 @@ PriceBrowser._Test = {
 		opts = opts or {}
 		if opts.quality ~= nil then state.qualityFilter = opts.quality or nil end
 		if opts.market ~= nil then state.marketFilter = opts.market or nil end
+		if opts.transmog ~= nil then state.transmogFilter = opts.transmog or "all" end
+		if opts.usableOnly ~= nil then state.usableOnly = opts.usableOnly == true end
 		if opts.listedOnly ~= nil then state.listedOnly = opts.listedOnly == true end
 		if opts.pricedOnly ~= nil then state.pricedOnly = opts.pricedOnly == true end
 		if opts.sortCol then state.sortCol = opts.sortCol end
@@ -2104,3 +2170,9 @@ PriceBrowser._Test = {
 		state.priceGen = state.priceGen + 1
 	end,
 }
+
+if ns.Transmog and ns.Transmog.Watch then
+	ns.Transmog.Watch(function()
+		if ui.frame and ui.frame:IsShown() then runFilter(false) end
+	end)
+end

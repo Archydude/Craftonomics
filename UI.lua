@@ -129,6 +129,15 @@ local function onInsertLink(text)
 end
 
 local function insertLinkInChat(link)
+	if type(link) == "number" or (type(link) == "string" and not link:find("|H", 1, true)) then
+		local id = type(link) == "number" and link or tonumber(link:match("^item:(%d+)$"))
+		local full
+		if id and C_Item and C_Item.GetItemInfo then
+			full = select(2, C_Item.GetItemInfo(id))
+		end
+		if not full then return false end
+		link = full
+	end
 	local chatUtil = _G.ChatFrameUtil
 	if chatUtil and chatUtil.InsertLink and chatUtil.InsertLink(link) then return true end
 	if _G.ChatEdit_InsertLink and _G.ChatEdit_InsertLink(link) then return true end
@@ -137,12 +146,12 @@ end
 
 -- Taint-safe replacement for HandleModifiedItemClick(link):
 -- - CHATLINK (Shift-click) inserts directly via ChatFrameUtil/ChatEdit_InsertLink.
--- - DRESSUP (Ctrl-click) previews via SideDressUpFrame (no UIPanelLayout area,
---   so ShowUIPanel never touches FramePositionDelegate) or an already-open
---   DressUpFrame in player mode (DressUpItemLink updates in place without
---   ShowUIPanel). Never calls ShowUIPanel(DressUpFrame), which taints
+-- - DRESSUP (Ctrl-click) previews via SideDressUpFrame (when genuinely ready),
+--   an already-open DressUpFrame in player mode (in-place update without
+--   ShowUIPanel), or Craftonomics' own taint-free 3D DressUpModel preview window
+--   (ns.Transmog.Preview). Never calls ShowUIPanel(DressUpFrame), which taints
 --   FramePositionDelegate.left and later taints BankFrame:OnShow -> bankType.
-function UI.HandleModifiedItemClick(link)
+function UI.HandleModifiedItemClick(link, itemKey)
 	if not link then return false end
 	if ns.TaintTrace then ns.TaintTrace("ui:modclick") end
 	local mod = _G.IsModifiedClick
@@ -150,22 +159,25 @@ function UI.HandleModifiedItemClick(link)
 		return insertLinkInChat(link)
 	end
 	if mod and mod("DRESSUP") then
+		local isFullLink = type(link) == "string" and link:find("|H", 1, true) ~= nil
 		local side = _G.SideDressUpFrame
 		local parent = side and side.parentFrame
-		local sideReady = parent ~= nil and (
+		local sideReady = isFullLink and parent ~= nil and (
 			(parent.ShouldAcceptDressUp and parent:ShouldAcceptDressUp())
 			or (not parent.ShouldAcceptDressUp and parent.IsShown and parent:IsShown())
 		)
 		if sideReady then
 			local dress = _G.DressUpLink or _G.DressUpItemLink
-			if dress then return dress(link) and true or false end
-			return false
+			if dress and dress(link) then return true end
 		end
 		local main = _G.DressUpFrame
-		local mainReady = main and main.IsShown and main:IsShown()
+		local mainReady = isFullLink and main and main.IsShown and main:IsShown()
 			and (not main.GetMode or main:GetMode() == "player")
-		if mainReady and _G.DressUpItemLink then
-			return _G.DressUpItemLink(link) and true or false
+		if mainReady and _G.DressUpItemLink and _G.DressUpItemLink(link) then
+			return true
+		end
+		if ns.Transmog and ns.Transmog.Preview then
+			return ns.Transmog.Preview(link, itemKey)
 		end
 		return false
 	end

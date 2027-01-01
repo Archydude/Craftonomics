@@ -742,10 +742,28 @@ local function closeInlineBuy(silent)
 	setResultsShown(true)
 end
 
+local function itemOnAnyPermanentList(itemID)
+	if not (itemID and ns.Shopping and ns.Shopping.PermanentLists) then return false end
+	for _, plist in ipairs(ns.Shopping.PermanentLists()) do
+		for _, item in ipairs(plist.items) do
+			if item.itemID == itemID then return true end
+		end
+	end
+	return false
+end
+
 local function needForItem(itemID)
 	if not itemID then return 0 end
-	local lists = ns.db and ns.db.ownLists or {}
 	local targetList = shopUI.selectedList
+	local targetPerm = shopUI.selectedPermanent
+	if targetList and targetPerm == true then
+		if ns.Shopping and ns.Shopping.PermanentInfo then
+			local _, ptbl = ns.Shopping.PermanentInfo(targetList)
+			return (ptbl and tonumber(ptbl[itemID])) or 0
+		end
+		return 0
+	end
+	local lists = ns.db and ns.db.ownLists or {}
 	local listQty = 0
 	if targetList then
 		if not (ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(targetList, itemID)) then
@@ -759,7 +777,15 @@ local function needForItem(itemID)
 		end
 	end
 	local inBank = (not ns.Model.CRAFTS_FROM_BANK) and select(2, ns.Model.InBags(itemID)) or 0
-	return math.max(0, listQty - math.min(inBank, listQty))
+	local need = math.max(0, listQty - math.min(inBank, listQty))
+	if not targetList and ns.Shopping and ns.Shopping.PermanentLists then
+		for _, plist in ipairs(ns.Shopping.PermanentLists()) do
+			for _, item in ipairs(plist.items) do
+				if item.itemID == itemID then need = need + (item.qty or 1) end
+			end
+		end
+	end
+	return need
 end
 
 local function drawResults()
@@ -822,31 +848,50 @@ local function stopShopSearch(message)
 	drawResults()
 end
 
-local function isBuyableAHItem(itemID, listName)
+local function isBuyableAHItem(itemID, listName, isPerm)
 	if not itemID then return false, 0 end
-	if ns.Prices and ns.Prices.BuysAtVendor and ns.Prices.BuysAtVendor(itemID) then return false, 0 end
-	local lists = ns.db and ns.db.ownLists or {}
-	local listQty = 0
-	if listName then
-		if not (ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(listName, itemID)) then
-			listQty = (lists[listName] and lists[listName][itemID]) or 0
+	if listName and isPerm == true then
+		if ns.Shopping and ns.Shopping.PermanentInfo then
+			local _, ptbl = ns.Shopping.PermanentInfo(listName)
+			local q = (ptbl and tonumber(ptbl[itemID])) or 0
+			return q > 0, q
 		end
-	else
-		for name, items in pairs(lists) do
-			if not (ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(name, itemID)) then
-				listQty = listQty + (items[itemID] or 0)
+		return false, 0
+	end
+	local permQty = 0
+	if not listName and ns.Shopping and ns.Shopping.PermanentLists then
+		for _, plist in ipairs(ns.Shopping.PermanentLists()) do
+			for _, item in ipairs(plist.items) do
+				if item.itemID == itemID then permQty = permQty + (item.qty or 1) end
 			end
 		end
 	end
-	local inBank = (not ns.Model.CRAFTS_FROM_BANK) and select(2, ns.Model.InBags(itemID)) or 0
-	local need = math.max(0, listQty - math.min(inBank, listQty))
-	return need > 0, need
+	local regularNeed = 0
+	if not (ns.Prices and ns.Prices.BuysAtVendor and ns.Prices.BuysAtVendor(itemID)) then
+		local lists = ns.db and ns.db.ownLists or {}
+		local listQty = 0
+		if listName then
+			if not (ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(listName, itemID)) then
+				listQty = (lists[listName] and lists[listName][itemID]) or 0
+			end
+		else
+			for name, items in pairs(lists) do
+				if not (ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(name, itemID)) then
+					listQty = listQty + (items[itemID] or 0)
+				end
+			end
+		end
+		local inBank = (not ns.Model.CRAFTS_FROM_BANK) and select(2, ns.Model.InBags(itemID)) or 0
+		regularNeed = math.max(0, listQty - math.min(inBank, listQty))
+	end
+	local total = regularNeed + permQty
+	return total > 0, total
 end
 
 -- Snapshots the current display order of buyable AH ingredients so that after
 -- an item is bought and removed from ownLists, we still know which ingredient
 -- sat immediately after it.
-local function snapshotBuyOrder(source, listName)
+local function snapshotBuyOrder(source, listName, isPerm)
 	local order, seen = {}, {}
 	local function add(itemID, itemKey)
 		if not itemID or seen[itemID] then return end
@@ -861,11 +906,14 @@ local function snapshotBuyOrder(source, listName)
 		end
 		return order
 	end
-	local lists = ns.Shopping and ns.Shopping.OwnLists and ns.Shopping.OwnLists() or {}
-	for _, list in ipairs(lists) do
-		if not listName or list.name == listName then
+	local allLists = (ns.Shopping and ns.Shopping.AllLists and ns.Shopping.AllLists())
+		or (ns.Shopping and ns.Shopping.OwnLists and ns.Shopping.OwnLists()) or {}
+	for _, list in ipairs(allLists) do
+		local matches = not listName or (list.name == listName and (isPerm == nil or (list.permanent == true) == isPerm))
+		if matches then
 			for _, item in ipairs(list.items) do
-				local isOutput = ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(list.name, item.itemID) or false
+				local isOutput = (not list.permanent) and ns.Shopping and ns.Shopping.IsOutput
+					and ns.Shopping.IsOutput(list.name, item.itemID) or false
 				if not isOutput then add(item.itemID) end
 			end
 		end
@@ -876,6 +924,7 @@ end
 local function clearBuyWalk()
 	shopUI.buySource = nil
 	shopUI.buyListName = nil
+	shopUI.buyPermanent = nil
 	shopUI.buyOrder = nil
 	shopUI.boughtInWalk = nil
 end
@@ -886,13 +935,29 @@ local function openInlineBuy(itemID, qty, itemKey, opts)
 		local source = opts and opts.source or nil
 		if source == "left" or source == "results" then
 			local listName = opts and opts.listName
+			local isPerm = opts and opts.permanent
+			if isPerm == nil and listName ~= nil then
+				isPerm = shopUI.selectedPermanent
+				if isPerm == nil and ns.Shopping and ns.Shopping.IsPermanent then
+					isPerm = ns.Shopping.IsPermanent(listName) == true
+				end
+			end
 			shopUI.buySource = source
 			shopUI.buyListName = listName
-			shopUI.buyOrder = snapshotBuyOrder(source, listName)
+			shopUI.buyPermanent = listName ~= nil and (isPerm == true) or nil
+			shopUI.buyOrder = snapshotBuyOrder(source, listName, shopUI.buyPermanent)
 			shopUI.boughtInWalk = {}
 		else
 			clearBuyWalk()
 		end
+	end
+	local isPerm
+	if shopUI.buyListName ~= nil then
+		isPerm = shopUI.buyPermanent == true
+	elseif shopUI.buySource == "left" or shopUI.buySource == "results" then
+		isPerm = itemOnAnyPermanentList(itemID)
+	else
+		isPerm = false
 	end
 	if ns.BuyPane and ns.BuyPane.Open then
 		if ns.BuyPane.Attach and modeUI.panes.shop and shopUI.rightInset and shopUI.buyCallbacks then
@@ -900,7 +965,7 @@ local function openInlineBuy(itemID, qty, itemKey, opts)
 		end
 		stopShopSearch()
 		setResultsShown(false)
-		if ns.BuyPane.Open(itemID, qty, itemKey, opts and opts.initialStatus or nil) then
+		if ns.BuyPane.Open(itemID, qty, itemKey, opts and opts.initialStatus or nil, isPerm) then
 			if shopUI.drawLists then shopUI.drawLists() end
 			return
 		end
@@ -919,6 +984,7 @@ end
 local function nextShoppingIngredient(boughtItemID)
 	if shopUI.buySource ~= "left" and shopUI.buySource ~= "results" then return nil end
 	local listName = shopUI.buyListName
+	local isPerm = shopUI.buyPermanent
 	local walked = shopUI.boughtInWalk or {}
 	shopUI.boughtInWalk = walked
 	if boughtItemID then walked[boughtItemID] = true end
@@ -933,7 +999,7 @@ local function nextShoppingIngredient(boughtItemID)
 	end
 	local function pickFrom(entry)
 		if not entry or not entry.itemID or walked[entry.itemID] then return nil end
-		local ok, need = isBuyableAHItem(entry.itemID, listName)
+		local ok, need = isBuyableAHItem(entry.itemID, listName, isPerm)
 		if ok and need > 0 then
 			return entry.itemID, need, entry.itemKey
 		end
@@ -947,13 +1013,16 @@ local function nextShoppingIngredient(boughtItemID)
 		if id then return id, need, key end
 	end
 	-- Fallback: pick any newly added AH item in the active list not yet in buyOrder.
-	local lists = ns.Shopping and ns.Shopping.OwnLists and ns.Shopping.OwnLists() or {}
-	for _, list in ipairs(lists) do
-		if not listName or list.name == listName then
+	local allLists = (ns.Shopping and ns.Shopping.AllLists and ns.Shopping.AllLists())
+		or (ns.Shopping and ns.Shopping.OwnLists and ns.Shopping.OwnLists()) or {}
+	for _, list in ipairs(allLists) do
+		local matches = not listName or (list.name == listName and (isPerm == nil or (list.permanent == true) == isPerm))
+		if matches then
 			for _, item in ipairs(list.items) do
-				local isOutput = ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(list.name, item.itemID) or false
+				local isOutput = (not list.permanent) and ns.Shopping and ns.Shopping.IsOutput
+					and ns.Shopping.IsOutput(list.name, item.itemID) or false
 				if not isOutput and not walked[item.itemID] then
-					local ok, need = isBuyableAHItem(item.itemID, listName)
+					local ok, need = isBuyableAHItem(item.itemID, listName, isPerm)
 					if ok and need > 0 then return item.itemID, need end
 				end
 			end
@@ -965,10 +1034,16 @@ end
 local function formatRowName(data)
 	local name = data.name
 	if not name or name == "" then return Color("muted", "Loading...") end
+	local colored
 	if data.quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[data.quality] then
-		return ITEM_QUALITY_COLORS[data.quality].hex .. name .. "|r"
+		colored = ITEM_QUALITY_COLORS[data.quality].hex .. name .. "|r"
+	else
+		colored = ns.Format.RarityColored(data.itemID, name)
 	end
-	return ns.Format.RarityColored(data.itemID, name)
+	local badge = data.tmogStatus and ns.Transmog and ns.Transmog.Badge
+		and ns.Transmog.Badge(data.tmogStatus, shopUI.browseTransmog == "source") or ""
+	if badge ~= "" then return badge .. " " .. colored end
+	return colored
 end
 
 local function resolveRowInfo(row)
@@ -1032,7 +1107,8 @@ local function searchItems(items, label)
 	for index, item in ipairs(items) do
 		local id = item.itemID
 		local isOutput = item.isOutput == true
-		local inBank = (not isOutput and not ns.Model.CRAFTS_FROM_BANK) and select(2, ns.Model.InBags(id)) or 0
+		local isPerm = item.permanent == true
+		local inBank = (not isPerm and not isOutput and not ns.Model.CRAFTS_FROM_BANK) and select(2, ns.Model.InBags(id)) or 0
 		local need = isOutput and 0 or math.max(0, (item.qty or 1) - math.min(inBank, item.qty or 1))
 		local knownName = ns.Format and ns.Format.ItemName and ns.Format.ItemName(id)
 		local unnamed = not (knownName and knownName ~= "")
@@ -1043,6 +1119,7 @@ local function searchItems(items, label)
 			unnamed = unnamed,
 			need = need,
 			isOutput = isOutput,
+			permanent = isPerm,
 			price = nil,
 			mktDiff = nil,
 			available = nil,
@@ -1107,31 +1184,84 @@ local function searchItems(items, label)
 	end
 end
 
-local function searchListByName(listName)
-	local lists = ns.Shopping and ns.Shopping.OwnLists and ns.Shopping.OwnLists() or {}
-	local items = {}
+local function searchListByName(listName, isPermFilter)
+	local lists = (ns.Shopping and ns.Shopping.AllLists and ns.Shopping.AllLists())
+		or (ns.Shopping and ns.Shopping.OwnLists and ns.Shopping.OwnLists()) or {}
+	local items, byID = {}, {}
 	for _, list in ipairs(lists) do
-		if not listName or list.name == listName then
+		local isPerm = list.permanent == true
+		local matches = not listName or (list.name == listName and (isPermFilter == nil or isPerm == (isPermFilter == true)))
+		if matches then
 			for _, item in ipairs(list.items) do
-				local isOutput = ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(list.name, item.itemID) or false
-				local skipVendor = not isOutput and ns.Prices and ns.Prices.BuysAtVendor and ns.Prices.BuysAtVendor(item.itemID)
+				local isOutput = (not isPerm) and ns.Shopping and ns.Shopping.IsOutput
+					and ns.Shopping.IsOutput(list.name, item.itemID) or false
+				local skipVendor = (not isPerm) and (not isOutput) and ns.Prices and ns.Prices.BuysAtVendor
+					and ns.Prices.BuysAtVendor(item.itemID)
 				if not skipVendor then
-					items[#items + 1] = { itemID = item.itemID, qty = item.qty, isOutput = isOutput }
+					local existing = byID[item.itemID]
+					if existing and existing.isOutput == isOutput then
+						existing.qty = (existing.qty or 1) + (item.qty or 1)
+						existing.permanent = existing.permanent and isPerm
+					else
+						local entry = { itemID = item.itemID, qty = item.qty, isOutput = isOutput, permanent = isPerm }
+						items[#items + 1] = entry
+						byID[item.itemID] = entry
+					end
 				end
 			end
 		end
 	end
 	shopUI.selectedList = listName
+	shopUI.selectedPermanent = listName ~= nil and (isPermFilter == true) or nil
 	if shopUI.drawLists then shopUI.drawLists() end
 	local short = listName and shortListLabel(listName) or "all lists"
 	searchItems(items, short)
 end
 
+local function hasActiveBrowseFilters()
+	return (shopUI.browseTransmog and shopUI.browseTransmog ~= "all")
+		or shopUI.browseUsable == true
+		or shopUI.browseGearOnly == true
+		or shopUI.browseCurrentExp == true
+end
+
+local function buildShopBrowseQuery(term)
+	local filters = {}
+	local ahFilter = Enum and Enum.AuctionHouseFilter
+	local wantUncollected = shopUI.browseTransmog == "uncollected" and ahFilter and ahFilter.UncollectedOnly ~= nil
+	local wantUsable = shopUI.browseUsable == true and ahFilter and ahFilter.UsableOnly ~= nil
+	local wantCurExp = shopUI.browseCurrentExp == true and ahFilter and ahFilter.CurrentExpansionOnly ~= nil
+	if wantUncollected then filters[#filters + 1] = ahFilter.UncollectedOnly end
+	if wantUsable then filters[#filters + 1] = ahFilter.UsableOnly end
+	if wantCurExp then filters[#filters + 1] = ahFilter.CurrentExpansionOnly end
+	if #filters > 0 and ahFilter then
+		for _, qName in ipairs({ "CommonQuality", "UncommonQuality", "RareQuality", "EpicQuality", "LegendaryQuality", "ArtifactQuality" }) do
+			if ahFilter[qName] ~= nil then filters[#filters + 1] = ahFilter[qName] end
+		end
+	end
+	local itemClassFilters = {}
+	if shopUI.browseGearOnly and Enum and Enum.ItemClass then
+		if Enum.ItemClass.Weapon ~= nil then itemClassFilters[#itemClassFilters + 1] = { classID = Enum.ItemClass.Weapon } end
+		if Enum.ItemClass.Armor ~= nil then itemClassFilters[#itemClassFilters + 1] = { classID = Enum.ItemClass.Armor } end
+	end
+	local sorts = {}
+	if Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price ~= nil then
+		sorts[1] = { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false }
+	end
+	return {
+		searchString = term,
+		sorts = sorts,
+		filters = filters,
+		itemClassFilters = itemClassFilters,
+	}
+end
+
 local function runBrowseSearch(term)
 	term = strtrim(term or "")
-	if term == "" then
+	local useFilters = hasActiveBrowseFilters()
+	if term == "" and not useFilters then
 		if shopUI.selectedList then
-			searchListByName(shopUI.selectedList)
+			searchListByName(shopUI.selectedList, shopUI.selectedPermanent)
 		else
 			searchListByName(nil)
 		end
@@ -1143,55 +1273,76 @@ local function runBrowseSearch(term)
 	shopUI.mode = "browse"
 	shopUI.sortCol, shopUI.sortAsc = "price", true
 	shopUI.selectedList = nil
+	shopUI.selectedPermanent = nil
 	if shopUI.drawLists then shopUI.drawLists() end
 	shopUI.results = {}
 	local gen = (shopUI.gen or 0) + 1
 	shopUI.gen = gen
 	shopUI.searching = true
-	shopUI.emptyMessage = Color("simulated", format("Searching auction house for \"%s\"...", term))
-	shopUI.statusMessage = Color("simulated", format("Searching for \"%s\"...", term))
+	local label = term ~= "" and format("\"%s\"", term) or "filtered items"
+	shopUI.emptyMessage = Color("simulated", format("Searching auction house for %s...", label))
+	shopUI.statusMessage = Color("simulated", format("Searching for %s...", label))
 	drawResults()
 
-	Search.BrowseQuery(SHOP_OWNER, term, function(browseResults)
+	local function onBrowseDone(browseResults)
 		if shopUI.gen ~= gen then return end
 		shopUI.searching = false
 		shopUI.results = {}
 		shopUI.hasUnnamed = false
+		local tmog = ns.Transmog
+		local tmogMode = shopUI.browseTransmog or "all"
 		if type(browseResults) == "table" then
 			for index, res in ipairs(browseResults) do
 				local key = res and res.itemKey
 				if key and key.itemID then
-					local info = index <= 40 and C_AuctionHouse.GetItemKeyInfo(key) or nil
-					local name = info and info.itemName
-					if not name or name == "" then
-						name = (ns.Format and ns.Format.ItemName and ns.Format.ItemName(key.itemID))
-							or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(key.itemID))
+					local pass = true
+					if tmogMode ~= "all" and tmog and tmog.MatchesFilter then
+						pass = tmog.MatchesFilter(tmogMode, key.itemID, key)
 					end
-					local unnamed = not (name and name ~= "")
-					if unnamed then shopUI.hasUnnamed = true end
-					local livePrice = res.minPrice and res.minPrice > 0 and res.minPrice or nil
-					shopUI.results[#shopUI.results + 1] = {
-						itemID = key.itemID,
-						itemKey = key,
-						name = name,
-						unnamed = unnamed,
-						quality = info and info.quality,
-						icon = info and info.iconFileID,
-						price = livePrice,
-						mktDiff = marketDiffPercent(key.itemID, livePrice),
-						available = res.totalQuantity or 0,
-						need = nil,
-						order = index,
-					}
+					if pass and shopUI.browseUsable and tmog and tmog.IsUsable then
+						pass = tmog.IsUsable(key.itemID)
+					end
+					if pass then
+						local info = index <= 40 and C_AuctionHouse.GetItemKeyInfo(key) or nil
+						local name = info and info.itemName
+						if not name or name == "" then
+							name = (ns.Format and ns.Format.ItemName and ns.Format.ItemName(key.itemID))
+								or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(key.itemID))
+						end
+						local unnamed = not (name and name ~= "")
+						if unnamed then shopUI.hasUnnamed = true end
+						local livePrice = res.minPrice and res.minPrice > 0 and res.minPrice or nil
+						local tmogStatus = tmog and tmog.Status and tmog.Status(key.itemID, key) or nil
+						shopUI.results[#shopUI.results + 1] = {
+							itemID = key.itemID,
+							itemKey = key,
+							name = name,
+							unnamed = unnamed,
+							quality = info and info.quality,
+							icon = info and info.iconFileID,
+							price = livePrice,
+							mktDiff = marketDiffPercent(key.itemID, livePrice),
+							available = res.totalQuantity or 0,
+							tmogStatus = tmogStatus,
+							need = nil,
+							order = index,
+						}
+					end
 				end
 			end
 		end
 		if #shopUI.results == 0 then
-			shopUI.emptyMessage = Color("muted", format("No auctions found for \"%s\".", term))
+			shopUI.emptyMessage = Color("muted", format("No auctions found for %s.", label))
 		end
 		shopUI.statusMessage = nil
 		drawResults()
-	end)
+	end
+
+	if useFilters and Search.BrowseFiltered then
+		Search.BrowseFiltered(SHOP_OWNER, buildShopBrowseQuery(term), onBrowseDone)
+	else
+		Search.BrowseQuery(SHOP_OWNER, term, onBrowseDone)
+	end
 end
 
 local syncResultNeeds
@@ -1239,10 +1390,84 @@ local function buildShoppingPane(parent)
 	searchAllBtn:SetPoint("LEFT", searchBtn, "RIGHT", 6, 0)
 	searchAllBtn:SetScript("OnClick", function() searchListByName(nil) end)
 
+	local newListBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+	newListBtn:SetText("+ New list")
+	newListBtn:SetSize(86, 22)
+	newListBtn:SetPoint("LEFT", searchAllBtn, "RIGHT", 6, 0)
+	newListBtn:SetScript("OnClick", function()
+		if ns.ShoppingList and ns.ShoppingList.OpenPermanentDialog then
+			ns.ShoppingList.OpenPermanentDialog()
+		end
+	end)
+	newListBtn:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+		GameTooltip:SetText("New permanent shopping list")
+		GameTooltip:AddLine("Create an account-wide or character-bound shopping list that stays even after you buy its items (default quantity 1).", 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	newListBtn:SetScript("OnLeave", GameTooltip_Hide)
+
+	local filterBtn = CreateFrame("DropdownButton", nil, parent, "WowStyle1FilterDropdownTemplate")
+	filterBtn:SetSize(80, 22)
+	filterBtn:SetPoint("LEFT", newListBtn, "RIGHT", 6, 0)
+	filterBtn:SetText(FILTER or "Filter")
+	local function validateShopFilter()
+		if filterBtn.ValidateResetState then filterBtn:ValidateResetState() end
+	end
+	if filterBtn.SetIsDefaultCallback then
+		filterBtn:SetIsDefaultCallback(function() return not hasActiveBrowseFilters() end)
+	end
+	if filterBtn.SetDefaultCallback then
+		filterBtn:SetDefaultCallback(function()
+			shopUI.browseTransmog = "all"
+			shopUI.browseUsable = false
+			shopUI.browseGearOnly = false
+			shopUI.browseCurrentExp = false
+			validateShopFilter()
+		end)
+	end
+	if filterBtn.SetupMenu then
+		filterBtn:SetupMenu(function(_, root)
+			root:CreateTitle("Search filters")
+			if ns.Transmog and ns.Transmog.Supported and ns.Transmog.Supported() then
+				local tmogMenu = root:CreateButton("Transmog")
+				for _, opt in ipairs(ns.Transmog.FILTERS) do
+					tmogMenu:CreateRadio(opt.label,
+						function() return (shopUI.browseTransmog or "all") == opt.key end,
+						function()
+							shopUI.browseTransmog = opt.key
+							validateShopFilter()
+						end)
+				end
+			end
+			root:CreateCheckbox("Usable by this character only",
+				function() return shopUI.browseUsable == true end,
+				function()
+					shopUI.browseUsable = not shopUI.browseUsable
+					validateShopFilter()
+				end)
+			root:CreateCheckbox("Weapons & Armor only",
+				function() return shopUI.browseGearOnly == true end,
+				function()
+					shopUI.browseGearOnly = not shopUI.browseGearOnly
+					validateShopFilter()
+				end)
+			if ns.QUALITY_CRAFTING then
+				root:CreateCheckbox("Current expansion only",
+					function() return shopUI.browseCurrentExp == true end,
+					function()
+						shopUI.browseCurrentExp = not shopUI.browseCurrentExp
+						validateShopFilter()
+					end)
+			end
+		end)
+	end
+	shopUI.filterButton = filterBtn
+
 	local stopBtn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
 	stopBtn:SetText("Stop")
 	stopBtn:SetSize(58, 22)
-	stopBtn:SetPoint("LEFT", searchAllBtn, "RIGHT", 6, 0)
+	stopBtn:SetPoint("LEFT", filterBtn, "RIGHT", 6, 0)
 	stopBtn:SetScript("OnClick", function() stopShopSearch(Color("muted", "Search stopped.")) end)
 	stopBtn:Hide()
 	shopUI.stopButton = stopBtn
@@ -1276,13 +1501,23 @@ local function buildShoppingPane(parent)
 			row.clear:SetScript("OnClick", function()
 				local d = row.data
 				if d and d.header then
-					if shopUI.selectedList == d.name then shopUI.selectedList = nil end
-					ns.Shopping.ClearOwn(d.name)
+					if d.permanent then
+						if ns.ShoppingList and ns.ShoppingList.ConfirmDeletePermanent then
+							ns.ShoppingList.ConfirmDeletePermanent(d.name)
+						end
+					else
+						if shopUI.selectedList == d.name and shopUI.selectedPermanent ~= true then
+							shopUI.selectedList = nil
+							shopUI.selectedPermanent = nil
+						end
+						ns.Shopping.ClearOwn(d.name)
+					end
 				end
 			end)
 			row.clear:SetScript("OnEnter", function(self)
+				local d = row.data
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-				GameTooltip:SetText("Clear this list")
+				GameTooltip:SetText(d and d.permanent and "Delete permanent list" or "Clear this list")
 				GameTooltip:Show()
 			end)
 			row.clear:SetScript("OnLeave", GameTooltip_Hide)
@@ -1300,7 +1535,7 @@ local function buildShoppingPane(parent)
 			sHl:SetColorTexture(1, 0.85, 0.3, 0.25)
 			row.scan:SetScript("OnClick", function()
 				local d = row.data
-				if d and d.header then searchListByName(d.name) end
+				if d and d.header then searchListByName(d.name, d.permanent == true) end
 			end)
 			row.scan:SetScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -1308,6 +1543,25 @@ local function buildShoppingPane(parent)
 				GameTooltip:Show()
 			end)
 			row.scan:SetScript("OnLeave", GameTooltip_Hide)
+
+			row.addBtn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+			row.addBtn:SetText("+")
+			row.addBtn:SetSize(18, LIST_ROW_HEIGHT - 6)
+			row.addBtn:SetPoint("RIGHT", row.scan, "LEFT", -2, 0)
+			row.addBtn:SetScript("OnClick", function()
+				local d = row.data
+				if d and d.header and d.permanent and ns.ShoppingList and ns.ShoppingList.OpenPermanentItemDialog then
+					ns.ShoppingList.OpenPermanentItemDialog(d.name)
+				end
+			end)
+			row.addBtn:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:SetText("Add ingredient")
+				GameTooltip:AddLine("Add an item to this permanent list (default quantity 1).", 1, 1, 1, true)
+				GameTooltip:Show()
+			end)
+			row.addBtn:SetScript("OnLeave", GameTooltip_Hide)
+			row.addBtn:Hide()
 
 			row.tag = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 			row.tag:SetPoint("RIGHT", -4, 0)
@@ -1321,17 +1575,51 @@ local function buildShoppingPane(parent)
 				local d = self.data
 				if not d then return end
 				if d.header then
-					searchListByName(d.name)
+					if btn == "RightButton" then
+						GameTooltip:Hide()
+						if d.permanent and ns.ShoppingList and ns.ShoppingList.OpenPermanentHeaderMenu then
+							ns.ShoppingList.OpenPermanentHeaderMenu(self, d.name, d.scope, function(root)
+								root:CreateButton("Search AH", function() searchListByName(d.name, true) end)
+							end)
+						elseif MenuUtil and MenuUtil.CreateContextMenu then
+							MenuUtil.CreateContextMenu(self, function(_, root)
+								root:CreateTitle(d.name)
+								root:CreateButton("Search AH", function() searchListByName(d.name, false) end)
+								if ns.ShoppingList and ns.ShoppingList.OpenPermanentDialog then
+									root:CreateButton("Save as permanent list...", function()
+										ns.ShoppingList.OpenPermanentDialog({ copyFromOwn = d.name })
+									end)
+								end
+								root:CreateDivider()
+								root:CreateButton("Clear list", function()
+									if shopUI.selectedList == d.name and shopUI.selectedPermanent ~= true then
+										shopUI.selectedList = nil
+										shopUI.selectedPermanent = nil
+									end
+									ns.Shopping.ClearOwn(d.name)
+								end)
+							end)
+						end
+					else
+						searchListByName(d.name, d.permanent == true)
+					end
 				elseif btn == "RightButton" then
 					GameTooltip:Hide()
-					ns.Shopping.RemoveOwn(d.listName, d.itemID)
+					if d.permanent and ns.ShoppingList and ns.ShoppingList.OpenPermanentItemMenu then
+						ns.ShoppingList.OpenPermanentItemMenu(self, d.listName, d.itemID)
+					else
+						ns.Shopping.RemoveOwn(d.listName, d.itemID)
+					end
 				elseif IsModifiedClick() then
 					local _, link = C_Item.GetItemInfo(d.itemID)
-					if link and ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(link) end
+					if ns.UI and ns.UI.HandleModifiedItemClick then
+						ns.UI.HandleModifiedItemClick(link or ("item:" .. d.itemID))
+					end
 				else
 					shopUI.selectedList = d.listName
+					shopUI.selectedPermanent = d.permanent == true
 					local want = (d.buyQty and d.buyQty > 0) and d.buyQty or (d.qty or 1)
-					openInlineBuy(d.itemID, want, nil, { source = "left", listName = d.listName })
+					openInlineBuy(d.itemID, want, nil, { source = "left", listName = d.listName, permanent = d.permanent == true })
 					if shopUI.drawLists then shopUI.drawLists() end
 				end
 			end)
@@ -1341,10 +1629,21 @@ local function buildShoppingPane(parent)
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 				if d.header then
 					GameTooltip:SetText(d.name)
+					if d.permanent then
+						local scopeLabel = d.scope == "char" and "Character-bound" or "Account-wide"
+						GameTooltip:AddLine(format("Permanent list (%s) — stays after buying.", scopeLabel), 1, 1, 1, true)
+					end
 					GameTooltip:AddLine(Color("simulated", "Click: search AH for all items in this list"))
+					GameTooltip:AddLine(Color("simulated", d.permanent
+						and "Right-click: add item, rename, switch scope, or delete"
+						or "Right-click: save as permanent list or clear"))
 				else
 					GameTooltip:SetItemByID(d.itemID)
 					GameTooltip:AddLine(" ")
+					if d.permanent then
+						local scopeLabel = d.scope == "char" and "Character-bound" or "Account-wide"
+						GameTooltip:AddLine(Color("simulated", format("Permanent list (%s) — stays after buying", scopeLabel)))
+					end
 					if d.vendor then
 						GameTooltip:AddLine(VENDOR_ICON .. " " .. Color("simulated", "Sold by a vendor"))
 					elseif d.buyQty == 0 and d.bankQty > 0 then
@@ -1352,7 +1651,7 @@ local function buildShoppingPane(parent)
 					else
 						GameTooltip:AddLine(Color("simulated", "Click: buy here"))
 					end
-					GameTooltip:AddLine(Color("simulated", "Right-click: remove from list"))
+					GameTooltip:AddLine(Color("simulated", d.permanent and "Right-click: set quantity or remove" or "Right-click: remove from list"))
 				end
 				GameTooltip:Show()
 			end)
@@ -1360,24 +1659,35 @@ local function buildShoppingPane(parent)
 		end
 		row.data = data
 		local header = data.header == true
+		local isPerm = data.permanent == true
 		local activeBuyID = buyPaneOpen() and ns.BuyPane and ns.BuyPane.CurrentItemID and ns.BuyPane.CurrentItemID() or nil
-		local isSelectedRow = (header and shopUI.selectedList == data.name)
+		local sameKind = shopUI.selectedPermanent == nil or (shopUI.selectedPermanent == isPerm)
+		local isSelectedRow = (header and shopUI.selectedList == data.name and sameKind)
 			or (not header and activeBuyID ~= nil and activeBuyID == data.itemID
-				and (not shopUI.selectedList or shopUI.selectedList == data.listName))
+				and (not shopUI.selectedList or (shopUI.selectedList == data.listName and sameKind)))
 		row.headerBg:SetShown(header)
 		row.selBg:SetShown(isSelectedRow)
 		row.stripe:SetShown(not header and not isSelectedRow and data.stripe == true)
 		row.clear:SetShown(header)
 		row.scan:SetShown(header)
+		row.addBtn:SetShown(header and isPerm)
 		row.tag:SetShown(not header)
 		row.text:ClearAllPoints()
 		row.text:SetPoint("LEFT", header and 6 or 12, 0)
 		if header then
-			row.text:SetPoint("RIGHT", row.scan, "LEFT", -4, 0)
+			row.text:SetPoint("RIGHT", isPerm and row.addBtn or row.scan, "LEFT", -4, 0)
 			row.text:SetFontObject("GameFontNormal")
-			local short, isTemp = shortListLabel(data.name)
-			local badge = isTemp and (" " .. Color("simulated", "Temp")) or ""
-			row.text:SetText(short .. badge .. " " .. Color("muted", format("(%d)", data.count or 0)))
+			if isPerm then
+				local star = (C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("auctionhouse-icon-favorite"))
+					and "|A:auctionhouse-icon-favorite:13:13|a " or Color("heading", "* ")
+				local scopeTag = data.scope == "char" and Color("good", "Char") or Color("simulated", "Acct")
+				row.text:SetText(star .. data.name .. " "
+					.. Color("muted", format("(%d·", data.count or 0)) .. scopeTag .. Color("muted", ")"))
+			else
+				local short, isTemp = shortListLabel(data.name)
+				local badge = isTemp and (" " .. Color("simulated", "Temp")) or ""
+				row.text:SetText(short .. badge .. " " .. Color("muted", format("(%d)", data.count or 0)))
+			end
 		else
 			row.text:SetPoint("RIGHT", row.tag, "LEFT", -4, 0)
 			row.text:SetFontObject("GameFontHighlight")
@@ -1521,16 +1831,39 @@ local function buildShoppingPane(parent)
 			row.name:SetJustifyH("LEFT")
 			row.name:SetWordWrap(false)
 
-			row:SetScript("OnClick", function(self)
+			row:SetScript("OnClick", function(self, btn)
 				local d = self.data
 				if not (d and d.itemID) then return end
+				if btn == "RightButton" and MenuUtil and MenuUtil.CreateContextMenu then
+					GameTooltip:Hide()
+					MenuUtil.CreateContextMenu(self, function(_, root)
+						root:CreateTitle(formatRowName(d))
+						root:CreateButton("Buy here", function()
+							local buyOpts = shopUI.mode == "list"
+								and { source = "results", listName = shopUI.selectedList, permanent = shopUI.selectedPermanent }
+								or { source = "browse" }
+							openInlineBuy(d.itemID, (d.need and d.need > 0) and d.need or 1, d.itemKey, buyOpts)
+						end)
+						if ns.Transmog and ns.Transmog.IsDressable and ns.Transmog.IsDressable(d.itemID, d.itemKey) then
+							root:CreateButton("Preview on character", function()
+								ns.Transmog.Preview(d.itemID, d.itemKey)
+							end)
+						end
+						if ns.ShoppingList and ns.ShoppingList.AddPermanentMenuItems then
+							ns.ShoppingList.AddPermanentMenuItems(root, d.itemID)
+						end
+					end)
+					return
+				end
 				if IsModifiedClick() then
 					local _, link = C_Item.GetItemInfo(d.itemID)
-					if link and ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(link) end
+					if ns.UI and ns.UI.HandleModifiedItemClick then
+						ns.UI.HandleModifiedItemClick(link or ("item:" .. d.itemID), d.itemKey)
+					end
 					return
 				end
 				local buyOpts = shopUI.mode == "list"
-					and { source = "results", listName = shopUI.selectedList }
+					and { source = "results", listName = shopUI.selectedList, permanent = shopUI.selectedPermanent }
 					or { source = "browse" }
 				openInlineBuy(d.itemID, (d.need and d.need > 0) and d.need or 1, d.itemKey, buyOpts)
 			end)
@@ -1545,10 +1878,15 @@ local function buildShoppingPane(parent)
 				elseif d.need and d.need > 0 and d.price then
 					GameTooltip:AddLine(Color("muted", format("Need %d  ·  Total: ", d.need)) .. exact(d.price * d.need))
 				end
+				local tmogLine = d.tmogStatus and ns.Transmog and ns.Transmog.TooltipLine
+					and ns.Transmog.TooltipLine(d.tmogStatus)
+				if tmogLine then GameTooltip:AddLine(tmogLine) end
+				local previewHint = (ns.Transmog and ns.Transmog.IsDressable and ns.Transmog.IsDressable(d.itemID, d.itemKey))
+					and "  ·  Ctrl-click: preview" or ""
 				if d.need and d.need > 0 then
-					GameTooltip:AddLine(Color("simulated", format("Click: buy here (%d pre-filled)", d.need)))
+					GameTooltip:AddLine(Color("simulated", format("Click: buy here (%d pre-filled)%s", d.need, previewHint)))
 				else
-					GameTooltip:AddLine(Color("simulated", "Click: buy here"))
+					GameTooltip:AddLine(Color("simulated", "Click: buy here" .. previewHint))
 				end
 				GameTooltip:Show()
 			end)
@@ -1633,29 +1971,36 @@ local function buildShoppingPane(parent)
 			end
 			-- All AH ingredients in this shopping list walk have been bought.
 			local listName = shopUI.buyListName
+			local wasPerm = shopUI.buyPermanent == true
 			local walked = shopUI.boughtInWalk or {}
 			local remainingNonAH = false
-			local lists = ns.db and ns.db.ownLists or {}
-			local function hasUnwalkedNonOutput(name, items)
-				for id in pairs(items or {}) do
-					local isOutput = ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(name, id) or false
-					if not isOutput and not walked[id] then return true end
+			if not wasPerm then
+				local lists = ns.db and ns.db.ownLists or {}
+				local function hasUnwalkedNonOutput(name, items)
+					for id in pairs(items or {}) do
+						local isOutput = ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(name, id) or false
+						if not isOutput and not walked[id] then return true end
+					end
+					return false
 				end
-				return false
-			end
-			if listName then
-				remainingNonAH = hasUnwalkedNonOutput(listName, lists[listName])
-				if not lists[listName] then shopUI.selectedList = nil end
-			else
-				for name, items in pairs(lists) do
-					if hasUnwalkedNonOutput(name, items) then remainingNonAH = true; break end
+				if listName then
+					remainingNonAH = hasUnwalkedNonOutput(listName, lists[listName])
+					if not lists[listName] then
+						shopUI.selectedList = nil
+						shopUI.selectedPermanent = nil
+					end
+				else
+					for name, items in pairs(lists) do
+						if hasUnwalkedNonOutput(name, items) then remainingNonAH = true; break end
+					end
 				end
 			end
 			closeInlineBuy(true)
 			clearBuyWalk()
 			syncResultNeeds()
-			shopUI.statusMessage = Color("profit", format("Bought %s — %s", boughtLabel,
-				remainingNonAH and "all auction house items bought!" or "shopping list complete!"))
+			local doneSuffix = wasPerm and "finished permanent list (list kept)!"
+				or (remainingNonAH and "all auction house items bought!" or "shopping list complete!")
+			shopUI.statusMessage = Color("profit", format("Bought %s — %s", boughtLabel, doneSuffix))
 			drawResults()
 			if shopUI.drawLists then shopUI.drawLists() end
 			return true
@@ -1669,8 +2014,10 @@ local function buildShoppingPane(parent)
 		if not shopUI.listBox then return end
 		local rows, total, itemCount = {}, 0, 0
 		local listUnnamed = false
-		for _, list in ipairs(ns.Shopping.OwnLists()) do
-			rows[#rows + 1] = { header = true, name = list.name, count = #list.items }
+		local allLists = (ns.Shopping.AllLists and ns.Shopping.AllLists()) or ns.Shopping.OwnLists()
+		for _, list in ipairs(allLists) do
+			local isPerm = list.permanent == true
+			rows[#rows + 1] = { header = true, name = list.name, count = #list.items, permanent = isPerm, scope = list.scope }
 			for index, item in ipairs(list.items) do
 				if not (ns.Format and ns.Format.ItemName and ns.Format.ItemName(item.itemID)) then
 					listUnnamed = true
@@ -1678,11 +2025,11 @@ local function buildShoppingPane(parent)
 						C_Item.RequestLoadItemDataByID(item.itemID)
 					end
 				end
-				local isOutput = ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(list.name, item.itemID) or false
-				local inBank = (not isOutput and not ns.Model.CRAFTS_FROM_BANK) and select(2, ns.Model.InBags(item.itemID)) or 0
+				local isOutput = (not isPerm) and ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(list.name, item.itemID) or false
+				local inBank = (not isPerm and not isOutput and not ns.Model.CRAFTS_FROM_BANK) and select(2, ns.Model.InBags(item.itemID)) or 0
 				local bankQty = math.min(inBank, item.qty)
 				local buyQty = isOutput and 0 or (item.qty - bankQty)
-				local vendor = buyQty > 0 and ns.Prices.BuysAtVendor(item.itemID) or false
+				local vendor = (not isPerm) and buyQty > 0 and ns.Prices.BuysAtVendor(item.itemID) or false
 				itemCount = itemCount + 1
 				if buyQty > 0 then
 					local price = ns.Prices.Buy(item.itemID)
@@ -1693,6 +2040,8 @@ local function buildShoppingPane(parent)
 					itemID = item.itemID,
 					qty = item.qty,
 					isOutput = isOutput,
+					permanent = isPerm,
+					scope = list.scope,
 					bankQty = bankQty,
 					buyQty = buyQty,
 					vendor = vendor,
@@ -1733,25 +2082,15 @@ end
 
 syncResultNeeds = function()
 	if shopUI.mode ~= "list" or not (shopUI.results and #shopUI.results > 0) then return false end
-	local lists = ns.db and ns.db.ownLists or {}
-	local targetList = shopUI.selectedList
+	local isTargetPerm = shopUI.selectedList ~= nil and shopUI.selectedPermanent == true
 	local changed = false
 	for _, row in ipairs(shopUI.results) do
 		if not row.isOutput then
-			local listQty = 0
-			if targetList then
-				listQty = (lists[targetList] and lists[targetList][row.itemID]) or 0
-			else
-				for name, items in pairs(lists) do
-					if not (ns.Shopping and ns.Shopping.IsOutput and ns.Shopping.IsOutput(name, row.itemID)) then
-						listQty = listQty + (items[row.itemID] or 0)
-					end
-				end
-			end
-			local inBank = (not ns.Model.CRAFTS_FROM_BANK) and select(2, ns.Model.InBags(row.itemID)) or 0
-			local newNeed = math.max(0, listQty - math.min(inBank, listQty))
+			local newNeed = needForItem(row.itemID)
 			if newNeed ~= (row.need or 0) then
-				if (row.need or 0) > 0 and newNeed == 0 then row.boughtDone = true end
+				if (not isTargetPerm) and (not row.permanent) and (row.need or 0) > 0 and newNeed == 0 then
+					row.boughtDone = true
+				end
 				row.need = newNeed
 				changed = true
 			end
@@ -2113,11 +2452,11 @@ end
 
 -- Switches to the embedded Shopping mode, selects `listName`, and live-searches
 -- its auctionable items right inside the two-pane results table.
-function AHTabs.SearchShoppingList(listName)
+function AHTabs.SearchShoppingList(listName, isPermanent)
 	if not AHTabs.IsActive() then return false end
 	if not tabEnabled("shop") then return false end
 	if not AHTabs.Select("shop") then return false end
-	searchListByName(listName)
+	searchListByName(listName, isPermanent)
 	return true
 end
 
@@ -2133,6 +2472,7 @@ events:SetScript("OnEvent", function(_, event)
 		stopShopSearch()
 		shopUI.results = {}
 		shopUI.selectedList = nil
+		shopUI.selectedPermanent = nil
 		shopUI.statusMessage = nil
 		shopUI.hasUnnamed = false
 		shopUI.listHasUnnamed = false
@@ -2162,3 +2502,14 @@ events:SetScript("OnEvent", function(_, event)
 		end
 	end)
 end)
+
+if ns.Transmog and ns.Transmog.Watch then
+	ns.Transmog.Watch(function()
+		if not (isShopShown() and shopUI.results and #shopUI.results > 0) then return end
+		local tmog = ns.Transmog
+		for _, row in ipairs(shopUI.results) do
+			row.tmogStatus = tmog.Status(row.itemID, row.itemKey)
+		end
+		drawResults()
+	end)
+end

@@ -52,6 +52,11 @@ local function loadSettings()
 	-- The last two were never released.
 	db.leastConcentration, db.concentrationGoal, db.concentrationLast = nil, nil, nil
 	db.listRateMin, db.listRateMax = nil, nil -- replaced by per-profession db.listRateByProf
+	-- Up to 6.5.6 `auctionWindow` was a boolean for jumping to Shopping when it had items;
+	-- now `ahOpenTab` selects which tab opens automatically at the auction house.
+	if db.ahOpenTab == nil and db.auctionWindow then
+		db.ahOpenTab = "shopping_items"
+	end
 	for key, value in pairs(ns.DEFAULTS) do
 		if db[key] == nil then db[key] = value end
 	end
@@ -59,6 +64,9 @@ local function loadSettings()
 	db.tsmOrders = db.tsmOrders or {} -- the Patron tab's running TSM search (see Patron.lua)
 	db.listItems = db.listItems or {} -- what Craftonomics put on each Auctionator shopping list (see Shopping.lua)
 	db.ownLists = db.ownLists or {} -- Craftonomics' own shopping lists (see Shopping.lua)
+	db.permanentLists = db.permanentLists or {} -- Account-wide permanent shopping lists (see Shopping.lua)
+	CraftonomicsCharDB = CraftonomicsCharDB or {}
+	CraftonomicsCharDB.permanentLists = CraftonomicsCharDB.permanentLists or {} -- Character-bound permanent shopping lists
 	-- What each recipe and order put on those lists and on Auctionator's (see Shopping.lua).
 	db.listSources = db.listSources or {}
 	db.listSources.own = db.listSources.own or {}

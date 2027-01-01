@@ -35,6 +35,7 @@ local state = {
 	initialNeed = 0,
 	boughtThisVisit = 0,
 	hadNeed = false,
+	isPermanent = false,
 	carryStatus = nil,
 	waitingQuote = false,
 	confirmPending = false,
@@ -124,7 +125,12 @@ end
 
 local function updateNeedBadge()
 	if not ui.needText then return end
-	local need = (callbacks and callbacks.getNeed and state.itemID) and (callbacks.getNeed(state.itemID) or 0) or 0
+	local need
+	if state.isPermanent then
+		need = math.max(0, (state.initialNeed or 1) - (state.boughtThisVisit or 0))
+	else
+		need = (callbacks and callbacks.getNeed and state.itemID) and (callbacks.getNeed(state.itemID) or 0) or 0
+	end
 	state.needQty = need
 	if need > 0 then
 		state.hadNeed = true
@@ -469,13 +475,24 @@ local function buildUI(parent, anchorInset)
 		if not state.itemID then return end
 		GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
 		GameTooltip:SetItemByID(state.itemID)
+		local tmogLine = ns.Transmog and ns.Transmog.Status and ns.Transmog.TooltipLine
+			and ns.Transmog.TooltipLine(ns.Transmog.Status(state.itemID, state.itemKey))
+		if tmogLine then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine(tmogLine)
+		end
+		if ns.Transmog and ns.Transmog.IsDressable and ns.Transmog.IsDressable(state.itemID, state.itemKey) then
+			GameTooltip:AddLine(Color("simulated", "Ctrl-click: preview on character"))
+		end
 		GameTooltip:Show()
 	end)
 	itemBtn:SetScript("OnLeave", GameTooltip_Hide)
 	itemBtn:SetScript("OnClick", function()
 		if state.itemID and IsModifiedClick() then
 			local _, link = C_Item.GetItemInfo(state.itemID)
-			if link and ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(link) end
+			if ns.UI and ns.UI.HandleModifiedItemClick then
+				ns.UI.HandleModifiedItemClick(link or ("item:" .. state.itemID), state.itemKey)
+			end
 		end
 	end)
 	ui.itemIcon, ui.itemName = itemIcon, itemName
@@ -812,8 +829,11 @@ local function buildUI(parent, anchorInset)
 			row:SetScript("OnClick", function(self)
 				local d = self.data
 				if not d then return end
-				if IsModifiedClick() and d.itemLink then
-					if ns.UI and ns.UI.HandleModifiedItemClick then ns.UI.HandleModifiedItemClick(d.itemLink) end
+				if IsModifiedClick() then
+					local link = d.itemLink or (state.itemID and (select(2, C_Item.GetItemInfo(state.itemID)) or ("item:" .. state.itemID)))
+					if link and ns.UI and ns.UI.HandleModifiedItemClick then
+						ns.UI.HandleModifiedItemClick(link, state.itemKey)
+					end
 					return
 				end
 				state.selectedAuction = d
@@ -829,6 +849,16 @@ local function buildUI(parent, anchorInset)
 				elseif state.itemID then
 					GameTooltip:SetItemByID(state.itemID)
 				end
+				local tmogSt = ns.Transmog and ns.Transmog.Status
+					and ns.Transmog.Status(d.itemLink or state.itemID, state.itemKey)
+				local tmogLine = tmogSt and ns.Transmog.TooltipLine and ns.Transmog.TooltipLine(tmogSt)
+				if tmogLine then
+					GameTooltip:AddLine(" ")
+					GameTooltip:AddLine(tmogLine)
+				end
+				if ns.Transmog and ns.Transmog.IsDressable and ns.Transmog.IsDressable(d.itemLink or state.itemID, state.itemKey) then
+					GameTooltip:AddLine(Color("simulated", "Ctrl-click: preview on character"))
+				end
 				GameTooltip:Show()
 			end)
 			row:SetScript("OnLeave", GameTooltip_Hide)
@@ -837,7 +867,11 @@ local function buildUI(parent, anchorInset)
 		row.sel:SetShown(data.selected == true)
 		row.stripe:SetShown(not data.selected and data.stripe == true)
 		local ownTag = data.mine and (" " .. Color("muted", "(You)")) or ""
-		row.buyout:SetText(exact(data.price) .. ownTag)
+		local tmogSt = ns.Transmog and ns.Transmog.Status
+			and ns.Transmog.Status(data.itemLink or state.itemID, state.itemKey)
+		local tmogBadge = tmogSt and ns.Transmog.Badge and ns.Transmog.Badge(tmogSt, true) or ""
+		local prefix = tmogBadge ~= "" and (tmogBadge .. " ") or ""
+		row.buyout:SetText(prefix .. exact(data.price) .. ownTag)
 		row.bid:SetText((data.bid and data.bid > 0) and exact(data.bid) or Color("muted", "-"))
 		row.qty:SetText(BreakUpLargeNumbers(data.qty or 1))
 		row.ilvl:SetText((data.itemLevel and data.itemLevel > 0) and tostring(data.itemLevel) or Color("muted", "-"))
@@ -882,8 +916,11 @@ local function finishPurchaseSuccess(boughtQty)
 		BuyPane.RefreshNeed(true)
 		local checkOnBuy = not (ns.db and (ns.db.checkOff == false or (ns.db.checkOffWhen or "buy") ~= "buy"))
 		local fulfilled = state.hadNeed and (
-			(state.needQty or 0) <= 0
-			or (not checkOnBuy and (state.initialNeed or 0) > 0 and (state.boughtThisVisit or 0) >= state.initialNeed)
+			(state.isPermanent and (state.initialNeed or 0) > 0 and (state.boughtThisVisit or 0) >= state.initialNeed)
+			or ((not state.isPermanent) and (
+				(state.needQty or 0) <= 0
+				or (not checkOnBuy and (state.initialNeed or 0) > 0 and (state.boughtThisVisit or 0) >= state.initialNeed)
+			))
 		)
 		if fulfilled and callbacks and callbacks.onItemBought then
 			if callbacks.onItemBought(boughtID, boughtQty or 1, boughtName) then
@@ -987,7 +1024,7 @@ function BuyPane.Attach(parent, anchorInset, cbs)
 	end
 end
 
-function BuyPane.Open(itemID, qty, itemKey, initialStatus)
+function BuyPane.Open(itemID, qty, itemKey, initialStatus, isPermanent)
 	if not (root and itemID) then return false end
 	cancelQuote()
 	state.open = true
@@ -998,7 +1035,9 @@ function BuyPane.Open(itemID, qty, itemKey, initialStatus)
 	state.purchasing = false
 	state.selectedAuction = nil
 	state.itemConfirming = false
+	state.isPermanent = isPermanent == true
 	local need = (callbacks and callbacks.getNeed) and (callbacks.getNeed(itemID) or 0) or 0
+	if state.isPermanent and need <= 0 then need = (qty and qty > 0) and qty or 1 end
 	state.needQty = need
 	state.initialNeed = need
 	state.boughtThisVisit = 0
@@ -1022,6 +1061,7 @@ function BuyPane.Close(silent)
 	state.loading = false
 	state.itemConfirming = false
 	state.selectedAuction = nil
+	state.isPermanent = false
 	state.carryStatus = nil
 	Search.Drop(BUY_OWNER)
 	if root then root:Hide() end
@@ -1052,4 +1092,10 @@ function BuyPane.RefreshNeed(syncQty)
 			end
 		end
 	end
+end
+
+if ns.Transmog and ns.Transmog.Watch then
+	ns.Transmog.Watch(function()
+		if state.open and not state.isCommodity then updateItemView() end
+	end)
 end
