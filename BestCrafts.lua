@@ -221,7 +221,10 @@ end
 -- Forever the window shows the profession (Engineering, 202) while its recipes
 -- belong to a part of it with an ID of its own (2941), whose parent it is.
 local function listable(recipeID, info, professionID)
-	if not (info and info.learned) or info.isRecraft or info.isSalvageRecipe or info.isDummyRecipe then return false end
+	if not (info and info.learned) or info.isRecraft or info.isSalvageRecipe or info.isDummyRecipe
+		or info.isGatheringRecipe then
+		return false
+	end
 	local profession = C_TradeSkillUI.GetProfessionInfoByRecipeID(recipeID)
 	return profession ~= nil
 		and (profession.professionID == professionID or profession.parentProfessionID == professionID)

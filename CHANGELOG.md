@@ -1,5 +1,14 @@
 # Changelog
 
+## 6.7.0
+- **Separate Legacy Crafting Strategies on Retail (Classic through Shadowlands):**
+  - Retail now distinguishes **Dragonflight, The War Within & Midnight** recipes from **legacy (Classic–Shadowlands)** recipes — including when clicking a modern recipe in **Favorites** while a legacy expansion is open.
+  - Legacy recipes now use their own separate strategy setting (`Buy missing`, `Craft myself`, or `Cheapest way`) — matching WoW Forever — and hide the unused **Concentration strategy** dropdown, while keeping your Dragonflight / TWW / Midnight **Crafting strategy** (`Highest rank`, `Use what I own`, `Cheapest materials`) and **Concentration strategy** untouched.
+  - Enables `Craft myself` / `Cheapest way` intermediate material crafting chains, hammer icons, click-to-open sub-recipes, shopping list expansion, and **Use cooldown crafts for materials** for scanned legacy recipes on Retail, without affecting Dragonflight, TWW, or Midnight quality crafting.
+  - **Best crafts** automatically switches its **Strategy** dropdown when viewing a legacy profession (and no longer hides uncraftable legacy rows when your modern strategy is `Use what I own`); **Options → Craftonomics → Crafting** and the minimap **Crafting strategy** submenu expose both modern and legacy strategies.
+- **Fixed profession window title-bar button positioning:** both **List: Profit** and **Craftonomics** now position themselves dynamically around Blizzard's title-bar buttons — clearing Blizzard's `(i)` tutorial button on Retail instead of overlapping it, snugging **Craftonomics** neatly next to the minimize/close buttons on Retail (staying clear of the title text when minimized), and still leaving room for TSM's button on WoW Forever.
+- **Hide crafting panel on non-craftable journal entries:** the crafting panel now stays hidden when selecting non-craftable Fishing, Herbalism, Mining, or Skinning journal entries and informational pages (such as Fishing fish entries like *Blood Hunter*, instead of mislabeling them as Processing), and reappears automatically when you select an actual craftable recipe (such as Fishing lures, Salvage, Processing, or normal crafts).
+
 ## 6.6.0
 - **Permanent Shopping Lists (Account-wide or Character-bound):** create reusable shopping lists that stay intact even after you buy their items so you can restock anytime.
   - Click **+ New list** in the AH **Shopping** tab or `/crafto shop` window (or right-click any regular list header and choose **Save as permanent list...**), pick **Account-wide** or **Character-bound**, and switch scope, rename, or delete anytime from the list's right-click menu.

@@ -75,7 +75,40 @@ function Blizzard.ActivePage()
 	end
 end
 
+local function hasReagentSlots(schematic)
+	if not (schematic and schematic.reagentSlotSchematics) then return false end
+	for _, slot in ipairs(schematic.reagentSlotSchematics) do
+		if slot and slot.reagents and #slot.reagents > 0 then return true end
+	end
+	return false
+end
+
+-- Whether an entry shown on the crafting page is actually craftable (not a
+-- Fishing/Herbalism/Mining/Skinning journal entry or informational dummy page).
+function Blizzard.IsCraftableRecipe(recipeInfo, schematic, isRecraft)
+	if not (recipeInfo and schematic) then return false end
+	if recipeInfo.isDummyRecipe or recipeInfo.isGatheringRecipe or schematic.isGatheringRecipe then
+		return false
+	end
+	local recipeTypes = Enum and Enum.TradeskillRecipeType
+	if recipeTypes and recipeTypes.Gathering and schematic.recipeType == recipeTypes.Gathering then
+		return false
+	end
+	if isRecraft or recipeInfo.isRecraft or schematic.isRecraft then return true end
+	if recipeInfo.isSalvageRecipe
+		or (recipeTypes and recipeTypes.Salvage and schematic.recipeType == recipeTypes.Salvage) then
+		return true
+	end
+	if (recipeTypes and recipeTypes.Enchant and schematic.recipeType == recipeTypes.Enchant)
+		or (ns.ENCHANT_SCROLLS and recipeInfo.recipeID and ns.ENCHANT_SCROLLS[recipeInfo.recipeID]) then
+		return true
+	end
+	if schematic.outputItemID and schematic.outputItemID > 0 then return true end
+	return hasReagentSlots(schematic)
+end
+
 -- The recipe on the crafting page: { recipeInfo, schematic, transaction, isRecraft }.
+-- Nil when nothing craftable is selected (e.g. Fishing / Gathering journal entries).
 function Blizzard.CraftContext()
 	if ns.Unlearned and ns.Unlearned.CraftContext then
 		local uctx = ns.Unlearned.CraftContext()
@@ -84,11 +117,13 @@ function Blizzard.CraftContext()
 	local form = ProfessionsFrame.CraftingPage.SchematicForm
 	local recipeInfo, schematic, transaction = form:GetRecipeInfo(), form.recipeSchematic, form.transaction
 	if not (recipeInfo and schematic and transaction) then return end
+	local isRecraft = transaction.IsRecraft and transaction:IsRecraft() or false
+	if not Blizzard.IsCraftableRecipe(recipeInfo, schematic, isRecraft) then return end
 	return {
 		recipeInfo = recipeInfo,
 		schematic = schematic,
 		transaction = transaction,
-		isRecraft = transaction.IsRecraft and transaction:IsRecraft() or false,
+		isRecraft = isRecraft,
 	}
 end
 
@@ -596,18 +631,271 @@ function Blizzard.WatchRecipeFilter(onDataProvider, onReset, isActive)
 	return dropdown
 end
 
+local TITLE_BAND = 24            -- top strip of ProfessionsFrame that counts as the title bar
+local TITLE_GAP = 6              -- horizontal gap between Craftonomics title buttons and neighbors
+local TITLE_CLUSTER_GAP = 24     -- max gap between adjacent corner buttons before ignoring center tabs
+local TITLE_MAX_LEFT = 180
+local TITLE_MAX_RIGHT = 220
+local TITLE_HELP_FALLBACK = 102  -- left inset on Retail when TutorialButton is shown before layout
+local TITLE_MAXMIN_FALLBACK = 56 -- right inset on Retail when MaximizeMinimize is shown before layout
+
+local titleButtons = {}          -- Craftonomics title-bar button -> { side, defaultOffset, y }
+local titleHooksInstalled = false
+local titleLayoutQueued = false
+
 -- Keeps a button on the profession window's title bar above CloseButton,
 -- TitleContainer (movable-window addons like OneForAll enable mouse input on
 -- TitleContainer and may raise CloseButton after Craftonomics loads), and NineSlice.
 function Blizzard.RaiseTitleButton(button)
 	if not (button and button.SetFrameLevel and ProfessionsFrame) then return end
 	local level = (ProfessionsFrame.GetFrameLevel and ProfessionsFrame:GetFrameLevel() or 0) + 10
-	for _, part in ipairs({ ProfessionsFrame.CloseButton, ProfessionsFrame.TitleContainer, ProfessionsFrame.NineSlice }) do
+	for _, key in ipairs({ "CloseButton", "TitleContainer", "NineSlice" }) do
+		local part = ProfessionsFrame[key]
 		if part and part.GetFrameLevel then
 			level = math.max(level, part:GetFrameLevel() + 5)
 		end
 	end
 	button:SetFrameLevel(level)
+end
+
+local function safeNum(v)
+	return type(v) == "number" and not (issecretvalue and issecretvalue(v)) and v or nil
+end
+
+local function isTitleObstacleVisible(child, frame)
+	if not child or type(child) ~= "table" then return false end
+	if child.IsForbidden and child:IsForbidden() then return false end
+	if child.GetAlpha then
+		local alpha = safeNum(child:GetAlpha())
+		if alpha and alpha <= 0 then return false end
+	end
+	if frame.IsVisible and frame:IsVisible() and child.IsVisible then
+		return child:IsVisible() and true or false
+	end
+	if not (child.IsShown and child:IsShown()) then return false end
+	local parent = child.GetParent and child:GetParent()
+	local hops = 0
+	while parent and parent ~= frame and hops < 8 do
+		hops = hops + 1
+		if parent.IsShown and not parent:IsShown() then return false end
+		parent = parent.GetParent and parent:GetParent()
+	end
+	return true
+end
+
+local function titleObstacleRect(child, frame, fScale, fWidth, fTop)
+	if not (child.GetLeft and child.GetRight and child.GetTop and child.GetBottom) then return nil end
+	local l = safeNum(child:GetLeft())
+	local r = safeNum(child:GetRight())
+	local t = safeNum(child:GetTop())
+	local b = safeNum(child:GetBottom())
+	if not (l and r and t and b) then return nil end
+	local cScale = child.GetEffectiveScale and safeNum(child:GetEffectiveScale()) or fScale
+	if cScale <= 0 then cScale = fScale end
+	local ratio = cScale / fScale
+	l, r, t, b = l * ratio, r * ratio, t * ratio, b * ratio
+	local rawW, rawH = r - l, t - b
+	if rawW <= 0 or rawH <= 0 or rawW > fWidth * 0.4 or rawH > 72 then return nil end
+	-- Must overlap the title bar vertically (excludes tabs below and content below the bar).
+	if b >= fTop or t <= fTop - TITLE_BAND then return nil end
+	-- MainHelpPlateButton (64x64) has generous HitRectInsets around its visible ring;
+	-- trim half of positive insets (capped at 25% of width) so visual gaps stay crisp.
+	if child.GetHitRectInsets then
+		local insL, insR = child:GetHitRectInsets()
+		local maxInset = rawW * 0.25
+		insL, insR = safeNum(insL), safeNum(insR)
+		if insL and insL > 0 then l = l + math.min(insL * 0.5 * ratio, maxInset) end
+		if insR and insR > 0 then r = r - math.min(insR * 0.5 * ratio, maxInset) end
+	end
+	if r <= l then return nil end
+	return l, r
+end
+
+local function knownLeftButtons(frame)
+	local out = {}
+	local function add(btn)
+		if btn then out[#out + 1] = btn end
+	end
+	add(frame.TutorialButton)
+	add(frame.HelpButton)
+	add(frame.CraftingPage and frame.CraftingPage.TutorialButton)
+	add(frame.SpecPage and frame.SpecPage.TutorialButton)
+	add(frame.OrdersPage and frame.OrdersPage.TutorialButton)
+	return out
+end
+
+local function activeMaxMinButton(frame)
+	local mm = frame.MaximizeMinimize
+	if not (mm and isTitleObstacleVisible(mm, frame)) then return nil end
+	if mm.MinimizeButton and isTitleObstacleVisible(mm.MinimizeButton, frame) and mm.MinimizeButton.GetLeft then
+		return mm.MinimizeButton, mm
+	end
+	if mm.MaximizeButton and isTitleObstacleVisible(mm.MaximizeButton, frame) and mm.MaximizeButton.GetLeft then
+		return mm.MaximizeButton, mm
+	end
+	return mm, mm
+end
+
+local function positionTitleButton(button, spec)
+	local frame = ProfessionsFrame
+	if not (button and spec and frame and button.ClearAllPoints and button.SetPoint) then return end
+	local side = spec.side
+	local defaultOffset = spec.defaultOffset or 0
+	local y = spec.y or -1
+
+	local fLeft = frame.GetLeft and safeNum(frame:GetLeft())
+	local fRight = frame.GetRight and safeNum(frame:GetRight())
+	local fTop = frame.GetTop and safeNum(frame:GetTop())
+	local fScale = frame.GetEffectiveScale and safeNum(frame:GetEffectiveScale()) or 1
+	if fScale <= 0 then fScale = 1 end
+
+	if not (fLeft and fRight and fTop and fRight > fLeft) then
+		local offset = defaultOffset
+		if side == "LEFT" then
+			for _, help in ipairs(knownLeftButtons(frame)) do
+				if isTitleObstacleVisible(help, frame) then
+					offset = math.max(offset, TITLE_HELP_FALLBACK)
+					break
+				end
+			end
+			button:ClearAllPoints()
+			button:SetPoint("TOPLEFT", frame, "TOPLEFT", offset, y)
+		else
+			if activeMaxMinButton(frame) then
+				offset = math.max(offset, TITLE_MAXMIN_FALLBACK)
+			end
+			button:ClearAllPoints()
+			button:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -offset, y)
+		end
+		Blizzard.RaiseTitleButton(button)
+		return
+	end
+
+	local fWidth = fRight - fLeft
+	local mid = fLeft + fWidth * 0.5
+	local skip = {
+		[frame.NineSlice or false] = true,
+		[frame.TitleContainer or false] = true,
+		[frame.PortraitContainer or false] = true,
+		[frame.Bg or false] = true,
+		[frame.TopTileStreaks or false] = true,
+		[frame.TabSystem or false] = true,
+		[frame.CraftingPage or false] = true,
+		[frame.SpecPage or false] = true,
+		[frame.OrdersPage or false] = true,
+		[frame.BookPage or false] = true,
+	}
+	local seen = {}
+	local rects = {}
+
+	local function consider(child)
+		if not child or seen[child] or skip[child] or titleButtons[child] then return end
+		seen[child] = true
+		if not isTitleObstacleVisible(child, frame) then return end
+		local l, r = titleObstacleRect(child, frame, fScale, fWidth, fTop)
+		if not l then return end
+		local center = (l + r) * 0.5
+		if side == "LEFT" and center < mid then
+			rects[#rects + 1] = { left = l, right = r }
+		elseif side == "RIGHT" and center >= mid then
+			rects[#rects + 1] = { left = l, right = r }
+		end
+	end
+
+	if side == "LEFT" then
+		for _, help in ipairs(knownLeftButtons(frame)) do
+			consider(help)
+		end
+	else
+		consider(frame.CloseButton)
+		local mmBtn, mmWrap = activeMaxMinButton(frame)
+		if mmBtn then
+			if mmWrap and mmWrap ~= mmBtn then seen[mmWrap] = true end
+			consider(mmBtn)
+		end
+	end
+
+	if frame.GetChildren then
+		local children = { frame:GetChildren() }
+		for i = 1, #children do
+			consider(children[i])
+		end
+	end
+
+	if side == "LEFT" then
+		table.sort(rects, function(a, b) return a.left < b.left end)
+		local edge = fLeft + defaultOffset
+		for i = 1, #rects do
+			if rects[i].left <= edge + TITLE_CLUSTER_GAP then
+				edge = math.max(edge, rects[i].right + TITLE_GAP)
+			end
+		end
+		local offset = math.min(math.ceil(edge - fLeft), TITLE_MAX_LEFT)
+		button:ClearAllPoints()
+		button:SetPoint("TOPLEFT", frame, "TOPLEFT", offset, y)
+	else
+		table.sort(rects, function(a, b) return a.right > b.right end)
+		local edge = fRight
+		local hasObstacle = false
+		for i = 1, #rects do
+			if rects[i].right >= edge - TITLE_CLUSTER_GAP then
+				edge = math.min(edge, rects[i].left)
+				hasObstacle = true
+			end
+		end
+		local offset = hasObstacle and math.ceil((fRight - edge) + TITLE_GAP) or defaultOffset
+		offset = math.max(defaultOffset, math.min(offset, TITLE_MAX_RIGHT))
+		button:ClearAllPoints()
+		button:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -offset, y)
+	end
+	Blizzard.RaiseTitleButton(button)
+end
+
+-- Repositions and raises every Craftonomics button on the profession window's title bar.
+function Blizzard.LayoutTitleButtons()
+	titleLayoutQueued = false
+	for button, spec in pairs(titleButtons) do
+		positionTitleButton(button, spec)
+	end
+end
+
+local function scheduleTitleLayout()
+	Blizzard.LayoutTitleButtons()
+	if not titleLayoutQueued and C_Timer and C_Timer.After then
+		titleLayoutQueued = true
+		C_Timer.After(0, Blizzard.LayoutTitleButtons)
+	end
+end
+
+local function installTitleHooks()
+	if titleHooksInstalled or not ProfessionsFrame then return end
+	titleHooksInstalled = true
+	if ProfessionsFrame.HookScript then
+		ProfessionsFrame:HookScript("OnShow", scheduleTitleLayout)
+		ProfessionsFrame:HookScript("OnSizeChanged", scheduleTitleLayout)
+	end
+	for _, key in ipairs({ "CraftingPage", "SpecPage", "OrdersPage", "BookPage" }) do
+		local page = ProfessionsFrame[key]
+		if page and page.HookScript then
+			page:HookScript("OnShow", scheduleTitleLayout)
+			page:HookScript("OnHide", scheduleTitleLayout)
+		end
+	end
+	for _, help in ipairs(knownLeftButtons(ProfessionsFrame)) do
+		if help.HookScript then
+			help:HookScript("OnShow", scheduleTitleLayout)
+			help:HookScript("OnHide", scheduleTitleLayout)
+		end
+	end
+end
+
+-- Registers and anchors a Craftonomics button on ProfessionsFrame's title bar,
+-- clearing Blizzard's help/minimize/close buttons and other addons' corner buttons.
+function Blizzard.PlaceTitleButton(button, side, defaultOffset, y)
+	if not (button and ProfessionsFrame) then return end
+	titleButtons[button] = { side = side, defaultOffset = defaultOffset or 0, y = y or -1 }
+	installTitleHooks()
+	positionTitleButton(button, titleButtons[button])
 end
 
 -- Whether the crafting page shows its recipe list (it's hidden in the small view,

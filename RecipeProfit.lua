@@ -357,7 +357,11 @@ local function updateToggle()
 		local width = math.max(TOGGLE_WIDTH, (toggle.GetTextWidth and toggle:GetTextWidth() or 0) + 22)
 		toggle:SetWidth(width)
 	end
-	if ns.Blizzard.RaiseTitleButton then ns.Blizzard.RaiseTitleButton(toggle) end
+	if ns.Blizzard.PlaceTitleButton then
+		ns.Blizzard.PlaceTitleButton(toggle, "LEFT", TOGGLE_X, TOGGLE_Y)
+	elseif ns.Blizzard.RaiseTitleButton then
+		ns.Blizzard.RaiseTitleButton(toggle)
+	end
 	toggle:SetShown(wanted())
 end
 
@@ -427,11 +431,23 @@ local function createToggle()
 	if toggle or not (ProfessionsFrame and CreateFrame) then return end
 	toggle = CreateFrame("Button", nil, ProfessionsFrame, "UIPanelButtonTemplate")
 	toggle:SetSize(TOGGLE_WIDTH, TOGGLE_HEIGHT)
-	toggle:SetPoint("TOPLEFT", ProfessionsFrame, "TOPLEFT", TOGGLE_X, TOGGLE_Y)
-	if ns.Blizzard.RaiseTitleButton then
-		ns.Blizzard.RaiseTitleButton(toggle)
-	elseif ProfessionsFrame.CloseButton and ProfessionsFrame.CloseButton.GetFrameLevel then
-		toggle:SetFrameLevel(ProfessionsFrame.CloseButton:GetFrameLevel() + 5)
+	if ns.Blizzard.PlaceTitleButton then
+		ns.Blizzard.PlaceTitleButton(toggle, "LEFT", TOGGLE_X, TOGGLE_Y)
+	else
+		toggle:SetPoint("TOPLEFT", ProfessionsFrame, "TOPLEFT", TOGGLE_X, TOGGLE_Y)
+		if ns.Blizzard.RaiseTitleButton then
+			ns.Blizzard.RaiseTitleButton(toggle)
+		elseif ProfessionsFrame.CloseButton and ProfessionsFrame.CloseButton.GetFrameLevel then
+			toggle:SetFrameLevel(ProfessionsFrame.CloseButton:GetFrameLevel() + 5)
+		end
+		if ProfessionsFrame.HookScript then
+			ProfessionsFrame:HookScript("OnShow", function()
+				if ns.Blizzard.RaiseTitleButton then
+					ns.Blizzard.RaiseTitleButton(toggle)
+					C_Timer.After(0, function() ns.Blizzard.RaiseTitleButton(toggle) end)
+				end
+			end)
+		end
 	end
 	if toggle.RegisterForClicks then toggle:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
 	toggle:SetScript("OnClick", function(self, button)
@@ -440,14 +456,6 @@ local function createToggle()
 	end)
 	toggle:SetScript("OnEnter", showToggleTooltip)
 	toggle:SetScript("OnLeave", GameTooltip_Hide)
-	if ProfessionsFrame.HookScript then
-		ProfessionsFrame:HookScript("OnShow", function()
-			if ns.Blizzard.RaiseTitleButton then
-				ns.Blizzard.RaiseTitleButton(toggle)
-				C_Timer.After(0, function() ns.Blizzard.RaiseTitleButton(toggle) end)
-			end
-		end)
-	end
 	updateToggle()
 end
 

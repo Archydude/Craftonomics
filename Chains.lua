@@ -41,10 +41,16 @@ local byItem
 -- needs its own item (or one that leads back to it) is bought there instead.
 local working = {}
 
--- Whether the crafting strategy crafts materials: Craft myself, or Cheapest way
--- (only on WoW Forever).
+local function legacyStrategy()
+	if ns.Strategy then return ns.Strategy(true)[1] end
+	return ns.QUALITY_CRAFTING and (ns.db and ns.db.legacyCraftStrategy) or (ns.db and ns.db.craftStrategy)
+end
+
+-- Whether the legacy crafting strategy crafts materials: Craft myself, or Cheapest way
+-- (on WoW Forever and on Retail legacy Classic-Shadowlands recipes).
 function Chains.Active()
-	return not ns.QUALITY_CRAFTING and (ns.db.craftStrategy == "craft" or ns.db.craftStrategy == "mix")
+	local strategy = legacyStrategy()
+	return strategy == "craft" or strategy == "mix"
 end
 
 -- Forgets the recipes: after a scan is saved, they're read again.
@@ -55,14 +61,19 @@ end
 local function build()
 	byItem = {}
 	for _, entry in ipairs(ns.Scans.Mine()) do
-		local output = entry.outputs[1]
+		-- On Retail, Chains only indexes legacy (Classic-Shadowlands) recipes;
+		-- Dragonflight, TWW and Midnight recipes use quality ranks and procs instead.
+		local legacyEntry = not ns.QUALITY_CRAFTING
+			or ((not ns.IsLegacySkillLine or ns.IsLegacySkillLine(entry.professionID))
+				and (entry.maxRank or 1) <= 1 and #(entry.slots or {}) == 0)
+		local output = legacyEntry and entry.outputs[1] or nil
 		if output and output.itemID then
 			local existing = byItem[output.itemID]
 			local cooldown = Chains.HasCooldown(entry.recipeID)
 			if not existing or (existing.cooldown and not cooldown) then
 				local materials = {}
 				for _, other in ipairs(entry.others) do
-					-- Forever's slots take one item each.
+					-- Legacy and Forever slots take one item each.
 					if other.itemIDs[1] then materials[#materials + 1] = { itemID = other.itemIDs[1], qty = other.qty } end
 				end
 				local schematic = entry.schematic
@@ -113,7 +124,7 @@ function Chains.Cost(itemID)
 	if not recipe then return end
 	if recipe.cooldown and not ns.db.chainCooldowns then return end
 	local cost = Chains.CraftCost(itemID)
-	if not cost or ns.db.craftStrategy == "craft" then return cost end
+	if not cost or legacyStrategy() == "craft" then return cost end
 	local buy = ns.Prices.Buy(itemID)
 	if not buy or cost < buy then return cost end
 end
@@ -126,7 +137,7 @@ function Chains.Crafted(itemID)
 	local recipe = Chains.RecipeFor(itemID)
 	if not recipe then return end
 	if recipe.cooldown and not ns.db.chainCooldowns then return end
-	if ns.db.craftStrategy == "craft" or Chains.Cost(itemID) then return recipe end
+	if legacyStrategy() == "craft" or Chains.Cost(itemID) then return recipe end
 end
 
 -- What to buy for `needs` ({ counts = itemIDs that fill it, itemID = the one to

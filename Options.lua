@@ -35,7 +35,7 @@ function Options.Open()
 end
 
 local STRATEGY_KEYS = {
-	craftStrategy = true, concentrationStrategy = true,
+	craftStrategy = true, legacyCraftStrategy = true, concentrationStrategy = true,
 	patronMaterials = true, patronReach = true, concentrationFor = true,
 	countPatronBags = true, countProcs = true, ahCut = true, vendorFloor = true, disenchantFloor = true,
 	subtractExpectedDeposit = true, depositDuration = true, provider = true, metricsSource = true, matSource = true,
@@ -202,7 +202,7 @@ function Options.Create()
 
 	header("Crafting")
 	local strategyChoices = {}
-	local strategyTip = quality and "Which rank, and which materials, to craft on the crafting page:\n\n"
+	local strategyTip = quality and "For Dragonflight, The War Within and Midnight recipes: which rank, and which materials, to craft:\n\n"
 		or "Where the materials you're missing come from:\n\n"
 	for _, strategy in ipairs(ns.STRATEGIES) do
 		strategyChoices[#strategyChoices + 1] = { strategy[1], strategy[2] }
@@ -214,13 +214,23 @@ function Options.Create()
 		"cheapest materials that reach the order's minimum quality." or
 		"It prices your materials, decides what the shopping list buys, and ranks the Best crafts list.") ..
 		"\n\nAlso on the panel when a recipe is open, and at the bottom of the Best crafts list.")
-	if not quality then
-		checkbox("chainCooldowns", "Use cooldown crafts for materials",
-			"Include cooldown-locked recipes (like Alchemy transmutes and Mooncloth) when Craft myself or " ..
-			"Cheapest way crafts or prices materials.\n\nOff by default: cooldown crafts stay out of material " ..
-			"costs and shopping lists so they don't skew profit.\n\nAlso on the panel when a recipe uses Craft " ..
-			"myself or Cheapest way.")
+	if quality and ns.LEGACY_STRATEGIES then
+		local legacyChoices = {}
+		local legacyTip = "For legacy (Classic through Shadowlands) recipes, where quality ranks and concentration don't exist — where missing materials come from:\n\n"
+		for _, strategy in ipairs(ns.LEGACY_STRATEGIES) do
+			legacyChoices[#legacyChoices + 1] = { strategy[1], strategy[2] }
+			legacyTip = legacyTip .. strategy[2] .. ": " .. strategy[4] .. "\n\n"
+		end
+		dropdown("legacyCraftStrategy", "Legacy crafting strategy", legacyChoices, legacyTip ..
+			"It prices your legacy materials, decides what the shopping list buys, and ranks legacy professions in the Best crafts list." ..
+			"\n\nAlso shown as Crafting strategy on the panel and Best crafts list when viewing Classic through Shadowlands recipes.")
 	end
+	checkbox("chainCooldowns", "Use cooldown crafts for materials",
+		"Include cooldown-locked recipes (like Alchemy transmutes and Mooncloth) when Craft myself or " ..
+		"Cheapest way crafts or prices materials" .. (quality and " on legacy recipes." or ".") ..
+		"\n\nOff by default: cooldown crafts stay out of material " ..
+		"costs and shopping lists so they don't skew profit.\n\nAlso on the panel when a " ..
+		(quality and "legacy " or "") .. "recipe uses Craft myself or Cheapest way.")
 	-- Procs only exist with Dragonflight's crafting.
 	if quality then
 		checkbox("countProcs", "Count procs in profits",

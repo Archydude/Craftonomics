@@ -247,7 +247,8 @@ ns.DEFAULTS = {
 	countPatronBags = false, -- include learned live-AH value of patron bags and Moxie in order profits
 	bestMaterials = false, -- "Use Craftonomics Reagents" on the order form and crafting page: put them in every order or recipe you open
 	craftStrategy = ns.QUALITY_CRAFTING and "highest" or "buy", -- what the crafting page and Best crafts list craft (see ns.STRATEGIES)
-	chainCooldowns = false, -- WoW Forever: allow cooldown-locked recipes (transmutes, Mooncloth) when crafting or pricing materials
+	legacyCraftStrategy = "buy", -- Retail: crafting strategy for legacy (Classic-Shadowlands) recipes (see ns.LEGACY_STRATEGIES)
+	chainCooldowns = false, -- allow cooldown-locked recipes (transmutes, Mooncloth) when crafting or pricing materials under Craft myself / Cheapest way
 	scanReminder = true,  -- remind you to scan the auction house when Auctionator's or Craftonomics' prices are old
 	autoScan = true,      -- Craftonomics' own price scan starts by itself at the auction house (see PriceScan.lua)
 	minimap = true,       -- the minimap button (its position is in minimapIcon, kept by LibDBIcon)
@@ -444,17 +445,78 @@ function ns.ChoiceText(choices, prefix)
 	end
 end
 
+-- Retail expansion skill-line IDs: Classic through Shadowlands use 2437..2762;
+-- Dragon Isles (2822+), Khaz Algar (2871+), Midnight (2906+) and future expansions
+-- use Dragonflight-style quality crafting, procs and concentration.
+local LEGACY_SKILL_LINE_MIN = 2400
+local DRAGONFLIGHT_SKILL_LINE = 2822
+
+-- Whether `skillLineID` is a legacy (pre-Dragonflight) profession skill line,
+-- or we're on WoW Forever where all crafting is legacy-style (no ranks/concentration).
+function ns.IsLegacySkillLine(skillLineID)
+	if not ns.QUALITY_CRAFTING then return true end
+	if type(skillLineID) ~= "number" or skillLineID <= 0 then return false end
+	if skillLineID >= DRAGONFLIGHT_SKILL_LINE then return false end
+	if skillLineID >= LEGACY_SKILL_LINE_MIN then return true end
+	if C_TradeSkillUI and C_TradeSkillUI.GetProfessionInfoBySkillLineID then
+		local ok, info = pcall(C_TradeSkillUI.GetProfessionInfoBySkillLineID, skillLineID)
+		if ok and info and info.parentProfessionID and info.parentProfessionID > 0
+			and (info.professionID or skillLineID) < DRAGONFLIGHT_SKILL_LINE then
+			return true
+		end
+	end
+	return false
+end
+
+-- Whether `recipeID` uses legacy crafting (Classic through Shadowlands on Retail,
+-- or any recipe on WoW Forever) instead of Dragonflight/TWW/Midnight quality crafting.
+function ns.IsLegacyRecipe(recipeID, schematic, recipeInfo)
+	if not ns.QUALITY_CRAFTING then return true end
+	if schematic and schematic.hasCraftingOperationInfo == true then return false end
+	if recipeInfo and recipeInfo.supportsQualities == true then return false end
+	if recipeID and C_TradeSkillUI and C_TradeSkillUI.GetProfessionInfoByRecipeID then
+		local ok, info = pcall(C_TradeSkillUI.GetProfessionInfoByRecipeID, recipeID)
+		if ok and info and info.professionID and info.professionID > 0 then
+			if info.professionID >= DRAGONFLIGHT_SKILL_LINE then return false end
+			if ns.IsLegacySkillLine(info.professionID) then return true end
+		end
+	end
+	if C_TradeSkillUI and C_TradeSkillUI.GetChildProfessionInfo then
+		local ok, child = pcall(C_TradeSkillUI.GetChildProfessionInfo)
+		if ok and child and child.professionID and child.professionID > 0 then
+			return ns.IsLegacySkillLine(child.professionID)
+		end
+	end
+	return false
+end
+
+-- Whether the profession currently open in ProfessionsFrame is a legacy expansion.
+function ns.IsLegacyProfessionShown()
+	if not ns.QUALITY_CRAFTING then return true end
+	if C_TradeSkillUI and C_TradeSkillUI.GetChildProfessionInfo then
+		local ok, child = pcall(C_TradeSkillUI.GetChildProfessionInfo)
+		if ok and child and child.professionID and child.professionID > 0 then
+			return ns.IsLegacySkillLine(child.professionID)
+		end
+	end
+	return false
+end
+
 -- Crafting strategies: which rank and materials the crafting page and the Best
--- crafts list craft. key, name, short name, and what it does. WoW Forever has no
--- ranks, so there they say where missing materials come from (see Chains.lua).
-ns.STRATEGIES = ns.QUALITY_CRAFTING and {
+-- crafts list craft. key, name, short name, and what it does. Dragonflight, The
+-- War Within and Midnight use quality-rank strategies; WoW Forever and Retail
+-- legacy (Classic-Shadowlands) recipes have no ranks, so they say where missing
+-- materials come from (see Chains.lua).
+ns.QUALITY_STRATEGIES = {
 	{ "highest", "Highest rank", "Highest rank",
 		"The highest rank you can make, using the cheapest materials that reach it (or your concentration strategy while concentrating)." },
 	{ "owned", "Use what I own", "What I own",
 		"The highest rank you have every material for. Short for all of them: the highest rank you can make, spending the least gold on what you're missing. While concentrating, your concentration strategy only picks among mixes with the same out-of-pocket cost. The Best crafts list only shows what you can craft now." },
 	{ "cheapest", "Cheapest materials", "Cheapest",
 		"The cheapest materials overall, whatever rank they make (ignores the concentration strategy). For skill-ups, first crafts and knowledge." },
-} or {
+}
+
+ns.LEGACY_STRATEGIES = {
 	{ "buy", "Buy missing", "Buy missing",
 		"Materials you're missing are bought at their auction house price." },
 	{ "craft", "Craft myself", "Craft myself",
@@ -469,34 +531,56 @@ ns.STRATEGIES = ns.QUALITY_CRAFTING and {
 		"opened that profession's Best crafts list." },
 }
 
--- The current crafting strategy's entry in ns.STRATEGIES.
-function ns.Strategy()
-	for _, strategy in ipairs(ns.STRATEGIES) do
-		if strategy[1] == ns.db.craftStrategy then return strategy end
-	end
-	return ns.STRATEGIES[1]
+ns.STRATEGIES = ns.QUALITY_CRAFTING and ns.QUALITY_STRATEGIES or ns.LEGACY_STRATEGIES
+
+function ns.StrategyKey(legacy)
+	return (legacy and ns.QUALITY_CRAFTING) and "legacyCraftStrategy" or "craftStrategy"
 end
 
--- The crafting strategy dropdowns' menu (under the Best crafts list and on the
--- panel): one choice per strategy, with what it does in its tooltip.
-function ns.StrategyMenu(_, root)
-	for _, strategy in ipairs(ns.STRATEGIES) do
-		local key = strategy[1]
-		local radio = root:CreateRadio(strategy[2], function() return ns.db.craftStrategy == key end,
-			function() ns.Options.Set("craftStrategy", key) end, key)
-		radio:SetTooltip(function(tip)
-			GameTooltip_SetTitle(tip, strategy[2])
-			GameTooltip_AddNormalLine(tip, strategy[4])
-		end)
+function ns.Strategies(legacy)
+	return (legacy or not ns.QUALITY_CRAFTING) and ns.LEGACY_STRATEGIES or ns.QUALITY_STRATEGIES
+end
+
+-- The current crafting strategy's entry in ns.QUALITY_STRATEGIES or ns.LEGACY_STRATEGIES.
+function ns.Strategy(legacy)
+	local list = ns.Strategies(legacy)
+	local current = ns.db and ns.db[ns.StrategyKey(legacy)]
+	for _, strategy in ipairs(list) do
+		if strategy[1] == current then return strategy end
+	end
+	return list[1]
+end
+
+-- Builds the crafting strategy dropdown menu for either modern quality crafting
+-- (`legacy` false/nil) or legacy/Forever crafting (`legacy` true).
+function ns.StrategyMenuFor(legacy)
+	local list = ns.Strategies(legacy)
+	local dbKey = ns.StrategyKey(legacy)
+	return function(_, root)
+		for _, strategy in ipairs(list) do
+			local key = strategy[1]
+			local radio = root:CreateRadio(strategy[2], function() return ns.db[dbKey] == key end,
+				function() ns.Options.Set(dbKey, key) end, key)
+			radio:SetTooltip(function(tip)
+				GameTooltip_SetTitle(tip, strategy[2])
+				GameTooltip_AddNormalLine(tip, strategy[4])
+			end)
+		end
 	end
 end
 
 -- What a strategy dropdown shows for the picked strategy: its short name.
-function ns.StrategyText(selection)
-	for _, strategy in ipairs(ns.STRATEGIES) do
-		if strategy[1] == selection.data then return strategy[3] end
+function ns.StrategyTextFor(legacy)
+	local list = ns.Strategies(legacy)
+	return function(selection)
+		for _, strategy in ipairs(list) do
+			if strategy[1] == selection.data then return strategy[3] end
+		end
 	end
 end
+
+ns.StrategyMenu = ns.StrategyMenuFor(false)
+ns.StrategyText = ns.StrategyTextFor(false)
 
 -- What you use at the auction house, Auctionator or Craftonomics, is one choice
 -- for each role where they overlap: shopping lists, bag-click selling, and

@@ -341,18 +341,28 @@ local function addDropdownRow(name, label, make)
 end
 
 -- The crafting strategy dropdown, on a row of its own with a label.
-local function addStrategyDropdown()
-	addDropdownRow("strategy", "Crafting strategy", function(dropdown)
-		if dropdown.SetSelectionTranslator then dropdown:SetSelectionTranslator(ns.StrategyText) end
-		dropdown:SetupMenu(ns.StrategyMenu)
+-- On Retail, legacy (Classic-Shadowlands) recipes get the same Buy missing /
+-- Craft myself / Cheapest way choices as WoW Forever, kept in a separate pooled
+-- dropdown so switching between expansions updates cleanly.
+local function addStrategyDropdown(legacy)
+	local useLegacy = legacy or not ns.QUALITY_CRAFTING
+	local name = useLegacy and "legacyStrategy" or "strategy"
+	addDropdownRow(name, "Crafting strategy", function(dropdown)
+		local textFn = ns.StrategyTextFor and ns.StrategyTextFor(useLegacy) or ns.StrategyText
+		local menuFn = ns.StrategyMenuFor and ns.StrategyMenuFor(useLegacy) or ns.StrategyMenu
+		if dropdown.SetSelectionTranslator then dropdown:SetSelectionTranslator(textFn) end
+		dropdown:SetupMenu(menuFn)
 		dropdown:HookScript("OnEnter", function(self)
-			local strategy = ns.Strategy()
+			local strategy = ns.Strategy(useLegacy)
 			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-			GameTooltip:SetText("Crafting strategy")
+			GameTooltip:SetText(useLegacy and ns.QUALITY_CRAFTING and "Legacy crafting strategy" or "Crafting strategy")
 			GameTooltip:AddLine(strategy[2] .. ": " .. strategy[4], 1, 1, 1, true)
-			GameTooltip:AddLine((ns.QUALITY_CRAFTING and "It picks the materials for Use Craftonomics materials, prices "
-				.. "what you're missing and decides what the shopping list buys." or "It prices what you're missing and "
-				.. "decides what the shopping list buys.") .. " Also under the Best crafts list and in the options.",
+			local scope = not useLegacy and "It picks the materials for Use Craftonomics materials, prices "
+				.. "what you're missing and decides what the shopping list buys."
+				or (ns.QUALITY_CRAFTING and "For Classic through Shadowlands recipes. It prices what you're missing and "
+				.. "decides what the shopping list buys."
+				or "It prices what you're missing and decides what the shopping list buys.")
+			GameTooltip:AddLine(scope .. " Also under the Best crafts list and in the options.",
 				0.53, 0.53, 0.53, true)
 			GameTooltip:Show()
 		end)
@@ -2122,12 +2132,13 @@ local function drawCraft(model)
 		drawConcentration(model)
 	end
 	-- Right above the blue row, which follows it. (Orders have their own rule.)
+	local legacy = model.isLegacy == true or not ns.QUALITY_CRAFTING
 	addGap()
-	addStrategyDropdown()
-	-- Only where materials come in qualities. Always active on quality recipes so
-	-- you can toggle auto-concentration right from the panel (faded only under
-	-- Cheapest materials or recipes without quality reagents/ranks).
-	if ns.QUALITY_CRAFTING then
+	addStrategyDropdown(legacy)
+	-- Only on Dragonflight, The War Within and Midnight recipes, where quality
+	-- reagents, ranks and concentration exist. Legacy crafting uses the same
+	-- Buy missing / Craft myself / Cheapest way flow as WoW Forever.
+	if ns.QUALITY_CRAFTING and not legacy then
 		addConcentrationDropdown(ns.db.craftStrategy == "cheapest"
 			and "Crafting strategy is set to Cheapest materials, so this changes nothing for this recipe."
 			or not model.hasQualities and "This recipe has no quality ranks to concentrate for."
@@ -2135,7 +2146,7 @@ local function drawCraft(model)
 			or nil)
 	end
 	addVendorRow()
-	if ns.Chains and ns.Chains.Active and ns.Chains.Active() then addCooldownRow() end
+	if legacy and ns.Chains and ns.Chains.Active and ns.Chains.Active() then addCooldownRow() end
 	drawBest(model)
 	drawProcs(model)
 	if output then drawMarket(model, disenchantDetails) end
@@ -2481,17 +2492,23 @@ C.CLOSE_SIZE, C.CLOSE_SPACE = 22, 18
 -- The Craftonomics button on the profession window's title bar, left of where
 -- the window's own buttons and other addons' sit: it opens and closes the panel.
 C.TOGGLE_WIDTH, C.TOGGLE_HEIGHT = 92, 20
-C.TOGGLE_X, C.TOGGLE_Y = -104, -1 -- from the window's top right corner
+C.TOGGLE_X, C.TOGGLE_Y = -30, -1 -- minimum inset from the window's top right corner
 
 local function createToggle()
 	local toggle = CreateFrame("Button", nil, ProfessionsFrame, "UIPanelButtonTemplate")
 	toggle:SetSize(C.TOGGLE_WIDTH, C.TOGGLE_HEIGHT)
-	toggle:SetPoint("TOPRIGHT", ProfessionsFrame, "TOPRIGHT", C.TOGGLE_X, C.TOGGLE_Y)
-	-- Over the title bar's art and TitleContainer drag handle (OneForAll etc.).
-	if ns.Blizzard.RaiseTitleButton then
-		ns.Blizzard.RaiseTitleButton(toggle)
-	elseif ProfessionsFrame.CloseButton then
-		toggle:SetFrameLevel(ProfessionsFrame.CloseButton:GetFrameLevel() + 5)
+	Panel.ToggleButton = function() return toggle end
+	-- Over the title bar's art and TitleContainer drag handle (OneForAll etc.),
+	-- and clear of CloseButton, MaximizeMinimize, and corner addon buttons (TSM).
+	if ns.Blizzard.PlaceTitleButton then
+		ns.Blizzard.PlaceTitleButton(toggle, "RIGHT", -C.TOGGLE_X, C.TOGGLE_Y)
+	else
+		toggle:SetPoint("TOPRIGHT", ProfessionsFrame, "TOPRIGHT", C.TOGGLE_X, C.TOGGLE_Y)
+		if ns.Blizzard.RaiseTitleButton then
+			ns.Blizzard.RaiseTitleButton(toggle)
+		elseif ProfessionsFrame.CloseButton then
+			toggle:SetFrameLevel(ProfessionsFrame.CloseButton:GetFrameLevel() + 5)
+		end
 	end
 	toggle:SetText("Craftonomics")
 	toggle:SetScript("OnClick", Panel.Toggle)
@@ -2506,7 +2523,7 @@ local function createToggle()
 	open = ns.db.panelAuto == true
 	ProfessionsFrame:HookScript("OnShow", function()
 		open = ns.db.panelAuto == true
-		if ns.Blizzard.RaiseTitleButton then
+		if not ns.Blizzard.PlaceTitleButton and ns.Blizzard.RaiseTitleButton then
 			ns.Blizzard.RaiseTitleButton(toggle)
 			C_Timer.After(0, function() ns.Blizzard.RaiseTitleButton(toggle) end)
 		end

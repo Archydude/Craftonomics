@@ -28,6 +28,13 @@ local function loadSettings()
 	local known = false
 	for _, strategy in ipairs(ns.STRATEGIES) do known = known or strategy[1] == db.craftStrategy end
 	if db.craftStrategy and not known then db.craftStrategy = nil end
+	if db.legacyCraftStrategy and ns.LEGACY_STRATEGIES then
+		local legacyKnown = false
+		for _, strategy in ipairs(ns.LEGACY_STRATEGIES) do
+			legacyKnown = legacyKnown or strategy[1] == db.legacyCraftStrategy
+		end
+		if not legacyKnown then db.legacyCraftStrategy = nil end
+	end
 	-- Up to 3.1 "Use vendor prices" (on by default) was the other way around;
 	-- up to 5.21.0 "Buy vendor items on the auction house" was a boolean (`vendorOnAH`).
 	if db.useVendor == false then db.vendorOnAH = true end

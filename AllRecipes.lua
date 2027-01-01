@@ -671,13 +671,15 @@ local function scannedEntryCost(entry, itemID)
 	local schematic = entry.schematic
 	local made = schematic and (((schematic.quantityMin or 1) + (schematic.quantityMax or 1)) / 2) or 1
 	if made <= 0 then return nil end
+	local isLegacy = ns.IsLegacySkillLine and ns.IsLegacySkillLine(entry.professionID)
+	local priceFn = (isLegacy and ns.Prices.Material) or ns.Prices.Buy
 	local othersFull, othersBuy, othersShort = 0, 0, false
 	for _, other in ipairs(entry.others or {}) do
 		local bestID, bestPrice
 		local ownedAny = false
 		for _, id in ipairs(other.itemIDs or {}) do
 			if ownedCount(id) >= other.qty then ownedAny = true end
-			local price = ns.Prices.Buy(id)
+			local price = priceFn(id)
 			if price and (not bestPrice or price < bestPrice) then bestID, bestPrice = id, price end
 		end
 		if not bestPrice then return nil end
@@ -800,11 +802,12 @@ local function retailRecipesFor(itemID)
 	return found
 end
 
-local function pickRetailSlotPrice(options, qty, isQuality, strategy, maxRank, targetRank)
+local function pickRetailSlotPrice(options, qty, isQuality, strategy, maxRank, targetRank, useMaterial)
+	local priceFn = (useMaterial and ns.Prices.Material) or ns.Prices.Buy
 	local function cheapest()
 		local lowest
 		for _, id in ipairs(options) do
-			local price = ns.Prices.Buy(id)
+			local price = priceFn(id)
 			if price and (not lowest or price < lowest) then lowest = price end
 		end
 		return lowest
@@ -881,8 +884,10 @@ local function retailFallbackCost(itemID)
 							hasMats = true
 							local isQuality = #options > 1 and ns.Blizzard and ns.Blizzard.IsQualitySlot
 								and ns.Blizzard.IsQualitySlot(slot)
+							local useMaterial = not isQuality and (ns.IsLegacyRecipe
+								and ns.IsLegacyRecipe(entry.recipeID, schematic) or false)
 							local price = pickRetailSlotPrice(options, slot.quantityRequired or 1, isQuality, strategy,
-								maxRank, targetRank)
+								maxRank, targetRank, useMaterial)
 							if not price then
 								valid = false
 								break
@@ -907,6 +912,7 @@ local function craftCacheKey()
 	local ver = ns.Scans and ns.Scans.Version and ns.Scans.Version() or 0
 	return table.concat({
 		tostring(db.craftStrategy),
+		tostring(db.legacyCraftStrategy),
 		tostring(db.chainCooldowns == true),
 		tostring(db.vendorBuy or db.vendorOnAH),
 		tostring(db.provider),

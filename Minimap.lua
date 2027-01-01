@@ -113,10 +113,22 @@ local function openMenu()
 			root:CreateButton(withIcon(AH_ICON, "Offline Auction House"), function() ns.PriceBrowser.Show() end)
 		end
 		local strategies = root:CreateButton("Crafting strategy")
+		if ns.QUALITY_CRAFTING and ns.LEGACY_STRATEGIES then
+			strategies:CreateTitle("Dragonflight, TWW & Midnight")
+		end
 		for _, strategy in ipairs(ns.STRATEGIES) do
 			local key = strategy[1]
 			strategies:CreateRadio(strategy[2], function() return ns.db.craftStrategy == key end,
 				function() ns.Options.Set("craftStrategy", key) end)
+		end
+		if ns.QUALITY_CRAFTING and ns.LEGACY_STRATEGIES then
+			strategies:CreateDivider()
+			strategies:CreateTitle("Legacy crafting")
+			for _, strategy in ipairs(ns.LEGACY_STRATEGIES) do
+				local key = strategy[1]
+				strategies:CreateRadio(strategy[2], function() return ns.db.legacyCraftStrategy == key end,
+					function() ns.Options.Set("legacyCraftStrategy", key) end)
+			end
 		end
 		root:CreateDivider()
 		root:CreateButton("Options", ns.Options.Open)

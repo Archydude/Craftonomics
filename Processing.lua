@@ -127,19 +127,33 @@ function Processing.IsSalvageRecipe(recipeID, schematic, recipeInfo)
 	return false
 end
 
+local function hasReagents(schematic)
+	if not (schematic and schematic.reagentSlotSchematics) then return false end
+	for _, slot in ipairs(schematic.reagentSlotSchematics) do
+		if slot and slot.reagents and #slot.reagents > 0 then return true end
+	end
+	return false
+end
+
 -- Whether a recipe has variable/processing outputs rather than a single fixed
 -- crafted item (Salvage recipes, Thaumaturgy, Shatters, or any recipe observed
 -- emitting multiple distinct outputs per operationID).
 function Processing.IsProcessingRecipe(recipeID, schematic, recipeInfo)
+	if recipeInfo and (recipeInfo.isDummyRecipe or recipeInfo.isGatheringRecipe) then return false end
+	if schematic and schematic.isGatheringRecipe then return false end
+	local recipeTypes = Enum and Enum.TradeskillRecipeType
+	if schematic and recipeTypes and recipeTypes.Gathering and schematic.recipeType == recipeTypes.Gathering then
+		return false
+	end
 	if Processing.IsSalvageRecipe(recipeID, schematic, recipeInfo) then return true end
 	if recipeID and multiOutputRecipes[recipeID] then return true end
 	if schematic then
 		local rType = schematic.recipeType
-		local itemType = Enum and Enum.TradeskillRecipeType and Enum.TradeskillRecipeType.Item
-		local enchantType = Enum and Enum.TradeskillRecipeType and Enum.TradeskillRecipeType.Enchant
+		local itemType = recipeTypes and recipeTypes.Item
+		local enchantType = recipeTypes and recipeTypes.Enchant
 		if schematic.isRecraft then return false end
 		if enchantType and rType == enchantType then return false end
-		if (not itemType or rType == itemType) and not schematic.outputItemID then
+		if (not itemType or rType == itemType) and not schematic.outputItemID and hasReagents(schematic) then
 			return true
 		end
 	end

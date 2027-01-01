@@ -513,7 +513,8 @@ local function visibleRows()
 			and (not netMin or (profit ~= nil and math.floor(profit + 0.5) >= netMin))
 			and rateOk
 			and (not sellFilter or ns.SellFilter.Matches(sellFilter, sellMethodOf(row))) then
-			if (ns.db.craftStrategy == "owned" or ns.db.bestCanCraft) and row.short then
+			local rowLegacy = ns.IsLegacySkillLine and row.entry and ns.IsLegacySkillLine(row.entry.professionID)
+			if ((not rowLegacy and ns.db.craftStrategy == "owned") or ns.db.bestCanCraft) and row.short then
 				short = short + 1
 			else
 				shown[#shown + 1] = row
@@ -526,6 +527,17 @@ end
 
 local function activeViewInfo()
 	return (ns.BestCrafts.View and ns.BestCrafts.View()) or ns.BestCrafts.Current()
+end
+
+local function isLegacyView()
+	if not ns.QUALITY_CRAFTING then return true end
+	if ns.db and ns.db.bestAllCharacters then return false end
+	local active = activeViewInfo()
+	local skillLine = active and (active.skillLine or active.professionID)
+	if skillLine and ns.IsLegacySkillLine then
+		return ns.IsLegacySkillLine(skillLine)
+	end
+	return ns.IsLegacyProfessionShown and ns.IsLegacyProfessionShown() or false
 end
 
 local function pickDefaultProfession()
@@ -559,11 +571,11 @@ local function emptyNote(count, short)
 		return "No scanned recipes to show yet.\n\nOpen a profession window once so Craftonomics can scan your recipes."
 	end
 	if short > 0 then
-		if ns.db.bestCanCraft and ns.db.craftStrategy ~= "owned" then
+		if ns.db.bestCanCraft and (isLegacyView() or ns.db.craftStrategy ~= "owned") then
 			return "Nothing you can craft with what you own.\n\nTurn off Can craft now in the Filter menu to see the rest."
 		end
 		return format("Nothing you can craft with what you own.\n\nThe %s strategy only lists recipes you have every "
-			.. "material for. Pick another strategy below to see the rest.", ns.Strategy()[3])
+			.. "material for. Pick another strategy below to see the rest.", ns.Strategy(false)[3])
 	end
 	return "No recipes match the search and the filter."
 end
@@ -1778,8 +1790,16 @@ local function createStrategyDropdown()
 	strategyDropdown = CreateFrame("DropdownButton", nil, myCraftsPane, "WowStyle1DropdownTemplate")
 	strategyDropdown:SetWidth(C.STRATEGY_WIDTH)
 	strategyDropdown:SetPoint("BOTTOMRIGHT", -(C.SIDE + 12), 5)
-	if strategyDropdown.SetSelectionTranslator then strategyDropdown:SetSelectionTranslator(ns.StrategyText) end
-	strategyDropdown:SetupMenu(ns.StrategyMenu)
+	if strategyDropdown.SetSelectionTranslator then
+		strategyDropdown:SetSelectionTranslator(function(selection)
+			local fn = ns.StrategyTextFor and ns.StrategyTextFor(isLegacyView()) or ns.StrategyText
+			return fn(selection)
+		end)
+	end
+	strategyDropdown:SetupMenu(function(owner, root)
+		local fn = ns.StrategyMenuFor and ns.StrategyMenuFor(isLegacyView()) or ns.StrategyMenu
+		return fn(owner, root)
+	end)
 	local label = myCraftsPane:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	label:SetPoint("RIGHT", strategyDropdown, "LEFT", -6, 0)
 	label:SetText(C.STRATEGY_LABEL)

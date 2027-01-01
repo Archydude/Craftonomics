@@ -545,6 +545,8 @@ function Model.Craft(ctx)
 	local planning = ctx.overrides ~= nil
 	local simulating = not planning and ns.Simulation.UseFor("craft:" .. recipeInfo.recipeID)
 	local picks = planning and ctx.overrides or ns.Simulation.picks
+	local isLegacy = (ns.IsLegacyRecipe and ns.IsLegacyRecipe(recipeInfo.recipeID, schematic, recipeInfo))
+		or not ns.QUALITY_CRAFTING
 	local notes = {}
 	local model = {
 		kind = "craft",
@@ -552,10 +554,11 @@ function Model.Craft(ctx)
 		recipeID = recipeInfo.recipeID,
 		title = schematic.name or "Craft",
 		icon = schematic.icon,
-		canSimulate = true,
+		canSimulate = not isLegacy,
 		simulating = simulating,
 		concentrating = ns.Blizzard.IsConcentrating(transaction), -- Concentrate is on in the form
 		hasQualities = schematic.hasCraftingOperationInfo == true and recipeInfo.qualityIDs ~= nil and #recipeInfo.qualityIDs > 1,
+		isLegacy = isLegacy,
 		notes = notes,
 	}
 
